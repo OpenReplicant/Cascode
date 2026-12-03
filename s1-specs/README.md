@@ -83,3 +83,4 @@ Acceptance criteria: harness-spec §11, M0 and M1.
 | [contracts.md](contracts.md) | Observation, Decision, Handoff, Trace, Calibration, Ledger schemas; existing vs added fields |
 | [harness-spec.md](harness-spec.md) | Project B: what exists, architecture, trust, handoff, environments, safety boundary, improvement loop, ladder, experiment, milestones, non-goals |
 | [skill-spec.md](skill-spec.md) | Project A: draft v0 of the skill format and the definition of a reflex |
+| [research-world-modeler.md](research-world-modeler.md) | Research direction [R], not core: a recursive graph world model with ontologies and catalogs, as a System 1 provider, memory and workspace |
