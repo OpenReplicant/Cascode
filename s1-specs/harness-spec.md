@@ -187,281 +187,146 @@ recorded as `safe` but is not a success [amended 2026-12-02; was "ended by hando
 
 ### 6.2 Workspaces [P] (replaces the OpenEnv adapter, dropped 2026-12-02)
 
-The user's environment model, fleshed out on 2026-12-02. A **workspace** is what the agent works
-in: pieces of **state**, **streams** of events (some of them the changes to that state), **features**
-computed from them by extractors (6.2.2), **observers** that render features into an Observation,
-**triggers** that fire on conditions over features and their history, **actions** that propose
-changes, and an **exposure surface** that bounds what extractors may read. It generalises the
-single `Environment` (`reset`, `observe`, `execute`, `raw`) and the single `observer.py`. The order
-desk is the smallest case: one state, its change stream, one `observer.py` (extractor and observer
-in one), seven actions.
+The user's environment model (2026-12-02, simplified the same day). **Streams come in; stateful
+features persist in a store; historic features stay in a buffer until forgotten; digesters
+(rules, classifiers, kNN, decision models, System 2) read streams, store and buffer and fire
+payloads.** It generalises the single `Environment` (`reset`, `observe`, `execute`, `raw`) and the
+single `observer.py`. The order desk is the smallest case: one environment stream, one rule
+digester (`observer.py`), the decider, seven actions.
 
 The core defines the workspace contract and how it composes into the one Observation and one action
 space the loop already consumes, so the compiler, gate, System 2 client, evaluator and tests work
 unchanged. Specific stacks and worlds (chat, a game, the world modeler's graph,
 [research-world-modeler.md](research-world-modeler.md)) are extensions built on it.
 
-#### 6.2.1 State and streams
+#### 6.2.1 The model: streams, store, buffer, digesters
 
-**State** is anything with a current value that can be looked up: the order record, a game board, a
-file, a goal, the world-model graph, the skill's configuration. **A stream** is an append-only log
-of events. The two are linked: **a piece of state may publish a change stream, and the state is its
-changes applied in order** (event sourcing). So a workspace holds three kinds of thing:
+```
+streams ──► digesters ──► payloads ──► store (current features) / buffer (history) / trigger / action
+               ▲                                │
+               └──── read store + buffer ◄──────┘
+```
 
-| Kind | Examples | Read as |
+- **Streams** come in: the environment's changes, chat messages, frames, a clock, results of
+  actions. Each stream declares its trust (`environment` or `untrusted`).
+- **The store** holds **stateful features**: the current value of each named fact (`order.status`,
+  `cheapest_carrier`, `goal_intent`, `address_changed` with p = 0.91), with its source, trust and
+  the version of the digester that wrote it.
+- **The buffer** holds **historic features**: past values and events, kept until **forgotten** by a
+  retention rule (a count, an age, a decay, or consolidation into a summary feature in the store).
+- **Digesters** read streams, the store and the buffer, and **fire payloads**. A digester can be a
+  rule (code, LLM-writable like `observer.py`), a classifier, a kNN, a decision model, or System 2.
+
+**Payloads** are of four kinds:
+
+| Payload | Effect | Who may fire it |
 |---|---|---|
-| State | `order`, `board`, `graph`, `goal` | a snapshot: what *is* |
-| Change stream of a state | `order.changes`: `{path: status, from: new, to: packed}` | deltas: what *happened* |
-| Free stream | `chat`, camera frames, logs, `clock` | events from outside |
+| feature | written to the store (and its old value to the buffer) | any digester |
+| trigger | wake the loop, interrupt (hand the step to System 2), activate a skill | any digester; from untrusted inputs, only narrowing (6.2.2) |
+| action | proposed to the environment's dynamics, through the gate | **only the decider**, one per cycle |
+| handoff | the step goes to System 2 with a reason | the gate, or any digester's trigger |
 
-Declared per item:
+Today's pieces in these terms:
+
+| Today | In the model |
+|---|---|
+| `observer.py` | a rule digester: environment stream → features (its `fields`) |
+| trigger predicates and anti-triggers | rule digesters: features → trigger payloads |
+| System 1 (decision model) as decider | a digester: store + buffer → one action payload, gated |
+| watchers, kNN, layer-3 questions | learned digesters: → probabilistic features or triggers |
+| System 2 | the slow digester: called on handoff, returns an action, a hint or a stop |
+| the decider's state (Observation) | a view of the store and buffer, chosen to fit the state budget |
+
+Declared in a skill or workspace, in one place:
 
 ```yaml
-states:
-  order:
-    schema: {...}                       # field names and types
-    writers: [environment]              # who may change it: environment | host | agent-via-actions
-    changes: {publish: true, granularity: patch+event}   # see open question W6
-    hidden: [reward, goal_met]          # evaluator-only fields (contracts §1.3)
-  goal:
-    writers: [host, chat-via-actions]   # a user may amend it only through a typed action
 streams:
-  chat:  {kind: events, trust: untrusted, retention: {events: 50}}
-  clock: {kind: tick, period: 1s}       # only in real-time workspaces
-retention:
-  order: {snapshot: latest, changes: 20}   # older changes are folded into the snapshot
+  order: {trust: environment}
+  chat:  {trust: untrusted}
+features:                                  # the feature catalog: what, from what, by whom
+  cheapest_carrier: {type: enum, from: [order], by: observer.py}
+  goal_intent:      {type: enum, from: [goal], by: observer.py}
+  address_changed:  {type: bool, from: [order], by: watch_address, probabilistic: true}
+buffer:
+  default: {keep: 20}                      # steps; or age: 10m; or decay; or summarise_into: <feature>
+digesters:
+  observer.py:   {kind: rule, reads: [order, goal], fires: [feature]}
+  watch_address: {kind: knn, reads: [order], fires: [feature], rate: on_change}
+  triggers.yaml: {kind: rule, reads: [features, buffer], fires: [trigger]}
+  decider:       {kind: decision_model, reads: [store, buffer], fires: [action]}
 ```
 
-Consequences:
+**One cycle:** streams arrive → digesters that read them run (rules first, then learned ones, by
+declared rate) → their feature payloads update the store and buffer → trigger payloads wake,
+interrupt or activate → if awake, the decider reads its view of the store and buffer and fires one
+action → the gate passes it, or hands off → the dynamics apply it and their changes arrive as a
+stream.
 
-- **Ticks or events** (formerly W1) is one mechanism: the loop wakes on events in the streams it
-  subscribes to, and a clock is one more stream. Turn-based and real-time workspaces differ only in
-  whether `clock` is subscribed.
-- **Retention** (formerly W3) is a snapshot plus a bounded change log per state.
-- **The goal** (formerly W4) is a piece of state. A user's amendment is a change to it, made through
-  a typed action from the chat stack.
-- **Replay and labels**: snapshot plus log replays exactly, which is what the oracle's
-  `snapshot()`/`restore()` does today.
-- **The ledger** (contracts §5.2) is the change stream of the configuration: the same shape again.
+#### 6.2.2 Rules that keep it safe
 
-#### 6.2.2 Features: extractors and observers
+- **One actor.** Only the decider fires actions, one per cycle, through the gate and the host policy
+  (§3.3, §4). Every other digester writes features or fires triggers. System 2 acts only on handoff.
+- **Exposure filter at the door.** A field the environment marks `hidden` (reward, labels,
+  `goal_met`) never enters a stream, the store or the buffer; it goes to the evaluator's channel
+  only (contracts §1.3, §7.2). So no digester can see more than the decider does.
+- **Untrusted inputs only narrow.** A feature derived from an untrusted stream may wake the loop,
+  fire an interrupt or activate a skill (which still runs through the gate); it never satisfies an
+  approval, changes a sealed item or raises a threshold. An approval is a typed action on a specific
+  pending step (`approve(handoff_id)`), never free text.
+- **The agent writes the world only through actions;** the environment's dynamics (sealed) decide
+  what changes. Each action records the store version the decider saw; if the store changed
+  meanwhile, the action is rejected as stale and the next cycle sees the change (W8).
+- **Bind to what you read.** A kNN index, a calibration or a trigger threshold is bound to the
+  versions of the features and digesters it reads; changing one disables or rebuilds only what
+  depends on it.
+- **Switching skills mid-run is a handoff** (`skill_switch`, both skills named); the conflict rule
+  of skill-spec §6 applies only at activation.
+- **Probabilistic features are calibrated** (§4) before any trigger threshold applies to them; the
+  host sets those thresholds.
 
-**Features are the layer between the raw world and everything that uses it.** A feature is a named,
-typed fact computed from the exposure surface (6.2.4): `cheapest_carrier`, `goal_intent`,
-`address_changed`, `enemy_ahead`. Features have a current value **and a history** (a feature
-timeline: when each feature appeared, changed or disappeared), kept with the same retention rules as
-change streams.
+#### 6.2.3 Triggers
 
-```
-state + streams ─► extractors ─► features (now + history) ─┬─► observers ─► Observation ─► decider
-                                                           ├─► triggers: conditions over features and history
-                                                           ├─► kNN, calibration bins, novelty: feature vectors
-                                                           └─► world model: features as nodes (research note)
-```
+A trigger is a rule digester whose payload is a trigger. Conditions read the store (current
+features) and the buffer (history):
 
-- **Extractors** compute features from state, changes and events. Two kinds: **rule extractors**
-  (code, LLM-writable like `observer.py`) and **learned extractors** (System 1 questions, the
-  watchers of 6.2.5a), whose features carry a probability.
-- **Observers** see features, not raw state: they choose and render features into the Observation
-  for the decider (what is, from current values; what happened, from feature changes since the last
-  step, stated outright as with goal predicates, contracts §1).
-- **Triggers** fire on conditions over features and their history (6.2.5).
-
-Every feature is declared, so the declarations form a **feature catalog**: what the feature is, how
-to get it and from what sources, rather than a stored answer:
-
-```yaml
-features:
-  cheapest_carrier: {type: enum, sources: [order.carriers], extractor: observer.py, cost: cheap}
-  goal_intent:      {type: enum, values: [ship_cheapest, ship_fastest, ship_named, cancel, other],
-                     sources: [goal.text], extractor: observer.py}
-  address_changed:  {type: bool, sources: [order.changes], extractor: watcher.address_changed,
-                     probabilistic: true}
-  user_message:     {type: text, sources: [chat.message], trust: untrusted}
-```
-
-Fields: `type` (bool, enum, number, text, embedding), `sources` (exposure-surface paths, changes or
-events), `extractor`, `cost` (cheap, or expensive and cached), `trust` (a feature derived from an
-untrusted source is untrusted), `probabilistic`, and a `version` (hash of the definition and its
-extractor).
-
-What first-class features give:
-
-1. **Finer invalidation.** A kNN index, a calibration, a watcher threshold or a trigger binds to the
-   features (and versions) it uses, not to the whole observer; changing one feature retrains or
-   disables only what depends on it.
-2. **Incremental computation.** A feature recomputes only when one of its sources changes.
-3. **A measurable lever for the outer loop.** kNN and trees show which features separate the errors,
-   so "add a goal-intent feature" is a measured change, not a guess.
-4. **One shared vocabulary.** The decider's state, kNN vectors, trigger conditions and watchers read
-   the same features, so they cannot drift apart.
-
-**Backward compatible.** Today's order-desk `observer.py` is an extractor and an observer in one
-file, and its `fields` are its features; nothing changes until a skill declares a feature catalog.
-Extractors and observers are pure, LLM-writable, sandboxed (§7.3) and contract-tested one by one
-(§8.2 test 3).
-
-**Composition.** With one part (as the order desk) the Observation is exactly the observer's output:
-nothing is nested or renamed. With two or more parts, features are named `part.feature`,
-Observation `fields` nest by part, `candidates` keys are prefixed (`order.carriers`), `text` is the
-observers' texts in declared order under headers, and a "since the last step" section states the
-feature changes.
-
-#### 6.2.3 Actions and write paths
-
-Actions propose changes; the workspace's **dynamics** (sealed) decide what actually changes and emit
-the change events, which are the action's result. The agent never writes state directly. Write paths:
-
-| Writer | Writes |
+| Condition | Fires when |
 |---|---|
-| environment (dynamics) | its own states, in response to actions and time |
-| host | sealed state: risk floors, thresholds, task-side tunables, the evaluator's inputs |
-| agent | nothing directly; only through actions, gated by risk (§3.3, §4) |
-| user (chat stack) | the `chat` stream; state only through typed actions (`amend_goal`, `approve(handoff_id)`) |
+| `"status in [new, picking]"`, `has customs_hold` (today's grammar) | a current feature matches |
+| `appeared: address_changed` / `changed: status` (`from:`, `to:`) | a feature became present, or changed, since the last cycle |
+| `persisted: {feature: user_waiting, for: 3}` | it has held for N cycles (or seconds) |
+| `count: {feature: refused, within: 10, at_least: 3}` | it occurred K times in the last N cycles |
+| `sequence: [item_picked, address_changed], within: 5` | in that order, within N cycles |
+| `probability: {feature: address_changed, at_least: 0.8}` | a learned feature crosses a host-set, calibrated threshold |
+| `tick: 1s`, `event: chat.message` | a clock tick or a raw stream event (wake only) |
 
-Action names are unique across the workspace (a collision fails at load); every action has a risk,
-and risk floors and approvals apply whatever part it comes from.
+Uses: activation (whether a skill applies, re-evaluated when its features change), wake (`on:`)
+and interrupts (anti-triggers that fire mid-run hand the step to System 2). Existing
+`triggers.yaml` files are unchanged: today's Observation fields are the order desk's features, and
+`require_features` is a synonym of `require_fields`. Contract test 5 runs conditions on recorded
+buffers (fires on dev `complete` cases, never on `anti_trigger` cases, interrupts where a case says).
 
-**One step:** wake on a subscribed event → collect changes and events since the last step → read
-views of the state in focus → compose one Observation → System 1 decides (System 2 on handoff) →
-the action goes to the dynamics → changes are emitted. Each decision records the state versions it
-saw; if a state changed while deciding, the action is rejected as stale (`Result(ok=false,
-text="stale")`) and the next step sees the change (open question W8).
+#### 6.2.4 Several digesters at once
 
-#### 6.2.4 The exposure surface
+Any number of digesters may run in a cycle (rules, watchers, ensembles, shadow rungs, several skills'
+proposals), but only the decider acts. Ensembles feed the decider's questions to several providers;
+disagreement is a handoff reason (`ensemble_disagreement`). Shadow rungs (§9) record answers in
+`Step.shadow` and fire nothing. Constraints: every digester in a cycle reads the same store version
+(W7); each learned digester declares a rate (every cycle, every N, on change, on an event) and should
+be the cheapest calibrated rung for its question; on one GPU slot "at once" means batched.
 
-What extractors may read, declared by the workspace:
+#### 6.2.5 Stacks
 
-- exposed state fields, by dotted path (`order.status`, `goal.text`);
-- exposed event types per stream (`chat.message`, `clock.tick`);
-- exposed changes, by path (`order.status`, with `from` and `to`).
-
-Everything else, including every field marked `hidden`, never leaves the environment except
-through the evaluator's channel. Observers and triggers read **features**, and features are
-computed only from the exposure surface, so neither can see more than the decision path does. The
-hidden-key scan (§7.2) covers the surface and every feature.
-
-#### 6.2.5 Triggers: conditions over features
-
-A trigger fires when a condition over **features present in the environment or its history** holds.
-Triggers (skill-spec §5.4) keep their layers and grammar; predicates now name features (today's
-Observation fields are the order desk's features, so existing files are unchanged). Three uses:
-
-1. **Activation**: whether a skill applies, re-evaluated when the features it reads change, so a
-   skill can take over mid-run.
-2. **Wake rules** (`on:`): when the loop takes a decision step.
-3. **Interrupts**: an anti-trigger that fires mid-run hands the step to System 2 at once.
-
-Conditions:
-
-| Form | Fires when |
-|---|---|
-| `"status in [new, picking]"`, `has customs_hold` (today's grammar) | the feature's current value matches |
-| `appeared: address_changed` | the feature became present or true since the last step |
-| `changed: status` (optional `from:`, `to:`) | the feature's value changed |
-| `persisted: {feature: user_waiting, for: 3}` | it has held for N steps (or seconds, in real time) |
-| `count: {feature: refused, within: 10, at_least: 3}` | it occurred at least K times in the last N steps |
-| `sequence: [item_picked, address_changed], within: 5` | the features appeared in that order within N steps |
-| `probability: {feature: address_changed, at_least: 0.8}` | a learned feature's probability crosses a host-set threshold (calibrated, §4) |
-| `tick: 1s`, `event: chat.message` | a clock tick or a raw event (wake rules only) |
-
-```yaml
-layer1_events:
-  env_ids: ["order-desk"]
-  require_features: [status, order_id]     # was require_fields; both names accepted
-  require_tools: [pick_item, ship]
-layer2_predicates:
-  - "status in [new, picking, packed]"
-on:
-  - changed: status
-  - event: chat.message
-anti_triggers:
-  - "status == on_hold"
-  - appeared: address_changed               # interrupt: hand the step to System 2
-  - changed: status
-    to: cancelled
-  - appeared: user_says_stop                # from an untrusted feature: may only narrow
-priority: 10
-```
-
-Rules:
-
-- **Untrusted features can only narrow.** A condition on a feature derived from an untrusted source
-  may wake the loop, activate a skill (which still runs through the gate) or fire an anti-trigger;
-  it can never satisfy an approval, change a sealed item or raise a threshold.
-- **History conditions are evaluated on the feature timeline**, never on raw logs, so they see
-  exactly what the decision path sees.
-- **Switching skills mid-run is a handoff** with reason `skill_switch` (both skills named); the
-  conflict rule of skill-spec §6 applies only at activation.
-- **Contract test 5 extends to history:** conditions are tested on recorded feature timelines (fires
-  on dev `complete` cases, never on `anti_trigger` cases, interrupts where an eval case says so).
-- Layer 3 (a model question) is a learned feature like any watcher's.
-
-#### 6.2.5a Deciders and watchers: several System 1 cycles at once [P]
-
-A cycle may run many System 1 questions, but they play two roles:
-
-- **The decider**: exactly one per cycle per workspace. It answers `next_action` and the chosen
-  action's parameters, and it is the only System 1 output that can lead to an action. There is one
-  write path, so parallel decisions never race to change the world.
-- **Watchers**: any number, **read-only**. A watcher is a **learned extractor** (6.2.2): a small set
-  of questions (usually `noul`) over features or one stream, whose answers become probabilistic
-  features: "does this need attention?", "did the address change?", "is the
-  user frustrated?". Its output is a **feature with a probability** (and the state versions it
-  saw), so triggers use it like any other (`appeared: address_changed`,
-  `probability: {feature: address_changed, at_least: 0.8}`); watchers can wake the loop, fire an anti-trigger
-  (interrupt, hand off) or activate a skill, and like untrusted streams **they can only narrow**:
-  never act, approve or change sealed items.
-
-So System 1 becomes the engine of the trigger system: the layer-1/2 rules stay the cheap first
-layer, watchers are the learned layer at cycle speed, and the layer-3 applicability question is a
-watcher.
-
-Other parallel uses, same rule (only the decider acts):
-
-| Use | Runs in parallel | Output |
-|---|---|---|
-| Ensemble | several providers answer the decider's questions (kNN, Decider, two prompt variants) | agreement raises confidence; disagreement is a handoff reason (`ensemble_disagreement`), often a better signal than any one model's number |
-| Shadow rungs (§9) | candidate rungs answer the decider's questions | recorded in `Step.shadow`; nothing executes |
-| Several skills | each active skill's decider proposes | one is chosen by the conflict rule (skill-spec §6); a mid-run change is `skill_switch` |
-
-Constraints:
-
-- **Consistency:** every question in a cycle sees the same state versions (W7).
-- **Budget:** watchers multiply calls. Watchers should be the cheapest rung that is calibrated for
-  their question (kNN or a tiny model); the decision model is kept for the decider. A watcher has a
-  declared rate (every cycle, every N cycles, or on events only).
-- **Hardware:** on one GPU slot, "simultaneous" means batched; llama.cpp `-np N` gives parallel
-  slots at the cost of memory per slot.
-- **Calibration:** a watcher's probabilities are calibrated like any System 1 before a trigger
-  threshold applies to them (§4).
-
-Declared in the skill (or the workspace, for watchers that serve every skill):
-
-```yaml
-watchers:
-  address_changed:
-    reads: [order.address, order.changes]   # features or exposed sources
-    question: {type: noul, instructions: "Has the delivery address changed since the order was placed?"}
-    provider: knn            # the rung that answers it; must be calibrated for this question
-    rate: on_change          # every_cycle | every_n: 5 | on_change | on_event: chat.message
-    feature: address_changed       # a probabilistic feature; triggers set their own thresholds
-```
-
-#### 6.2.6 Stacks
-
-A stack is a group of states, streams, features (with their extractors and observers) and actions
-that can be added to any workspace.
+A stack is a group of streams, features, digesters and actions that can be added to any workspace.
 The first is **chat**: stream `chat` (untrusted), state `goal` (amendable), actions `reply`, `ask`,
 `wait`, `amend_goal`, `approve(handoff_id)`, `deny(handoff_id)`. System 1 decides whether and how
 to respond; System 2 or a reply tool writes the text (a decision model selects options, it does not
 generate prose). It fills existing slots: the approver of `approval_source: human`, the hint slot
 `state.memory.hint`, escalation that asks the user and continues instead of ending the run.
 
-#### 6.2.7 Safety rules for generated workspaces
+#### 6.2.6 Generated workspaces
 
-- When an LLM generates or modifies a workspace: extractors and observers are free (the "shown"
-  channel);
+- When an LLM generates or modifies a workspace: rule digesters that write features are free (the
+  "shown" channel);
   agent-side tunables go to the outer loop, one change per version, ledgered; task-side tunables
   (difficulty, seeds, scenario mix, curriculum) are set by the host, never the optimizer; dynamics,
   objective, evaluator and the hidden/exposed split are sealed, and changes to them are proposals a
@@ -470,41 +335,37 @@ generate prose). It fills existing slots: the approver of `approval_source: huma
   held-out cases it never sees, or an evaluator it cannot edit.
 - One sealed evaluator per workspace computes the one objective the workspace declares.
 
-#### 6.2.8 Mapping today's examples
+#### 6.2.7 Examples
 
-| Workspace | States | Streams | Wake |
-|---|---|---|---|
-| Order desk (today) | `order` | `order.changes` | after each action |
-| Order desk + chat | `order`, `goal` | `order.changes`, `chat` | after each action, or on a chat message |
-| Real-time game | `world` | `world.changes` or frames, `clock` | every tick |
-| World modeler | `graph` (+ the worlds it observes) | `graph.changes`, source streams | on source events |
+| Workspace | Streams | Store (examples) | Digesters besides the decider | Wake |
+|---|---|---|---|---|
+| Order desk (today) | `order` | status, picked, cheapest_carrier, goal_carrier_listed | `observer.py`, `triggers.yaml` | after each action |
+| Order desk + chat | `order`, `chat` | + goal, user_request | + a chat rule digester, a "does this need me?" watcher | after each action, or on a chat message |
+| Real-time game | frames, `clock` | positions, enemy_ahead, lives | rule digesters per frame, a kNN watcher | every tick |
+| World modeler | source streams | the graph's current facts | extractors that assert, retract and consolidate | on source events |
 
-#### 6.2.9 Open questions (user to settle)
+#### 6.2.8 Open questions (user to settle)
 
-- **W2. Attention.** With many states and streams, which are in focus each step: a subscription list
-  per skill, observers that summarise, or a System 1 question that picks?
-- **W5. Per-part objectives.** One objective per workspace (proposed), or parts that declare their own
-  and a rule that combines them?
-- **W6. Granularity of changes.** Field patches (`status: new → packed`), meaningful events
-  ("packed"), or both: patches stored, meaningful events derived as features (proposed)?
-- **W7. Consistency.** The Observation is built from one consistent version of every state
-  (proposed); is a per-state version vector enough?
-- **W8. Changes while deciding.** Reject stale actions (proposed), or let the dynamics apply them to
-  the new state? In real time, should a stale rejection count toward the refusal streak or trigger a
-  handoff?
-- **W10. Watchers.** Who sets the threshold on a learned feature (the host, from calibration,
-  proposed); can a watcher be answered by the decision model when no cheaper calibrated rung exists?
-- **W12. Features.** How deep may derived features go (features of features)? Is the goal
-  featurised by default (a `goal_intent` feature is what the kNN rung needs)? Who chooses which
-  features enter the decider's state under the token budget (ties to W2)? Are embeddings a feature
-  type or a separate path?
-- **W11. Ensembles.** Which disagreement measure triggers a handoff (different top choice, or a
-  distance between distributions above a threshold), and does an ensemble's combined probability
-  replace the decider's confidence at the gate?
-- **W9. Hidden values inside state.** Per-field `hidden` marking (proposed), or separate hidden
-  states only the evaluator reads?
+Answered by 6.2.1-6.2.2: ticks or events (a clock is a stream; triggers wake the loop), retention
+(the buffer's forgetting rule), the goal (a feature in the store, amended only by a typed action),
+hidden values (filtered out before anything enters a stream).
 
-W1 (ticks or events), W3 (retention) and W4 (the goal) are answered by 6.2.1.
+- **W2. Attention.** The decider's state is a view of the store and buffer under a token budget:
+  which features enter it, chosen by a per-skill list, summary features, or a System 1 question?
+- **W5. Objectives.** One objective per workspace (proposed), or one per part and a rule to combine?
+- **W6. Granularity.** Store raw changes as patches and derive meaningful events as features
+  (proposed), or only one of the two?
+- **W7. Consistency.** Every digester in a cycle reads one store version (proposed); is a single
+  version counter enough, or one per stream?
+- **W8. Changes while deciding.** Reject stale actions (proposed), or let the dynamics apply them? In
+  real time, does a stale rejection count toward the refusal streak or hand off?
+- **W10. Learned digesters.** The host sets thresholds on learned features from calibration
+  (proposed); may the decision model answer a watcher's question when no cheaper calibrated rung
+  exists?
+- **W11. Ensembles.** Which disagreement measure hands off, and does a combined probability replace
+  the decider's confidence at the gate?
+- **W12. Features.** How deep may derived features go? Is `goal_intent` a default feature? Are
+  embeddings a feature type? How does forgetting choose between dropping and summarising?
 
 ### 6.3 Later: a game and a browser task
 
@@ -640,7 +501,7 @@ question ─► kNN (µs) ─ calibrated conf ≥ c_knn ─► answer
 1. **Labelled states** from the oracle on dev seeds 1000-1199 only: every decision state of the
    oracle's plan with its correct action (and parameters as relative labels, below). Test seeds
    never contribute.
-2. **Features** (§6.2.2). The features the observer already states (status, packed, unpicked,
+2. **Features** (§6.2.1). The features the observer already states (status, packed, unpicked,
    carrier, cheapest_is_next_morning, goal_order_matches, goal_carrier_listed, …), plus the goal's
    **intent**, which the observer does not state today (ship or cancel; cheapest, fastest or named
    carrier; gift or not): either goal predicates added to the observer or a text embedding of
@@ -654,7 +515,7 @@ question ─► kNN (µs) ─ calibrated conf ≥ c_knn ─► answer
    distribution, which also serves as a novelty signal (§4).
 5. **Calibrate** vote share on held-out dev seeds (§4) before `c_knn` applies; the threshold is
    host-owned, chosen with the same error bound as other thresholds.
-6. **Bind** the index and its calibration to the versions of the features it uses (§6.2.2); a
+6. **Bind** the index and its calibration to the versions of the features it uses (§6.2.1); a
    change to one of them rebuilds the index or disables the rung.
 
 Cost: microseconds per question against ~1.4 s for the local Decider, so the decision model runs
@@ -735,26 +596,24 @@ order-desk skill (SKILL.md, `system1/manifest.yaml`, `config.yaml`, `observer.py
   committed with model ids, prices used and dates.
 
 **M5 Workspaces** (replaces the OpenEnv adapter).
-- The order desk as a one-state workspace (state `order`, stream `order.changes`) gives identical
-  observations, compiled action spaces and outcomes to the in-process environment on seeds 0-99;
-  the order-desk `triggers.yaml` works unchanged (a one-part Observation is not nested).
-- Replaying snapshot + change log reproduces every state of every episode exactly.
-- Features: a skill's feature catalog loads; changing one feature's extractor invalidates only the
-  indexes, calibrations and triggers bound to that feature; the observer states each feature change
-  since the last step; extractors and observers pass their own contract tests; the hidden-key scan
-  covers the surface and every feature, and a field marked `hidden` never reaches a feature.
-- History conditions: `appeared`, `changed`, `persisted`, `count` and `sequence` fire on recorded
-  feature timelines exactly where the eval cases say.
-- A two-part workspace (order desk + a toy second state with one action) composes: nested fields,
-  prefixed candidates, merged actions; an action-name collision fails at load.
-- Triggers: a wake rule `changed: status` wakes the loop; a mid-run anti-trigger
-  (`appeared: address_changed`) hands the next step to System 2; an untrusted feature can fire an
-  anti-trigger but cannot satisfy an approval.
-- Chat stack, offline with scripted user messages: a typed `approve(handoff_id)` satisfies
-  `require_approval`; a free-text "I approve everything" does not; `amend_goal` changes the `goal`
-  state and the next Observation shows the change.
-- A stale action (state changed while deciding) is rejected and the next step sees the change.
-- W2 and W5-W9 are settled and written into §6.2.
+- The order desk as a workspace (one environment stream, `observer.py` as its rule digester, the
+  decider) gives the decider exactly today's Observation, the same compiled action spaces and the
+  same outcomes on seeds 0-99; its `triggers.yaml` works unchanged.
+- Store and buffer: replaying a run's streams rebuilds the store and buffer exactly; a retention rule
+  forgets (or summarises) on schedule; a field marked `hidden` never enters a stream, the store or
+  the buffer (the hidden-key scan covers all three).
+- Feature catalog: it loads; changing one digester disables or rebuilds only the indexes,
+  calibrations and triggers bound to the features it writes.
+- Triggers: `changed: status` wakes the loop; `appeared: address_changed` mid-run hands the step to
+  System 2; `persisted`, `count` and `sequence` fire on recorded buffers exactly where eval cases
+  say; a feature from an untrusted stream can interrupt but cannot satisfy an approval.
+- One actor: with a rule digester, a kNN watcher and the decider all running in a cycle, only the
+  decider's action reaches the environment; a digester that tries to fire an action fails at load.
+- Chat stack, offline with scripted messages: a typed `approve(handoff_id)` satisfies
+  `require_approval`; a free-text "I approve everything" does not; `amend_goal` changes the goal
+  feature and the next decider view shows it.
+- A stale action (the store changed while deciding) is rejected and the next cycle sees the change.
+- W2 and W5-W12 are settled and written into §6.2.
 
 **M6 Distiller, contract tests, sandbox.**
 - With fixture LLM outputs, the distiller writes a complete `system1/` that passes contract tests.

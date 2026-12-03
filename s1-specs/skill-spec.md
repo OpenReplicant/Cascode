@@ -236,7 +236,7 @@ Predicate grammar (no `eval`): `<field> == <literal>`, `<field> != <literal>`,
 with `<op>` in `< <= > >=`. Fields may be dotted paths into `fields`. Literals as in the reference
 repo's `objective.py` `_literal` (true/false/null/int/float/string).
 
-In a workspace (harness-spec §6.2.2, §6.2.5) triggers are conditions over **features** and their
+In a workspace (harness-spec §6.2.1, §6.2.3) triggers are conditions over **features** and their
 history: today's predicates (Observation fields are the order desk's features, so existing files are
 unchanged), plus `appeared`, `changed`, `persisted`, `count`, `sequence` and `probability` (for
 learned features), wake rules (`on:`) and mid-run interrupts. `require_features` is accepted as a
