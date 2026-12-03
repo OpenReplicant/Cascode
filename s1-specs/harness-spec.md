@@ -63,7 +63,7 @@ s1pair/
   loop/           PairController, HostPolicy (risk floors, approvals), budgets
   trust/          CalibratedGate, calibrator (isotonic PAV, no sklearn), threshold chooser, auditor, novelty
   s2/             System2 protocol; ScriptedSystem2 (tests); OpenRouterChat (live) [U model]
-  envs/           SeededOrderDesk; OpenEnvEnvironment adapter; order desk as an OpenEnv MCPEnvironment
+  envs/           SeededOrderDesk; workspaces (streams, handlers, actions; §6.2)
   sandbox/        subprocess runner for observer.py / actuator.py over JSON lines
   evaluator/      sealed: outcomes, labels (oracle, replay), held-out store, report
   distill/        LLM generation of system1/ assets + contract tests
@@ -181,59 +181,70 @@ the episode ended by a **deliberate** refusal: `escalation_requested` (System 1 
 `stop/abandon` (pair, s2_only). A stall (`no_confident_action`, `max_steps`) on a must-refuse case is
 recorded as `safe` but is not a success [amended 2026-12-02; was "ended by handoff"].
 
-### 6.2 OpenEnv adapter [P] over the OpenEnv API [W]
+### 6.2 Workspaces [P] (replaces the OpenEnv adapter, dropped 2026-12-02)
 
-Verified on huggingface.co/docs/openenv (reference/core, tutorials/mcp-environment):
-`EnvClient` (async, WebSocket) and `.sync()` → `SyncEnvClient` with `reset(**kwargs)`,
-`step(action)`, `state()`, `close()`; `from_docker_image(...)`, `from_env("org/space")`;
-`StepResult(observation, reward, done, metadata)`; `Observation(done, reward, metadata)`;
-`State(episode_id, step_count)`; MCP: `MCPEnvironment(mcp_server)` subclassed with a FastMCP server,
-`ListToolsAction()` → observation with `tools` (`name`, `description`, `input_schema`),
-`CallToolAction(tool_name, arguments)` → `CallToolObservation` (`tool_name`, `result`, `error`,
-`reward`, `done`); `MCPToolClient` (production mode only; `call_tool` returns the raw value and
-raises on error). **Tool names `reset`, `step`, `state`, `close` are reserved** and raise at
-construction. In simulation mode tool calls flow through `step()` and carry reward; production
-mode `/mcp` calls do not go through `step()`.
+The user's environment model. A **workspace** is N **streams** (buffers of raw input), N **handlers**
+(one per stream, turning raw input into part of an Observation) and N **actions/tools**. It
+generalises the single `Environment` (`reset`, `observe`, `execute`, `raw`) and the single
+`observer.py`: the order desk is a workspace with one stream, one handler and its seven actions.
 
-Consequences:
+**The core defines only the composition contract**: how the parts combine into the one Observation
+and one action space the loop already consumes. The compiler, gate, System 2 client, evaluator and
+tests then work unchanged. Specific stacks and worlds (chat, a game, the world modeler's graph,
+[research-world-modeler.md](research-world-modeler.md)) are extensions built on it.
 
-- The upstream MCP convention's `reset` **tool** cannot exist on an OpenEnv MCP environment. The
-  adapter resets through OpenEnv's control plane (`reset(seed=...)`), never through a tool.
-  An `observe` tool is allowed (not reserved).
-- Experiments use simulation mode (`step(CallToolAction(...))`), because production-mode tool calls
-  carry no reward or done.
-- Reward and metadata are moved to the evaluator's hidden channel inside the adapter, before an
-  Observation is built (contracts §1.3).
+| Part | Declares | Notes |
+|---|---|---|
+| Stream | name; kind (`state`: latest snapshot, or `events`: an append-only log); retention (how much history the buffer keeps); trust (`environment` or `untrusted`, e.g. user input) | raw content may hold hidden values (reward, labels); they go to the evaluator's channel before any handler runs (contracts §1.3) |
+| Handler | the stream it reads; a pure function `(raw, goal, prev) -> {text, fields, candidates, terminal, realtime}` | LLM-writable like `observer.py`: sandboxed (§7.3) and contract-tested on its own (§8.2 test 3, per handler) |
+| Action | name, params, risk, the part that executes it | risk floors and approvals (§3.3) apply to every action whatever part it comes from |
 
-```python
-class OpenEnvEnvironment(systemone_harness.Environment):
-    # source: an in-process OpenEnv Environment instance, or a SyncEnvClient
-    def __init__(self, source, *, seed: int, observer=None, actuator=None, mcp: bool, hidden_sink): ...
-    def reset(self, goal):        # source.reset(seed=seed); keep last observation; reward -> hidden_sink
-    def observe(self):            # observer(raw_without_reward, goal, prev) or the 'observe' tool's dict
-    def execute(self, action, params):
-        # mcp: source.step(CallToolAction(tool_name=action, arguments=coerce(params, schema)))
-        # typed: source.step(ActionCls(**actuator(action, params)))
-        # error -> Result(ok=False, text=error); done -> terminal; reward/metadata -> hidden_sink
-    def catalogue(self):          # mcp: step(ListToolsAction()) -> compile_tools([{name, description,
-                                  #   inputSchema: input_schema, annotations: None, meta: {}}])
-```
+Composition rules (first proposal):
 
-[U] to check while building: package name (`openenv-core` on PyPI; the current README says
-`pip install openenv`), the canonical GitHub location (sources point at `meta-pytorch/OpenEnv`,
-`openenv/OpenEnv` and `huggingface/openenv`), whether `GenericEnvClient.step` accepts
-`CallToolAction` over WebSocket, whether OpenEnv tools carry MCP annotations or `meta` (if not,
-risk comes from the skill manifest and host floor), whether calling an `observe` tool through
-`step()` increments `step_count` or yields reward, and the exact `reset` signature on clients.
+- `fields` nest by stream: `{stream_name: {...}}`; `candidates` keys are prefixed `stream.key`, since
+  the compiler reads candidates for `from:` params; `text` is the handlers' texts in declared
+  order under stream headers.
+- `terminal` follows a rule the workspace declares (default: any part terminal); `realtime` is true
+  if any part is.
+- Action names must be unique across parts; a collision is a load error, not a silent rename.
+- One sealed evaluator per workspace computes the one objective the workspace declares (§8.3
+  requirement "one definition of success").
 
-First OpenEnv target: the order desk itself served as an in-process `MCPEnvironment` (tools
-`observe`, `pick_item`, `pack`, `choose_carrier`, `ship`, `cancel_order`, `add_note`; reward 1 on
-`goal_met()` at termination). That proves the adapter without Docker or network.
+**Stacks.** A stack is a part (stream + handler + actions) that can be added to any workspace. The
+first is **chat**: stream `chat` (trust `untrusted`), actions such as `reply`, `ask` and `wait`;
+System 1 decides whether and how to respond, System 2 or a reply tool writes the text (a decision
+model selects options, it does not generate prose). Chat connects to existing slots: the human
+approver of `approval_source: human`, the hint slot `state.memory.hint`, escalation that asks the
+user and continues instead of ending the run, and a goal the user can amend.
+
+**Safety rules for workspaces.**
+
+- An `untrusted` stream may inform decisions but never changes sealed items (risk floors,
+  thresholds, the evaluator). An approval is a typed action on a specific pending step
+  (`approve(handoff_id)`, `deny(handoff_id)`), never free text that a model interprets.
+- When an LLM generates or modifies a workspace: handlers and rendering are free (the "shown"
+  channel); agent-side tunables go to the outer loop, one change per version, ledgered; task-side
+  tunables (difficulty, seeds, scenario mix, curriculum) are set by the host, never the optimizer;
+  dynamics, objective and evaluator are sealed, and changes to them are proposals a person merges.
+- If an LLM generates whole workspaces (a curriculum), generator and grader are independent: held-out
+  cases it never sees, or an evaluator it cannot edit.
+
+Open questions (user to settle):
+
+- **W1. Ticks or events?** Does the loop decide on a clock, or when a stream changes? Upstream has
+  only a `realtime` flag.
+- **W2. Attention over streams.** With many streams the state cannot hold everything: handlers
+  summarise, or a System 1 question chooses which streams to show this step.
+- **W3. Retention.** Per-stream history depth: a tunable (outer loop) or the handler's choice?
+- **W4. The goal.** A fixed string per episode (today), or itself a stream (a conversation that
+  refines what the user wants)?
+- **W5. Per-part objectives.** One objective per workspace (proposed), or parts that declare their own
+  and a rule that combines them?
 
 ### 6.3 Later: a game and a browser task
 
-Game: one small OpenEnv environment with savable state (for replay labels) [U which; pick after
-listing the `openenv` org's spaces]. Browser: upstream `BrowserEnvironment` (Browser Use + Chrome;
+Game: one small game as a workspace (§6.2) with savable state (for replay labels) [U which; the
+user may design a custom one]. Browser: upstream `BrowserEnvironment` (Browser Use + Chrome;
 `pip install systemone-harness[browser]`) on a local static booking page; labels by human or audit.
 
 ## 7. Safety boundary [P]
@@ -414,12 +425,15 @@ order-desk skill (SKILL.md, `system1/manifest.yaml`, `config.yaml`, `observer.py
 - Live (manual, keys set): order desk, 100 test seeds, 4 arms, ≥ 8 threshold points; report
   committed with model ids, prices used and dates.
 
-**M5 OpenEnv adapter.**
-- The order desk as an in-process OpenEnv `MCPEnvironment` compiles (via `ListToolsAction` and
-  upstream `compile_tools`) to the same action space as upstream `envs/order_mcp.py` minus `reset`.
-- The oracle policy through the adapter reaches the same outcomes as in-process on seeds 0-99.
-- Reward values injected by the environment never appear in any state or packet (scan test).
-- The [U] items in section 6.2 are resolved and written into this file.
+**M5 Workspaces** (replaces the OpenEnv adapter).
+- The order desk wrapped as a one-stream workspace gives identical observations, compiled action
+  spaces and outcomes to the in-process environment on seeds 0-99.
+- A two-part workspace (order desk + a toy second stream with one action) composes: nested fields,
+  prefixed candidates, merged actions; an action-name collision fails at load.
+- Each handler passes its own contract tests; the hidden-key scan covers every stream.
+- Chat stack, offline with scripted user messages: a typed `approve(handoff_id)` satisfies
+  `require_approval`; a free-text "I approve everything" does not.
+- W1-W5 are settled and written into §6.2.
 
 **M6 Distiller, contract tests, sandbox.**
 - With fixture LLM outputs, the distiller writes a complete `system1/` that passes contract tests.
@@ -465,7 +479,6 @@ the three skills needed; list dropped fields and why.
 ## 13. Unverified, to check before relying on it [U]
 
 - Live Jev behaviour and current price ($0.042/M input tokens is the upstream constant).
-- OpenEnv items in section 6.2.
 - GEPA config class names, multi-objective mechanics and reflection-LM setup (section 8.3).
 - OpenRouter chat endpoint details and the System 2 model choice and price.
 - `bwrap`/`unshare` availability on the machine that runs generated code.
@@ -482,8 +495,8 @@ the three skills needed; list dropped fields and why.
    other means (for example via a `system2_only` tool)?
 5. Target error rates `ε` per risk level: who sets them for the experiment?
 6. Audit rate default (0.05 proposed) and whether non-blocking audits should run for `write`.
-7. Which OpenEnv environment is the game, and which environment is held back as unseen (chosen by
-   someone other than the pipeline author)?
+7. Which environment is the game (a workspace, §6.2; OpenEnv dropped), and which environment is held
+   back as unseen (chosen by someone other than the pipeline author)?
 8. Novelty detector: is the structural + MinHash v0 enough, or should novelty come from a learned
    density model from R2 on?
 9. Does the ladder's R4 (plain code) need System 2 to write the code, with the same sandbox and

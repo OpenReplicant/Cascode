@@ -4,7 +4,7 @@ Two separate projects that share four contracts.
 
 | | Project A: System 1 skill format | Project B: dual-process harness |
 |---|---|---|
-| What | An extension of the Agent Skills standard: an ordinary skill (SKILL.md) plus an optional `system1/` folder that says what a **reflex** is | An LLM (System 2) paired with a fast decision loop (System 1), built on SystemOneHarness and OpenEnv |
+| What | An extension of the Agent Skills standard: an ordinary skill (SKILL.md) plus an optional `system1/` folder that says what a **reflex** is | An LLM (System 2) paired with a fast decision loop (System 1), built on SystemOneHarness; environments as workspaces (OpenEnv dropped 2026-12-02) |
 | Decides | the format of reflex assets: config, observer, triggers, evals, calibration, ledger, model card | **when** a reflex runs, **how far** to trust it, **how** it improves |
 | Spec | [skill-spec.md](skill-spec.md), **draft v0, provisional** | [harness-spec.md](harness-spec.md) |
 | Built | after the harness has run 2-3 skills (v0.1) | first |
@@ -42,7 +42,7 @@ those contracts.
 - Live model runs only: `OPENROUTER_API_KEY` or `TYPESAFE_API_KEY` (Jev; upstream
   `provider_from_env` reads them in that order). System 2 live runs also use `OPENROUTER_API_KEY`
   [U endpoint/model]. Tests never need a key.
-- Later milestones: OpenEnv (`openenv-core` / `openenv` [U]), GEPA (`gepa` [U version]), Agent
+- Later milestones: GEPA (`gepa` [U version]), Agent
   Skills validator (`skills-ref`).
 
 ## First milestone (harness-spec M0 + M1)

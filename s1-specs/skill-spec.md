@@ -127,7 +127,7 @@ assets:                                    # every file in system1/ except manif
   observer.py:   {sha256: "...", derived_from: "...", author: llm, language: python, entry: "observe"}
   triggers.yaml: {sha256: "...", derived_from: "...", author: human}
 environments:                              # what the reflex was built and tested against
-  - {id: "order-desk", kind: harness-builtin|stdio|mcp|openenv, ref: "systemone_harness.envs.OrderWorkflow"}
+  - {id: "order-desk", kind: harness-builtin|stdio|mcp|workspace, ref: "systemone_harness.envs.OrderWorkflow"}
 risk:                                      # the skill's declaration; a host may only raise these
   pick_item: write
   ship: destructive
@@ -198,7 +198,7 @@ def observe(raw: dict, goal: str, prev: dict | None) -> dict:  # returns an Obse
 ### 5.3a `system1/actuator.py` (optional, untrusted) [P, added by this draft]
 
 Needed only when the environment's native action is not already a named tool call (for example an
-OpenEnv environment with a typed `Action` class). Contract:
+environment with a typed action class). Contract:
 
 ```python
 def act(action: str, params: dict) -> dict:   # returns the raw action payload the environment accepts
@@ -215,7 +215,7 @@ Layered, cheapest first. Each layer can only narrow.
 ```yaml
 layer1_events:                 # exact matches on the environment, no model
   env_ids: ["order-desk"]
-  require_tools: [pick_item, ship]          # for MCP/OpenEnv environments
+  require_tools: [pick_item, ship]          # for MCP environments and workspaces
   require_fields: [order_id, status]
 layer2_predicates:             # over Observation.fields, tiny grammar below, all must hold
   - "status in [new, picking, packed]"

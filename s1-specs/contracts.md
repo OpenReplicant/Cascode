@@ -82,8 +82,8 @@ Observation:            # [E] fields unchanged; additions [P] are optional
   `reward`, `goal_met`, `label`, `expected`, `expect` **[M1]**, `oracle`, `score_hidden`, nor any key listed in the
   environment's `hidden_keys`. The harness checks this every step and fails the run
   (`failed/contract_violation`) rather than strip silently, because a leak means the observer is
-  wrong. For OpenEnv, `Observation.reward` and `Observation.metadata` are moved to the hidden
-  channel by the adapter before an Observation exists (see harness-spec section 6).
+  wrong. In a workspace, any reward or metadata a stream carries is moved to the hidden
+  channel before a handler runs (harness-spec §6.2; OpenEnv, the original case, was dropped).
 - **Goal predicates stated outright.** Following the measurement in the reference repo's
   `docs/design.md` §7.3 (the order desk needed "Shipped: no. Cancelled: no." in the text), an
   observer states every predicate the goal depends on, including false ones. This is a quality rule
