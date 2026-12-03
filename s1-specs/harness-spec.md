@@ -990,7 +990,7 @@ Decider prompt for every Decider, and v1.3 differs in three ways:
    The server has no `--attention` flag (it is enabled only for the embedding tool), but every
    architecture reads `<arch>.attention.causal` from the GGUF.
 
-No llama.cpp code changed: `~/user_data/models/v13-template/` writes the v1.3 `systemone` template
+No llama.cpp code changed: `scripts/decider-v13-gguf/` writes the v1.3 `systemone` template
 (`make_template.py`) and adds `qwen35.attention.causal = false` (`set_noncausal.py`) to a copy of
 the GGUF: `pplx-decider-flash-v1.3-v4-noncausal-Q8_0.gguf`. The server's `tojson` matches Python's
 `json.dumps(ensure_ascii=False)` (separators ", " and ": ", key order kept), so the state text should
