@@ -1,0 +1,168 @@
+{
+ "$defs": {
+  "ChoiceQuestion": {
+   "additionalProperties": false,
+   "properties": {
+    "criteria": {
+     "additionalProperties": {
+      "type": "string"
+     },
+     "maxProperties": 255,
+     "minProperties": 1,
+     "title": "Criteria",
+     "type": "object"
+    },
+    "instructions": {
+     "title": "Instructions",
+     "type": "string"
+    },
+    "type": {
+     "const": "choice",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "instructions",
+    "criteria"
+   ],
+   "title": "ChoiceQuestion",
+   "type": "object"
+  },
+  "NoulQuestion": {
+   "additionalProperties": false,
+   "properties": {
+    "instructions": {
+     "title": "Instructions",
+     "type": "string"
+    },
+    "type": {
+     "const": "noul",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "instructions"
+   ],
+   "title": "NoulQuestion",
+   "type": "object"
+  },
+  "RequestMeta": {
+   "additionalProperties": false,
+   "properties": {
+    "binding": {
+     "title": "Binding",
+     "type": "string"
+    },
+    "request_purpose": {
+     "enum": [
+      "act",
+      "shadow",
+      "audit",
+      "applicability"
+     ],
+     "title": "Request Purpose",
+     "type": "string"
+    },
+    "rung": {
+     "title": "Rung",
+     "type": "string"
+    },
+    "skill": {
+     "title": "Skill",
+     "type": "string"
+    }
+   },
+   "required": [
+    "skill",
+    "rung",
+    "binding",
+    "request_purpose"
+   ],
+   "title": "RequestMeta",
+   "type": "object"
+  },
+  "ScoreQuestion": {
+   "additionalProperties": false,
+   "properties": {
+    "criteria": {
+     "items": {
+      "type": "string"
+     },
+     "minItems": 2,
+     "title": "Criteria",
+     "type": "array"
+    },
+    "instructions": {
+     "title": "Instructions",
+     "type": "string"
+    },
+    "type": {
+     "const": "score",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "instructions",
+    "criteria"
+   ],
+   "title": "ScoreQuestion",
+   "type": "object"
+  }
+ },
+ "additionalProperties": false,
+ "properties": {
+  "meta": {
+   "anyOf": [
+    {
+     "$ref": "#/$defs/RequestMeta"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null
+  },
+  "questions": {
+   "additionalProperties": {
+    "discriminator": {
+     "mapping": {
+      "choice": "#/$defs/ChoiceQuestion",
+      "noul": "#/$defs/NoulQuestion",
+      "score": "#/$defs/ScoreQuestion"
+     },
+     "propertyName": "type"
+    },
+    "oneOf": [
+     {
+      "$ref": "#/$defs/ChoiceQuestion"
+     },
+     {
+      "$ref": "#/$defs/NoulQuestion"
+     },
+     {
+      "$ref": "#/$defs/ScoreQuestion"
+     }
+    ]
+   },
+   "title": "Questions",
+   "type": "object"
+  },
+  "state": {
+   "additionalProperties": true,
+   "title": "State",
+   "type": "object"
+  }
+ },
+ "required": [
+  "state",
+  "questions"
+ ],
+ "title": "DecisionRequest",
+ "type": "object"
+}

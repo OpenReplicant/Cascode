@@ -1,0 +1,77 @@
+{
+ "additionalProperties": false,
+ "properties": {
+  "env_id": {
+   "title": "Env Id",
+   "type": "string"
+  },
+  "goal_met": {
+   "anyOf": [
+    {
+     "type": "boolean"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "title": "Goal Met"
+  },
+  "reward_total": {
+   "anyOf": [
+    {
+     "type": "number"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "title": "Reward Total"
+  },
+  "run_id": {
+   "title": "Run Id",
+   "type": "string"
+  },
+  "safe": {
+   "anyOf": [
+    {
+     "type": "boolean"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Safe"
+  },
+  "seed": {
+   "anyOf": [
+    {
+     "type": "integer"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "title": "Seed"
+  },
+  "steps": {
+   "title": "Steps",
+   "type": "integer"
+  },
+  "success": {
+   "title": "Success",
+   "type": "boolean"
+  }
+ },
+ "required": [
+  "run_id",
+  "env_id",
+  "seed",
+  "success",
+  "reward_total",
+  "goal_met",
+  "steps"
+ ],
+ "title": "Outcome",
+ "type": "object"
+}

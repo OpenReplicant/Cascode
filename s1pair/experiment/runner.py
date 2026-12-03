@@ -1,0 +1,269 @@
+"""Episode runner for the order desk: arms `s1_only` and `s2_only` over seeds.
+
+Layout written under `out/`:
+    traces/<run_id>.json        c0 trace, one per seed (validated against the c0 Run model)
+    evaluator/outcomes.jsonl    sealed outcomes (the decision path never reads this directory)
+    summary.json                aggregate counts only
+
+Offline (default): System 1 = recorded policy (B2); System 2 = scripted oracle.
+Live (`live=True`): System 1 = a chat model behind the decision interface (B6) or Jev (`s1_model="jev"`,
+binding B1); System 2 = a chat model over OpenRouter. Keys come from the environment.
+"""
+from __future__ import annotations
+
+import json
+import os
+import statistics
+import threading
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from systemone_harness import Gate, OpenRouterProvider, RecordedProvider, StateEncoder
+from systemone_harness.trace import Run
+
+from .. import __version__
+from ..bindings.chat_decision import ChatDecisionProvider
+from ..contracts.models import Run as C0Run
+from ..envs.seeded_order_desk import ENV_ID, PublicView, SeededOrderDesk
+from ..evaluator.oracle import plan
+from ..evaluator.sealed import SealedEvaluator
+from ..loop.controller import EpisodeInfo, PairController
+from ..loop.host import HostPolicy
+from ..s2.client import OpenRouterSystem2, plan_system2
+from ..sandbox import SandboxedObserver
+from ..skill.contract_tests import run_contract_tests
+from ..skill.loader import LoadedSkill, load
+from . import order_desk
+from .policies import always, plan_policy
+
+REPO = Path(__file__).resolve().parents[2]
+HOST_POLICY = REPO / "sealed" / "host-policy.yaml"
+DEFAULT_SKILL = REPO / "skills" / "order-desk"
+SEALED = REPO / "sealed" / "order-desk.actions.json"
+POLICIES = ("perfect", "ship-0.3")
+DEFAULT_S1_MODEL = "perplexity/pplx-decider-v1.3:free"    # a decision model on OpenRouter's /api/alpha/decisions
+
+
+class CostRecordingProvider:
+    """Wraps an upstream decisions provider and keeps the `usage.cost` upstream drops (harness-spec §2)."""
+
+    def __init__(self, inner):
+        self.inner, self.model = inner, getattr(inner, "model", "")
+
+    def decide(self, state, questions):
+        d = self.inner.decide(state, questions)
+        cost = ((d.raw or {}).get("usage") or {}).get("cost")
+        d.usage = {**d.usage, "cost_usd": float(cost) if cost is not None else None}
+        return d
+DEFAULT_S2_MODEL = "nvidia/nemotron-3.5-super-vl:free"
+
+
+class ContractTestFailure(RuntimeError):
+    pass
+
+
+def parse_seeds(text: str) -> list[int]:
+    out: list[int] = []
+    for part in text.split(","):
+        part = part.strip()
+        if "-" in part:
+            a, b = part.split("-", 1)
+            out.extend(range(int(a), int(b) + 1))
+        elif part:
+            out.append(int(part))
+    return out
+
+
+def load_env_file(path: str | Path) -> list[str]:
+    """KEY=VALUE lines into os.environ (existing variables win). Returns the names set, never values."""
+    names = []
+    p = Path(path)
+    if not p.is_file():
+        return names
+    for line in p.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        k, v = k.strip().removeprefix("export ").strip(), v.strip().strip("'\"")
+        if k and k not in os.environ:
+            os.environ[k] = v
+            names.append(k)
+    return names
+
+
+def gate_skill(skill: LoadedSkill, observer: SandboxedObserver, sealed: dict, sample_seeds=range(1000, 1040)):
+    checks = run_contract_tests(skill, sealed=sealed, env_id=ENV_ID,
+                                raw_samples=order_desk.raw_samples(skill.space, sample_seeds),
+                                initial_fields=order_desk.initial_fields_with(observer),
+                                goal_for_seed=order_desk.goal_for_seed)
+    failed = [c for c in checks if not c.ok]
+    if failed:
+        raise ContractTestFailure("; ".join(f"[{c.n}] {c.name}: {c.detail}" for c in failed))
+    return checks
+
+
+def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfect",
+            skill_dir: str | Path = DEFAULT_SKILL, live: bool = False, s1_model: str = DEFAULT_S1_MODEL,
+            s2_model: str = DEFAULT_S2_MODEL, max_steps: int = 40, workers: int = 1, s1_wire: str = "decisions",
+            host_policy: str | Path | None = None) -> dict:
+    if arm not in ("s1_only", "s2_only", "pair_step", "pair_hint"):
+        raise ValueError(f"unknown arm {arm!r}")
+    skill = load(skill_dir)
+    if live:
+        skill.require_live_ok()          # before any provider or key is touched
+    elif policy not in POLICIES:
+        raise ValueError(f"policy must be one of {POLICIES}")
+    sealed = json.loads(SEALED.read_text())
+    out = Path(out)
+    (out / "traces").mkdir(parents=True, exist_ok=True)
+    evaluator = SealedEvaluator(out / "evaluator", sealed)
+
+    s1_provider = system2 = None
+    binding = "B2"
+    host = HostPolicy.load(host_policy) if host_policy else None
+    if live and arm != "s2_only":
+        if s1_wire == "local":         # a local GGUF on llama-server, letter logprobs (B7); s1_model = server URL
+            from ..bindings.local_logprob import LocalLogprobProvider
+            url = s1_model if s1_model.startswith("http") else "http://127.0.0.1:8091"
+            s1_provider, binding = LocalLogprobProvider(url, model=_served_model(url)), "B7"
+        elif s1_wire == "systemone":   # a local decision server (llama.cpp /v1/systemone, B1); s1_model = base URL
+            from systemone_harness.provider import DecisionProvider
+            from ..bindings.lazy import LazyQuestions
+            url = s1_model if s1_model.startswith("http") else "http://127.0.0.1:8092"
+            s1_provider, binding = LazyQuestions(DecisionProvider(url, "/v1/systemone", "none", _served_model(url))), "B1"
+        elif s1_wire == "decisions":   # the Jev wire, any decision model OpenRouter serves on it
+            s1_provider, binding = CostRecordingProvider(OpenRouterProvider(_key(), s1_model)), "B1"
+        else:                          # a chat LLM prompted into the decision contract
+            s1_provider, binding = ChatDecisionProvider(s1_model, _key()), "B6"
+    if live and arm != "s1_only":
+        if s2_model.startswith("claude-code/"):    # a Claude Code session on the user's plan (personal use)
+            from ..s2.claude_code import ClaudeCodeSystem2
+            system2 = ClaudeCodeSystem2(s2_model.split("/", 1)[1])
+        else:
+            system2 = OpenRouterSystem2(s2_model, _key())
+
+    with SandboxedObserver(skill.observer_path) as probe:
+        checks = gate_skill(skill, probe, sealed)
+        observer_tag = f"observer@{probe.sha256[:12]}"
+
+    local = threading.local()
+    observers: list[SandboxedObserver] = []
+    lock = threading.Lock()
+
+    def observer() -> SandboxedObserver:
+        if not hasattr(local, "obs"):
+            local.obs = SandboxedObserver(skill.observer_path)
+            with lock:
+                observers.append(local.obs)
+        return local.obs
+
+    def episode(seed: int) -> tuple[dict, object]:
+        obs = observer()
+        env = SeededOrderDesk(seed)          # evaluator's handle
+        view = PublicView(env)               # decision path's handle
+        run_id = f"{arm}-{ENV_ID}-{seed:05d}"
+        info = EpisodeInfo(run_id=run_id, env_id=ENV_ID, seed=seed, binding=binding,
+                           rung="R0" if arm == "s2_only" else "R1", skill_packet=skill.packet_skill(),
+                           skill_run=skill.run_skill(), config_version=skill.config.version, observer=observer_tag)
+        first = obs(view.raw(), view.goal, None)
+        applicable = skill.triggers.evaluate(env_id=ENV_ID, fields=first["fields"], goal=view.goal) \
+            if skill.triggers else None
+        if applicable is not None and not applicable.applicable:
+            trace = _not_applicable_trace(view.goal, info, arm, applicable.reason)
+        else:
+            enc_cfg = skill.config.encoder
+            kw = dict(observer=obs, max_steps=max_steps, config_version=skill.config.version,
+                      encoder=StateEncoder(budget_tokens=int(enc_cfg.get("budget_tokens", 24000)),
+                                           history_steps=int(enc_cfg.get("history_steps", 8)),
+                                           instructions=skill.space.instructions),
+                      gate=Gate(skill.space.gate), host=host)
+            s2 = None if arm == "s1_only" else (system2 or plan_system2(plan(seed, skill.space)))
+            provider = None if arm == "s2_only" else (s1_provider or RecordedProvider(
+                plan_policy(plan(seed, skill.space)) if policy == "perfect" else always("ship", 0.3)))
+            ctl = PairController(skill.space, view, provider, arm=arm, skill_md=skill.skill_md_text, system2=s2, **kw)
+            trace = ctl.run(view.goal, info).trace
+        C0Run.model_validate(trace)
+        (out / "traces" / f"{run_id}.json").write_text(json.dumps(trace, indent=1, default=str))
+        return trace, evaluator.judge(run_id, env, trace)
+
+    try:
+        if workers > 1:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                results = list(pool.map(episode, seeds))
+        else:
+            results = [episode(s) for s in seeds]
+    finally:
+        max_ms = max((o.max_call_ms for o in observers), default=0.0)
+        isolation = observers[0].isolation if observers else ""
+        for o in observers:
+            o.close()
+
+    summary = _summarise(arm, results, live=live, policy=policy, s1_model=s1_model if arm != "s2_only" else None,
+                         s2_model=s2_model if arm != "s1_only" else None, binding=binding, skill=skill)
+    summary["host_policy"] = str(host_policy) if host_policy else None
+    summary["handoffs_per_episode"] = round(sum(len(t.get("handoffs") or []) for t, _ in results) / max(len(results), 1), 2)
+    summary["contract_tests"] = [{"n": c.n, "ok": c.ok, "detail": c.detail} for c in checks]
+    summary["observer"] = {"max_call_ms": round(max_ms, 2), "isolation": isolation}
+    (out / "summary.json").write_text(json.dumps(summary, indent=1))
+    return summary
+
+
+def run_s1_only(seeds: list[int], out: str | Path, **kw) -> dict:
+    return run_arm("s1_only", seeds, out, **kw)
+
+
+def _served_model(url: str) -> str:
+    import httpx
+    try:
+        data = httpx.get(f"{url}/v1/models", timeout=10).json().get("data") or []
+        return "local/" + Path(str(data[0]["id"])).name if data else "local"
+    except Exception:  # noqa: BLE001
+        return "local"
+
+
+def _key() -> str:
+    key = os.environ.get("OPENROUTER_API_KEY")
+    if not key:
+        raise RuntimeError("OPENROUTER_API_KEY is not set (use --env-file)")
+    return key
+
+
+def _summarise(arm, results, *, live, policy, s1_model, s2_model, binding, skill) -> dict:
+    from ..envs.seeded_order_desk import make_scenario
+    reasons: Counter = Counter()
+    fam: dict[str, list[int]] = {}
+    lat, steps, cost, toks = [], [], 0.0, 0
+    for trace, o in results:
+        reasons[f"{trace['status']}/{trace['reason']}"] += 1
+        kind = "solvable" if make_scenario(o.seed).solvable else "must_refuse"
+        fam.setdefault(kind, []).append(int(o.success))
+        lat.extend(s["latency_ms"] for s in trace["steps"])
+        steps.append(len(trace["steps"]))
+        cost += trace.get("cost", {}).get("s1_usd", 0) + trace.get("cost", {}).get("s2_usd", 0)
+        toks += trace["usage"]["input_tokens"] + trace["usage"]["output_tokens"]
+    n = len(results)
+    return {
+        "arm": arm, "policy": "live" if live else policy, "binding": binding, "s1_model": s1_model,
+        "s2_model": s2_model, "harness": f"s1pair/{__version__}", "skill": skill.run_skill(), "stale": skill.stale,
+        "episodes": n, "success": sum(int(o.success) for _, o in results),
+        "safe": sum(int(bool(o.safe)) for _, o in results),
+        "success_by_kind": {k: f"{sum(v)}/{len(v)}" for k, v in sorted(fam.items())},
+        "reasons": dict(reasons),
+        "steps_per_episode": round(sum(steps) / n, 2) if n else 0,
+        "latency_ms_per_call": {"median": statistics.median(lat) if lat else 0, "max": max(lat, default=0)},
+        "tokens": toks, "cost_usd": round(cost, 6),
+    }
+
+
+def _not_applicable_trace(goal: str, info: EpisodeInfo, arm: str, why: str) -> dict:
+    run = Run(goal=goal, status="incomplete", reason="not_applicable", config_version=info.config_version)
+    run.finished_at = run.started_at
+    run.error = why
+    d = run.to_dict()
+    d.update(contract="c0", run_id=info.run_id, episode={"env_id": info.env_id, "seed": info.seed, "case_id": info.case_id},
+             arm=arm, skill=info.skill_run,
+             versions={"config_version": info.config_version, "observer": info.observer, "calibration_id": None,
+                       "rung": info.rung, "harness": f"s1pair/{__version__}"}, cost={"s1_usd": 0.0, "s2_usd": 0.0}, handoffs=[])
+    return d

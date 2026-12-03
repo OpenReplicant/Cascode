@@ -1,0 +1,29 @@
+[project]
+name = "s1pair"
+version = "0.0.1"
+description = "Dual-process harness: System 2 (LLM) paired with System 1 (SystemOneHarness). Milestones M0-M1."
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+dependencies = [
+  "systemone-harness @ git+https://github.com/HarnessRouter/SystemOneHarness@e45a20d",
+  "pydantic>=2.6,<3",
+  "pyyaml>=6.0",
+  "skills-ref==0.1.1",
+]
+
+[project.optional-dependencies]
+claude = ["claude-agent-sdk>=0.2"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+s1pair = "s1pair.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["s1pair*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

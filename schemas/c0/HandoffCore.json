@@ -1,0 +1,311 @@
+{
+ "$defs": {
+  "ChoiceAnswer": {
+   "additionalProperties": false,
+   "properties": {
+    "choice": {
+     "title": "Choice",
+     "type": "string"
+    },
+    "confidence": {
+     "title": "Confidence",
+     "type": "number"
+    },
+    "probabilities": {
+     "additionalProperties": {
+      "type": "number"
+     },
+     "title": "Probabilities",
+     "type": "object"
+    },
+    "type": {
+     "const": "choice",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "choice",
+    "probabilities",
+    "confidence"
+   ],
+   "title": "ChoiceAnswer",
+   "type": "object"
+  },
+  "ChoiceQuestion": {
+   "additionalProperties": false,
+   "properties": {
+    "criteria": {
+     "additionalProperties": {
+      "type": "string"
+     },
+     "maxProperties": 255,
+     "minProperties": 1,
+     "title": "Criteria",
+     "type": "object"
+    },
+    "instructions": {
+     "title": "Instructions",
+     "type": "string"
+    },
+    "type": {
+     "const": "choice",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "instructions",
+    "criteria"
+   ],
+   "title": "ChoiceQuestion",
+   "type": "object"
+  },
+  "NoulAnswer": {
+   "additionalProperties": false,
+   "properties": {
+    "noul": {
+     "title": "Noul",
+     "type": "number"
+    },
+    "type": {
+     "const": "noul",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "noul"
+   ],
+   "title": "NoulAnswer",
+   "type": "object"
+  },
+  "NoulQuestion": {
+   "additionalProperties": false,
+   "properties": {
+    "instructions": {
+     "title": "Instructions",
+     "type": "string"
+    },
+    "type": {
+     "const": "noul",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "instructions"
+   ],
+   "title": "NoulQuestion",
+   "type": "object"
+  },
+  "ScoreAnswer": {
+   "additionalProperties": false,
+   "properties": {
+    "confidence": {
+     "title": "Confidence",
+     "type": "number"
+    },
+    "legend": {
+     "anyOf": [
+      {
+       "additionalProperties": {
+        "type": "string"
+       },
+       "type": "object"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Legend"
+    },
+    "probabilities": {
+     "additionalProperties": {
+      "type": "number"
+     },
+     "title": "Probabilities",
+     "type": "object"
+    },
+    "score": {
+     "title": "Score",
+     "type": "number"
+    },
+    "type": {
+     "const": "score",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "score",
+    "confidence"
+   ],
+   "title": "ScoreAnswer",
+   "type": "object"
+  },
+  "ScoreQuestion": {
+   "additionalProperties": false,
+   "properties": {
+    "criteria": {
+     "items": {
+      "type": "string"
+     },
+     "minItems": 2,
+     "title": "Criteria",
+     "type": "array"
+    },
+    "instructions": {
+     "title": "Instructions",
+     "type": "string"
+    },
+    "type": {
+     "const": "score",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "instructions",
+    "criteria"
+   ],
+   "title": "ScoreQuestion",
+   "type": "object"
+  }
+ },
+ "additionalProperties": false,
+ "description": "The eight keys upstream `controller.py:174` writes into `Run.handoff`.",
+ "properties": {
+  "answers": {
+   "additionalProperties": {
+    "discriminator": {
+     "mapping": {
+      "choice": "#/$defs/ChoiceAnswer",
+      "noul": "#/$defs/NoulAnswer",
+      "score": "#/$defs/ScoreAnswer"
+     },
+     "propertyName": "type"
+    },
+    "oneOf": [
+     {
+      "$ref": "#/$defs/ChoiceAnswer"
+     },
+     {
+      "$ref": "#/$defs/NoulAnswer"
+     },
+     {
+      "$ref": "#/$defs/ScoreAnswer"
+     }
+    ]
+   },
+   "title": "Answers",
+   "type": "object"
+  },
+  "questions": {
+   "additionalProperties": {
+    "discriminator": {
+     "mapping": {
+      "choice": "#/$defs/ChoiceQuestion",
+      "noul": "#/$defs/NoulQuestion",
+      "score": "#/$defs/ScoreQuestion"
+     },
+     "propertyName": "type"
+    },
+    "oneOf": [
+     {
+      "$ref": "#/$defs/ChoiceQuestion"
+     },
+     {
+      "$ref": "#/$defs/NoulQuestion"
+     },
+     {
+      "$ref": "#/$defs/ScoreQuestion"
+     }
+    ]
+   },
+   "title": "Questions",
+   "type": "object"
+  },
+  "reason": {
+   "enum": [
+    "no_confident_action",
+    "escalation_requested",
+    "refused_once",
+    "audit",
+    "novelty",
+    "trigger_conflict",
+    "risk_floor",
+    "observer_error",
+    "s2_only"
+   ],
+   "title": "Reason",
+   "type": "string"
+  },
+  "risk": {
+   "anyOf": [
+    {
+     "enum": [
+      "read",
+      "write",
+      "destructive"
+     ],
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "title": "Risk"
+  },
+  "state": {
+   "additionalProperties": true,
+   "title": "State",
+   "type": "object"
+  },
+  "step": {
+   "title": "Step",
+   "type": "integer"
+  },
+  "threshold": {
+   "anyOf": [
+    {
+     "type": "number"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "title": "Threshold"
+  },
+  "weakest": {
+   "anyOf": [
+    {
+     "type": "number"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "title": "Weakest"
+  }
+ },
+ "required": [
+  "reason",
+  "state",
+  "questions",
+  "answers",
+  "weakest",
+  "threshold",
+  "risk",
+  "step"
+ ],
+ "title": "HandoffCore",
+ "type": "object"
+}

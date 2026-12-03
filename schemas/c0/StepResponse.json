@@ -1,0 +1,88 @@
+{
+ "$defs": {
+  "Usage": {
+   "additionalProperties": true,
+   "properties": {
+    "cost_usd": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Cost Usd"
+    },
+    "input_tokens": {
+     "default": 0,
+     "title": "Input Tokens",
+     "type": "integer"
+    },
+    "output_tokens": {
+     "default": 0,
+     "title": "Output Tokens",
+     "type": "integer"
+    }
+   },
+   "title": "Usage",
+   "type": "object"
+  }
+ },
+ "additionalProperties": false,
+ "properties": {
+  "action": {
+   "title": "Action",
+   "type": "string"
+  },
+  "contract": {
+   "const": "c0",
+   "default": "c0",
+   "title": "Contract",
+   "type": "string"
+  },
+  "handoff_id": {
+   "title": "Handoff Id",
+   "type": "string"
+  },
+  "latency_ms": {
+   "title": "Latency Ms",
+   "type": "integer"
+  },
+  "mode": {
+   "const": "step",
+   "title": "Mode",
+   "type": "string"
+  },
+  "model": {
+   "title": "Model",
+   "type": "string"
+  },
+  "params": {
+   "additionalProperties": true,
+   "title": "Params",
+   "type": "object"
+  },
+  "usage": {
+   "$ref": "#/$defs/Usage"
+  },
+  "why": {
+   "maxLength": 500,
+   "title": "Why",
+   "type": "string"
+  }
+ },
+ "required": [
+  "handoff_id",
+  "usage",
+  "model",
+  "latency_ms",
+  "mode",
+  "action",
+  "params",
+  "why"
+ ],
+ "title": "StepResponse",
+ "type": "object"
+}

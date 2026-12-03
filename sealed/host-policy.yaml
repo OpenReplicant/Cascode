@@ -1,0 +1,7 @@
+# Host policy for the order desk (harness-spec §3.3). Sealed from the optimizer and distiller.
+risk_floor: {ship: destructive, cancel_order: destructive}
+require_approval: []          # e.g. [cancel_order]; approval_source decides
+approval_source: auto_deny
+thresholds: {read: 0.5, write: 0.8, destructive: 0.95, finish: 0.5}   # until a bound calibration exists
+budgets: {max_steps: 40, max_handoffs: 10, s2_max_output_tokens: 600}
+realtime_read_override: false

@@ -1,0 +1,38 @@
+spec: 0-draft
+skill_md_sha256: 707d27ee29348567cc99b98a256c41cd22c8da3c1a3bfd03647510f44ce4630c
+assets:
+  config.yaml:
+    sha256: 0dab608c197f9959844563aaf8defe4ddd6673d012cea8499cfac536df6341b5
+    derived_from: 707d27ee29348567cc99b98a256c41cd22c8da3c1a3bfd03647510f44ce4630c
+    author: llm
+  evals/cases.jsonl:
+    sha256: f35cc1652aab709224a63f9f14ad1ec1070e822546a230d6c918458432b3fb81
+    derived_from: 707d27ee29348567cc99b98a256c41cd22c8da3c1a3bfd03647510f44ce4630c
+    author: llm
+  observer.py:
+    sha256: f909bf04fb10f03fb5ea5fbe38cb8cd86944b171d2be6729d9f805a345a29d66
+    derived_from: 707d27ee29348567cc99b98a256c41cd22c8da3c1a3bfd03647510f44ce4630c
+    author: llm
+    language: python
+    entry: observe
+  triggers.yaml:
+    sha256: c5ea5467dd351d68ab69773e37208834eec0ea5cd2c22f2d59f0a324a12fc89d
+    derived_from: 707d27ee29348567cc99b98a256c41cd22c8da3c1a3bfd03647510f44ce4630c
+    author: llm
+environments:
+- id: order-desk
+  kind: harness-builtin
+  ref: s1pair.envs.SeededOrderDesk
+risk:
+  pick_item: write
+  pack: write
+  choose_carrier: write
+  ship: destructive
+  cancel_order: destructive
+  add_note: read
+decision:
+  question_types:
+  - choice
+  - noul
+  bindings_tested:
+  - B2

@@ -1,0 +1,56 @@
+{
+ "additionalProperties": false,
+ "properties": {
+  "alternatives": {
+   "anyOf": [
+    {
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "title": "Alternatives"
+  },
+  "label": {
+   "enum": [
+    "optimal",
+    "acceptable",
+    "wrong",
+    "unknown"
+   ],
+   "title": "Label",
+   "type": "string"
+  },
+  "run_id": {
+   "title": "Run Id",
+   "type": "string"
+  },
+  "source": {
+   "enum": [
+    "oracle",
+    "replay",
+    "human",
+    "s2_audit"
+   ],
+   "title": "Source",
+   "type": "string"
+  },
+  "step": {
+   "title": "Step",
+   "type": "integer"
+  }
+ },
+ "required": [
+  "run_id",
+  "step",
+  "label",
+  "source",
+  "alternatives"
+ ],
+ "title": "StepLabel",
+ "type": "object"
+}

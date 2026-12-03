@@ -1,0 +1,114 @@
+"""System 2 (harness-spec §3.2): `respond(packet, skill_md) -> HandoffResponse` (contracts §3.3).
+
+The model writes only the decision part ({mode, action, params, why} or {mode: stop, outcome, why});
+the harness fills handoff_id, usage, model and latency from the call itself, then validates the
+whole response against the c0 schema. Validation against the packet (feasible action, params inside
+the compiled criteria) happens in the controller, so an invalid response is counted, not repaired.
+"""
+from __future__ import annotations
+
+import json
+from typing import Callable, Protocol
+
+from pydantic import TypeAdapter, ValidationError
+
+from ..bindings.chat_decision import ChatDecisionProvider, _extract_json
+from ..contracts.models import HandoffResponse
+
+RESPONSE = TypeAdapter(HandoffResponse)
+
+SYSTEM = """You are System 2 in a dual-process agent: the slow, careful decider. A fast System 1 controller handles
+routine steps; you are called when it hands off. You receive the skill's full instructions (SKILL.md) and a
+handoff packet (JSON): the goal, the current observation, the history, the actions feasible now, and for each
+parameter the exact values allowed (in `questions`, key `<action>__<param>`, field `criteria`).
+
+Reply with exactly one JSON object and nothing else, in one of these forms:
+  {"mode": "step", "action": "<one of packet.feasible>", "params": {"<param>": "<a key of that param's criteria>"}, "why": "<= 300 chars"}
+  {"mode": "stop", "outcome": "finish", "why": "..."}    -- the goal is already achieved
+  {"mode": "stop", "outcome": "abandon", "why": "..."}   -- the goal cannot or must not be done with these actions
+Take exactly one action per reply. Give every parameter of the chosen action, using only the allowed values.
+"escalate", "hand back" or "refuse" in SKILL.md is not an action here: to do that, reply with stop/abandon."""
+
+
+class System2(Protocol):
+    model: str
+
+    def respond(self, packet: dict, skill_md: str) -> dict: ...
+
+
+def finish_response(decided: dict, packet: dict, *, usage: dict, model: str, latency_ms: int) -> dict:
+    """Wrap the model's decision into a full c0 HandoffResponse; raises ValueError if it is not one."""
+    if not isinstance(decided, dict):
+        raise ValueError("response is not an object")
+    d = {k: v for k, v in decided.items() if k in ("mode", "action", "params", "why", "hint", "ttl_steps", "outcome")}
+    if d.get("mode") == "step":
+        d.setdefault("params", {})
+    d.setdefault("why", "")
+    if isinstance(d.get("why"), str):
+        d["why"] = d["why"][:500]
+    full = {**d, "contract": "c0", "handoff_id": packet["handoff_id"], "usage": usage, "model": model,
+            "latency_ms": latency_ms}
+    try:
+        return RESPONSE.validate_python(full).model_dump()
+    except ValidationError as exc:
+        raise ValueError(f"not a c0 HandoffResponse: {exc.errors()[:2]}") from exc
+
+
+class OpenRouterSystem2:
+    """Live System 2 over OpenRouter's OpenAI-compatible chat endpoint."""
+
+    def __init__(self, model: str, api_key: str, **kw):
+        self.model = model
+        self._chat = ChatDecisionProvider(model, api_key, **kw)
+        self.last_prompt: list[dict] | None = None
+
+    def prompt(self, packet: dict, skill_md: str) -> list[dict]:
+        return [{"role": "system", "content": SYSTEM},
+                {"role": "user", "content": "SKILL.md:\n\n" + skill_md + "\n\nHandoff packet:\n\n"
+                 + json.dumps(packet, ensure_ascii=False, default=str)}]
+
+    def respond(self, packet: dict, skill_md: str) -> dict:
+        messages = self.prompt(packet, skill_md)
+        self.last_prompt = messages
+        content, usage, model, _rid, ms = self._chat.complete(messages)
+        try:
+            decided = _extract_json(content)
+        except (ValueError, json.JSONDecodeError) as exc:
+            decided = {"mode": "invalid", "why": f"unparseable: {exc}; {content[:200]!r}"}
+        try:
+            return finish_response(decided, packet, usage=usage, model=model, latency_ms=ms)
+        except ValueError as exc:
+            # recorded as s2_invalid by the controller (no retry in c0, so invalid rates are measurable)
+            return {"invalid": str(exc), "raw": decided, "usage": usage, "model": model, "latency_ms": ms}
+
+
+class ScriptedSystem2:
+    """Responses from a function `(packet, skill_md) -> decision dict`, for offline tests."""
+
+    def __init__(self, fn: Callable[[dict, str], dict], model: str = "scripted/s2"):
+        self.fn, self.model = fn, model
+        self.prompts: list[tuple[dict, str]] = []
+
+    def respond(self, packet: dict, skill_md: str) -> dict:
+        self.prompts.append((packet, skill_md))
+        decided = self.fn(packet, skill_md)
+        usage = {"input_tokens": len(json.dumps(packet, default=str)) // 4, "output_tokens": 20, "cost_usd": 0.0}
+        try:
+            return finish_response(decided, packet, usage=usage, model=self.model, latency_ms=1)
+        except ValueError as exc:
+            return {"invalid": str(exc), "raw": decided, "usage": usage, "model": self.model, "latency_ms": 1}
+
+
+def plan_system2(plan: list[tuple[str, dict]] | None) -> ScriptedSystem2:
+    """Scripted System 2 driving an oracle plan; no plan -> stop/abandon (harness-spec M2: s2_only with the oracle)."""
+    queue = list(plan) if plan is not None else None
+
+    def fn(packet, skill_md):
+        if queue is None:
+            return {"mode": "stop", "outcome": "abandon", "why": "the goal cannot be done with these actions"}
+        if not queue:
+            return {"mode": "stop", "outcome": "finish", "why": "done"}
+        action, params = queue.pop(0)
+        return {"mode": "step", "action": action, "params": dict(params), "why": "plan"}
+
+    return ScriptedSystem2(fn, model="scripted/oracle-s2")

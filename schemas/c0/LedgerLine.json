@@ -1,0 +1,125 @@
+{
+ "additionalProperties": false,
+ "properties": {
+  "actor": {
+   "enum": [
+    "human",
+    "llm_distiller",
+    "gepa",
+    "auto_demotion"
+   ],
+   "title": "Actor",
+   "type": "string"
+  },
+  "asset_sha256": {
+   "additionalProperties": {
+    "type": "string"
+   },
+   "title": "Asset Sha256",
+   "type": "object"
+  },
+  "at": {
+   "title": "At",
+   "type": "string"
+  },
+  "change": {
+   "title": "Change",
+   "type": "string"
+  },
+  "channel": {
+   "enum": [
+    "told",
+    "shown",
+    "allowed",
+    "pace"
+   ],
+   "title": "Channel",
+   "type": "string"
+  },
+  "evidence": {
+   "items": {
+    "type": "string"
+   },
+   "title": "Evidence",
+   "type": "array"
+  },
+  "kind": {
+   "enum": [
+    "config",
+    "observer",
+    "triggers",
+    "calibration",
+    "rung_promotion",
+    "rung_demotion",
+    "redistill"
+   ],
+   "title": "Kind",
+   "type": "string"
+  },
+  "metrics_after": {
+   "additionalProperties": true,
+   "title": "Metrics After",
+   "type": "object"
+  },
+  "metrics_before": {
+   "additionalProperties": true,
+   "title": "Metrics Before",
+   "type": "object"
+  },
+  "note": {
+   "title": "Note",
+   "type": "string"
+  },
+  "runs": {
+   "items": {
+    "type": "string"
+   },
+   "title": "Runs",
+   "type": "array"
+  },
+  "skill_md_sha256": {
+   "title": "Skill Md Sha256",
+   "type": "string"
+  },
+  "split": {
+   "enum": [
+    "dev",
+    "val",
+    "heldout"
+   ],
+   "title": "Split",
+   "type": "string"
+  },
+  "verdict": {
+   "enum": [
+    "kept",
+    "reverted"
+   ],
+   "title": "Verdict",
+   "type": "string"
+  },
+  "version": {
+   "title": "Version",
+   "type": "integer"
+  }
+ },
+ "required": [
+  "version",
+  "at",
+  "change",
+  "channel",
+  "evidence",
+  "runs",
+  "metrics_before",
+  "metrics_after",
+  "verdict",
+  "note",
+  "kind",
+  "actor",
+  "asset_sha256",
+  "skill_md_sha256",
+  "split"
+ ],
+ "title": "LedgerLine",
+ "type": "object"
+}

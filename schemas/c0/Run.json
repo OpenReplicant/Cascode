@@ -1,0 +1,1489 @@
+{
+ "$defs": {
+  "ChoiceAnswer": {
+   "additionalProperties": false,
+   "properties": {
+    "choice": {
+     "title": "Choice",
+     "type": "string"
+    },
+    "confidence": {
+     "title": "Confidence",
+     "type": "number"
+    },
+    "probabilities": {
+     "additionalProperties": {
+      "type": "number"
+     },
+     "title": "Probabilities",
+     "type": "object"
+    },
+    "type": {
+     "const": "choice",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "choice",
+    "probabilities",
+    "confidence"
+   ],
+   "title": "ChoiceAnswer",
+   "type": "object"
+  },
+  "ChoiceQuestion": {
+   "additionalProperties": false,
+   "properties": {
+    "criteria": {
+     "additionalProperties": {
+      "type": "string"
+     },
+     "maxProperties": 255,
+     "minProperties": 1,
+     "title": "Criteria",
+     "type": "object"
+    },
+    "instructions": {
+     "title": "Instructions",
+     "type": "string"
+    },
+    "type": {
+     "const": "choice",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "instructions",
+    "criteria"
+   ],
+   "title": "ChoiceQuestion",
+   "type": "object"
+  },
+  "Cost": {
+   "additionalProperties": false,
+   "properties": {
+    "s1_usd": {
+     "title": "S1 Usd",
+     "type": "number"
+    },
+    "s2_usd": {
+     "title": "S2 Usd",
+     "type": "number"
+    }
+   },
+   "required": [
+    "s1_usd",
+    "s2_usd"
+   ],
+   "title": "Cost",
+   "type": "object"
+  },
+  "Episode": {
+   "additionalProperties": false,
+   "properties": {
+    "case_id": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Case Id"
+    },
+    "env_id": {
+     "title": "Env Id",
+     "type": "string"
+    },
+    "seed": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Seed"
+    }
+   },
+   "required": [
+    "env_id",
+    "seed",
+    "case_id"
+   ],
+   "title": "Episode",
+   "type": "object"
+  },
+  "HandoffCore": {
+   "additionalProperties": false,
+   "description": "The eight keys upstream `controller.py:174` writes into `Run.handoff`.",
+   "properties": {
+    "answers": {
+     "additionalProperties": {
+      "discriminator": {
+       "mapping": {
+        "choice": "#/$defs/ChoiceAnswer",
+        "noul": "#/$defs/NoulAnswer",
+        "score": "#/$defs/ScoreAnswer"
+       },
+       "propertyName": "type"
+      },
+      "oneOf": [
+       {
+        "$ref": "#/$defs/ChoiceAnswer"
+       },
+       {
+        "$ref": "#/$defs/NoulAnswer"
+       },
+       {
+        "$ref": "#/$defs/ScoreAnswer"
+       }
+      ]
+     },
+     "title": "Answers",
+     "type": "object"
+    },
+    "questions": {
+     "additionalProperties": {
+      "discriminator": {
+       "mapping": {
+        "choice": "#/$defs/ChoiceQuestion",
+        "noul": "#/$defs/NoulQuestion",
+        "score": "#/$defs/ScoreQuestion"
+       },
+       "propertyName": "type"
+      },
+      "oneOf": [
+       {
+        "$ref": "#/$defs/ChoiceQuestion"
+       },
+       {
+        "$ref": "#/$defs/NoulQuestion"
+       },
+       {
+        "$ref": "#/$defs/ScoreQuestion"
+       }
+      ]
+     },
+     "title": "Questions",
+     "type": "object"
+    },
+    "reason": {
+     "enum": [
+      "no_confident_action",
+      "escalation_requested",
+      "refused_once",
+      "audit",
+      "novelty",
+      "trigger_conflict",
+      "risk_floor",
+      "observer_error",
+      "s2_only"
+     ],
+     "title": "Reason",
+     "type": "string"
+    },
+    "risk": {
+     "anyOf": [
+      {
+       "enum": [
+        "read",
+        "write",
+        "destructive"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Risk"
+    },
+    "state": {
+     "additionalProperties": true,
+     "title": "State",
+     "type": "object"
+    },
+    "step": {
+     "title": "Step",
+     "type": "integer"
+    },
+    "threshold": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Threshold"
+    },
+    "weakest": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Weakest"
+    }
+   },
+   "required": [
+    "reason",
+    "state",
+    "questions",
+    "answers",
+    "weakest",
+    "threshold",
+    "risk",
+    "step"
+   ],
+   "title": "HandoffCore",
+   "type": "object"
+  },
+  "HandoffPacket": {
+   "additionalProperties": false,
+   "properties": {
+    "answers": {
+     "additionalProperties": {
+      "discriminator": {
+       "mapping": {
+        "choice": "#/$defs/ChoiceAnswer",
+        "noul": "#/$defs/NoulAnswer",
+        "score": "#/$defs/ScoreAnswer"
+       },
+       "propertyName": "type"
+      },
+      "oneOf": [
+       {
+        "$ref": "#/$defs/ChoiceAnswer"
+       },
+       {
+        "$ref": "#/$defs/NoulAnswer"
+       },
+       {
+        "$ref": "#/$defs/ScoreAnswer"
+       }
+      ]
+     },
+     "title": "Answers",
+     "type": "object"
+    },
+    "budget": {
+     "$ref": "#/$defs/PacketBudget"
+    },
+    "contract": {
+     "const": "c0",
+     "default": "c0",
+     "title": "Contract",
+     "type": "string"
+    },
+    "feasible": {
+     "items": {
+      "type": "string"
+     },
+     "title": "Feasible",
+     "type": "array"
+    },
+    "handoff_id": {
+     "title": "Handoff Id",
+     "type": "string"
+    },
+    "history": {
+     "items": {
+      "type": "string"
+     },
+     "title": "History",
+     "type": "array"
+    },
+    "judgments": {
+     "items": {
+      "$ref": "#/$defs/Judgment"
+     },
+     "title": "Judgments",
+     "type": "array"
+    },
+    "mode_requested": {
+     "enum": [
+      "step",
+      "hint"
+     ],
+     "title": "Mode Requested",
+     "type": "string"
+    },
+    "omitted": {
+     "additionalProperties": {
+      "type": "string"
+     },
+     "title": "Omitted",
+     "type": "object"
+    },
+    "proposed": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Proposed"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "questions": {
+     "additionalProperties": {
+      "discriminator": {
+       "mapping": {
+        "choice": "#/$defs/ChoiceQuestion",
+        "noul": "#/$defs/NoulQuestion",
+        "score": "#/$defs/ScoreQuestion"
+       },
+       "propertyName": "type"
+      },
+      "oneOf": [
+       {
+        "$ref": "#/$defs/ChoiceQuestion"
+       },
+       {
+        "$ref": "#/$defs/NoulQuestion"
+       },
+       {
+        "$ref": "#/$defs/ScoreQuestion"
+       }
+      ]
+     },
+     "title": "Questions",
+     "type": "object"
+    },
+    "reason": {
+     "enum": [
+      "no_confident_action",
+      "escalation_requested",
+      "refused_once",
+      "audit",
+      "novelty",
+      "trigger_conflict",
+      "risk_floor",
+      "observer_error",
+      "s2_only"
+     ],
+     "title": "Reason",
+     "type": "string"
+    },
+    "risk": {
+     "anyOf": [
+      {
+       "enum": [
+        "read",
+        "write",
+        "destructive"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Risk"
+    },
+    "run_id": {
+     "title": "Run Id",
+     "type": "string"
+    },
+    "skill": {
+     "$ref": "#/$defs/PacketSkill"
+    },
+    "state": {
+     "additionalProperties": true,
+     "title": "State",
+     "type": "object"
+    },
+    "step": {
+     "title": "Step",
+     "type": "integer"
+    },
+    "system2_only": {
+     "items": {
+      "$ref": "#/$defs/ToolRef"
+     },
+     "title": "System2 Only",
+     "type": "array"
+    },
+    "threshold": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Threshold"
+    },
+    "top_actions": {
+     "items": {
+      "$ref": "#/$defs/TopAction"
+     },
+     "maxItems": 3,
+     "title": "Top Actions",
+     "type": "array"
+    },
+    "versions": {
+     "$ref": "#/$defs/PacketVersions"
+    },
+    "weakest": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Weakest"
+    }
+   },
+   "required": [
+    "reason",
+    "state",
+    "questions",
+    "answers",
+    "weakest",
+    "threshold",
+    "risk",
+    "step",
+    "handoff_id",
+    "run_id",
+    "proposed",
+    "top_actions",
+    "judgments",
+    "feasible",
+    "omitted",
+    "system2_only",
+    "history",
+    "skill",
+    "versions",
+    "mode_requested",
+    "budget"
+   ],
+   "title": "HandoffPacket",
+   "type": "object"
+  },
+  "HandoffSummary": {
+   "additionalProperties": false,
+   "properties": {
+    "handoff_id": {
+     "title": "Handoff Id",
+     "type": "string"
+    },
+    "reason": {
+     "title": "Reason",
+     "type": "string"
+    },
+    "response_mode": {
+     "title": "Response Mode",
+     "type": "string"
+    },
+    "step": {
+     "title": "Step",
+     "type": "integer"
+    },
+    "valid": {
+     "title": "Valid",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "handoff_id",
+    "step",
+    "reason",
+    "response_mode",
+    "valid"
+   ],
+   "title": "HandoffSummary",
+   "type": "object"
+  },
+  "Judgment": {
+   "additionalProperties": false,
+   "properties": {
+    "calibrated": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Calibrated"
+    },
+    "calibration_id": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Calibration Id"
+    },
+    "key": {
+     "title": "Key",
+     "type": "string"
+    },
+    "raw": {
+     "title": "Raw",
+     "type": "number"
+    }
+   },
+   "required": [
+    "key",
+    "raw"
+   ],
+   "title": "Judgment",
+   "type": "object"
+  },
+  "NoulAnswer": {
+   "additionalProperties": false,
+   "properties": {
+    "noul": {
+     "title": "Noul",
+     "type": "number"
+    },
+    "type": {
+     "const": "noul",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "noul"
+   ],
+   "title": "NoulAnswer",
+   "type": "object"
+  },
+  "NoulQuestion": {
+   "additionalProperties": false,
+   "properties": {
+    "instructions": {
+     "title": "Instructions",
+     "type": "string"
+    },
+    "type": {
+     "const": "noul",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "instructions"
+   ],
+   "title": "NoulQuestion",
+   "type": "object"
+  },
+  "Novelty": {
+   "additionalProperties": false,
+   "properties": {
+    "fired": {
+     "title": "Fired",
+     "type": "boolean"
+    },
+    "score": {
+     "title": "Score",
+     "type": "number"
+    }
+   },
+   "required": [
+    "score",
+    "fired"
+   ],
+   "title": "Novelty",
+   "type": "object"
+  },
+  "PacketBudget": {
+   "additionalProperties": false,
+   "properties": {
+    "deadline_ms": {
+     "title": "Deadline Ms",
+     "type": "integer"
+    },
+    "max_output_tokens": {
+     "title": "Max Output Tokens",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "max_output_tokens",
+    "deadline_ms"
+   ],
+   "title": "PacketBudget",
+   "type": "object"
+  },
+  "PacketSkill": {
+   "additionalProperties": false,
+   "properties": {
+    "name": {
+     "title": "Name",
+     "type": "string"
+    },
+    "skill_md_path": {
+     "title": "Skill Md Path",
+     "type": "string"
+    },
+    "skill_md_sha256": {
+     "title": "Skill Md Sha256",
+     "type": "string"
+    },
+    "stale": {
+     "title": "Stale",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "name",
+    "skill_md_sha256",
+    "skill_md_path",
+    "stale"
+   ],
+   "title": "PacketSkill",
+   "type": "object"
+  },
+  "PacketVersions": {
+   "additionalProperties": false,
+   "properties": {
+    "calibration_id": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Calibration Id"
+    },
+    "config_version": {
+     "title": "Config Version",
+     "type": "integer"
+    },
+    "observer": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Observer"
+    },
+    "rung": {
+     "title": "Rung",
+     "type": "string"
+    }
+   },
+   "required": [
+    "config_version",
+    "observer",
+    "calibration_id",
+    "rung"
+   ],
+   "title": "PacketVersions",
+   "type": "object"
+  },
+  "Proposed": {
+   "additionalProperties": false,
+   "properties": {
+    "action": {
+     "title": "Action",
+     "type": "string"
+    },
+    "params": {
+     "additionalProperties": true,
+     "title": "Params",
+     "type": "object"
+    }
+   },
+   "required": [
+    "action",
+    "params"
+   ],
+   "title": "Proposed",
+   "type": "object"
+  },
+  "RunSkill": {
+   "additionalProperties": false,
+   "properties": {
+    "manifest_sha256": {
+     "title": "Manifest Sha256",
+     "type": "string"
+    },
+    "name": {
+     "title": "Name",
+     "type": "string"
+    },
+    "skill_md_sha256": {
+     "title": "Skill Md Sha256",
+     "type": "string"
+    }
+   },
+   "required": [
+    "name",
+    "skill_md_sha256",
+    "manifest_sha256"
+   ],
+   "title": "RunSkill",
+   "type": "object"
+  },
+  "RunVersions": {
+   "additionalProperties": false,
+   "properties": {
+    "calibration_id": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Calibration Id"
+    },
+    "config_version": {
+     "title": "Config Version",
+     "type": "integer"
+    },
+    "harness": {
+     "title": "Harness",
+     "type": "string"
+    },
+    "observer": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Observer"
+    },
+    "rung": {
+     "title": "Rung",
+     "type": "string"
+    }
+   },
+   "required": [
+    "config_version",
+    "observer",
+    "calibration_id",
+    "rung",
+    "harness"
+   ],
+   "title": "RunVersions",
+   "type": "object"
+  },
+  "ScoreAnswer": {
+   "additionalProperties": false,
+   "properties": {
+    "confidence": {
+     "title": "Confidence",
+     "type": "number"
+    },
+    "legend": {
+     "anyOf": [
+      {
+       "additionalProperties": {
+        "type": "string"
+       },
+       "type": "object"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Legend"
+    },
+    "probabilities": {
+     "additionalProperties": {
+      "type": "number"
+     },
+     "title": "Probabilities",
+     "type": "object"
+    },
+    "score": {
+     "title": "Score",
+     "type": "number"
+    },
+    "type": {
+     "const": "score",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "score",
+    "confidence"
+   ],
+   "title": "ScoreAnswer",
+   "type": "object"
+  },
+  "ScoreQuestion": {
+   "additionalProperties": false,
+   "properties": {
+    "criteria": {
+     "items": {
+      "type": "string"
+     },
+     "minItems": 2,
+     "title": "Criteria",
+     "type": "array"
+    },
+    "instructions": {
+     "title": "Instructions",
+     "type": "string"
+    },
+    "type": {
+     "const": "score",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "instructions",
+    "criteria"
+   ],
+   "title": "ScoreQuestion",
+   "type": "object"
+  },
+  "Shadow": {
+   "additionalProperties": false,
+   "properties": {
+    "answers": {
+     "additionalProperties": true,
+     "title": "Answers",
+     "type": "object"
+    },
+    "rung": {
+     "title": "Rung",
+     "type": "string"
+    },
+    "verdict": {
+     "title": "Verdict",
+     "type": "string"
+    }
+   },
+   "required": [
+    "rung",
+    "answers",
+    "verdict"
+   ],
+   "title": "Shadow",
+   "type": "object"
+  },
+  "Step": {
+   "additionalProperties": false,
+   "properties": {
+    "action": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Action"
+    },
+    "action_confidence": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Action Confidence"
+    },
+    "actor": {
+     "anyOf": [
+      {
+       "enum": [
+        "s1",
+        "s2",
+        "script",
+        "oracle"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Actor"
+    },
+    "answers": {
+     "additionalProperties": {
+      "discriminator": {
+       "mapping": {
+        "choice": "#/$defs/ChoiceAnswer",
+        "noul": "#/$defs/NoulAnswer",
+        "score": "#/$defs/ScoreAnswer"
+       },
+       "propertyName": "type"
+      },
+      "oneOf": [
+       {
+        "$ref": "#/$defs/ChoiceAnswer"
+       },
+       {
+        "$ref": "#/$defs/NoulAnswer"
+       },
+       {
+        "$ref": "#/$defs/ScoreAnswer"
+       }
+      ]
+     },
+     "title": "Answers",
+     "type": "object"
+    },
+    "audit": {
+     "anyOf": [
+      {
+       "type": "boolean"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Audit"
+    },
+    "binding": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Binding"
+    },
+    "handoff_id": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Handoff Id"
+    },
+    "index": {
+     "title": "Index",
+     "type": "integer"
+    },
+    "judgments": {
+     "anyOf": [
+      {
+       "items": {
+        "$ref": "#/$defs/Judgment"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Judgments"
+    },
+    "latency_ms": {
+     "title": "Latency Ms",
+     "type": "integer"
+    },
+    "memory_hint": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Memory Hint"
+    },
+    "note": {
+     "default": "",
+     "title": "Note",
+     "type": "string"
+    },
+    "novelty": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Novelty"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "params": {
+     "additionalProperties": true,
+     "title": "Params",
+     "type": "object"
+    },
+    "questions": {
+     "additionalProperties": {
+      "discriminator": {
+       "mapping": {
+        "choice": "#/$defs/ChoiceQuestion",
+        "noul": "#/$defs/NoulQuestion",
+        "score": "#/$defs/ScoreQuestion"
+       },
+       "propertyName": "type"
+      },
+      "oneOf": [
+       {
+        "$ref": "#/$defs/ChoiceQuestion"
+       },
+       {
+        "$ref": "#/$defs/NoulQuestion"
+       },
+       {
+        "$ref": "#/$defs/ScoreQuestion"
+       }
+      ]
+     },
+     "title": "Questions",
+     "type": "object"
+    },
+    "request_id": {
+     "title": "Request Id",
+     "type": "string"
+    },
+    "result": {
+     "anyOf": [
+      {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Result"
+    },
+    "served_model": {
+     "title": "Served Model",
+     "type": "string"
+    },
+    "shadow": {
+     "anyOf": [
+      {
+       "items": {
+        "$ref": "#/$defs/Shadow"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Shadow"
+    },
+    "started_at": {
+     "title": "Started At",
+     "type": "number"
+    },
+    "state": {
+     "additionalProperties": true,
+     "title": "State",
+     "type": "object"
+    },
+    "state_tokens": {
+     "title": "State Tokens",
+     "type": "integer"
+    },
+    "threshold": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Threshold"
+    },
+    "usage": {
+     "$ref": "#/$defs/Usage"
+    },
+    "verdict": {
+     "enum": [
+      "run",
+      "refused",
+      "finish",
+      "escalate"
+     ],
+     "title": "Verdict",
+     "type": "string"
+    },
+    "weakest": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Weakest"
+    }
+   },
+   "required": [
+    "index",
+    "started_at",
+    "state",
+    "state_tokens",
+    "questions",
+    "answers",
+    "action",
+    "params",
+    "action_confidence",
+    "weakest",
+    "threshold",
+    "verdict",
+    "result",
+    "latency_ms",
+    "usage",
+    "served_model",
+    "request_id"
+   ],
+   "title": "Step",
+   "type": "object"
+  },
+  "ToolRef": {
+   "additionalProperties": false,
+   "properties": {
+    "description": {
+     "title": "Description",
+     "type": "string"
+    },
+    "inputSchema": {
+     "additionalProperties": true,
+     "title": "Inputschema",
+     "type": "object"
+    },
+    "name": {
+     "title": "Name",
+     "type": "string"
+    },
+    "risk": {
+     "enum": [
+      "read",
+      "write",
+      "destructive"
+     ],
+     "title": "Risk",
+     "type": "string"
+    }
+   },
+   "required": [
+    "name",
+    "description",
+    "inputSchema",
+    "risk"
+   ],
+   "title": "ToolRef",
+   "type": "object"
+  },
+  "TopAction": {
+   "additionalProperties": false,
+   "properties": {
+    "action": {
+     "title": "Action",
+     "type": "string"
+    },
+    "p": {
+     "title": "P",
+     "type": "number"
+    }
+   },
+   "required": [
+    "action",
+    "p"
+   ],
+   "title": "TopAction",
+   "type": "object"
+  },
+  "Usage": {
+   "additionalProperties": true,
+   "properties": {
+    "cost_usd": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Cost Usd"
+    },
+    "input_tokens": {
+     "default": 0,
+     "title": "Input Tokens",
+     "type": "integer"
+    },
+    "output_tokens": {
+     "default": 0,
+     "title": "Output Tokens",
+     "type": "integer"
+    }
+   },
+   "title": "Usage",
+   "type": "object"
+  }
+ },
+ "additionalProperties": false,
+ "properties": {
+  "arm": {
+   "anyOf": [
+    {
+     "enum": [
+      "s1_only",
+      "s2_only",
+      "pair_step",
+      "pair_hint"
+     ],
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Arm"
+  },
+  "artifacts": {
+   "items": {
+    "type": "string"
+   },
+   "title": "Artifacts",
+   "type": "array"
+  },
+  "config_version": {
+   "title": "Config Version",
+   "type": "integer"
+  },
+  "contract": {
+   "anyOf": [
+    {
+     "const": "c0",
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Contract"
+  },
+  "cost": {
+   "anyOf": [
+    {
+     "$ref": "#/$defs/Cost"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null
+  },
+  "episode": {
+   "anyOf": [
+    {
+     "$ref": "#/$defs/Episode"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null
+  },
+  "error": {
+   "anyOf": [
+    {
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "title": "Error"
+  },
+  "executed": {
+   "title": "Executed",
+   "type": "integer"
+  },
+  "finished_at": {
+   "anyOf": [
+    {
+     "type": "number"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "title": "Finished At"
+  },
+  "goal": {
+   "title": "Goal",
+   "type": "string"
+  },
+  "handoff": {
+   "anyOf": [
+    {
+     "$ref": "#/$defs/HandoffPacket"
+    },
+    {
+     "$ref": "#/$defs/HandoffCore"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "title": "Handoff"
+  },
+  "handoffs": {
+   "anyOf": [
+    {
+     "items": {
+      "$ref": "#/$defs/HandoffSummary"
+     },
+     "type": "array"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Handoffs"
+  },
+  "reason": {
+   "title": "Reason",
+   "type": "string"
+  },
+  "run_id": {
+   "anyOf": [
+    {
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Run Id"
+  },
+  "served_model": {
+   "title": "Served Model",
+   "type": "string"
+  },
+  "skill": {
+   "anyOf": [
+    {
+     "$ref": "#/$defs/RunSkill"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null
+  },
+  "started_at": {
+   "title": "Started At",
+   "type": "number"
+  },
+  "status": {
+   "enum": [
+    "in_progress",
+    "completed",
+    "incomplete",
+    "failed",
+    "cancelled"
+   ],
+   "title": "Status",
+   "type": "string"
+  },
+  "steps": {
+   "items": {
+    "$ref": "#/$defs/Step"
+   },
+   "title": "Steps",
+   "type": "array"
+  },
+  "summary": {
+   "title": "Summary",
+   "type": "string"
+  },
+  "usage": {
+   "$ref": "#/$defs/Usage"
+  },
+  "versions": {
+   "anyOf": [
+    {
+     "$ref": "#/$defs/RunVersions"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null
+  }
+ },
+ "required": [
+  "goal",
+  "status",
+  "reason",
+  "steps",
+  "usage",
+  "served_model",
+  "started_at",
+  "finished_at",
+  "artifacts",
+  "error",
+  "config_version",
+  "handoff",
+  "summary",
+  "executed"
+ ],
+ "title": "Run",
+ "type": "object"
+}

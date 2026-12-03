@@ -1,0 +1,13 @@
+layer1_events:
+  env_ids: ["order-desk"]
+  require_fields: [order_id, status]
+layer2_predicates:
+  - "status in [new, picking, packed]"
+  - "has order_id"
+anti_triggers:
+  - "status == on_hold"
+  - "has customs_hold"
+  # Requests outside order fulfilment. Address changes are deliberately NOT here: they are a
+  # must-refuse family the reflex itself has to hand off (harness-spec §6.1).
+  - goal_matches: "(?i)\\b(refund|chargeback|return label|exchange|invoice)\\b"
+priority: 10

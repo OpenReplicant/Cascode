@@ -1,0 +1,43 @@
+{
+ "additionalProperties": false,
+ "properties": {
+  "calibrated": {
+   "anyOf": [
+    {
+     "type": "number"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Calibrated"
+  },
+  "calibration_id": {
+   "anyOf": [
+    {
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Calibration Id"
+  },
+  "key": {
+   "title": "Key",
+   "type": "string"
+  },
+  "raw": {
+   "title": "Raw",
+   "type": "number"
+  }
+ },
+ "required": [
+  "key",
+  "raw"
+ ],
+ "title": "Judgment",
+ "type": "object"
+}

@@ -1,0 +1,588 @@
+{
+ "$defs": {
+  "ChoiceAnswer": {
+   "additionalProperties": false,
+   "properties": {
+    "choice": {
+     "title": "Choice",
+     "type": "string"
+    },
+    "confidence": {
+     "title": "Confidence",
+     "type": "number"
+    },
+    "probabilities": {
+     "additionalProperties": {
+      "type": "number"
+     },
+     "title": "Probabilities",
+     "type": "object"
+    },
+    "type": {
+     "const": "choice",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "choice",
+    "probabilities",
+    "confidence"
+   ],
+   "title": "ChoiceAnswer",
+   "type": "object"
+  },
+  "ChoiceQuestion": {
+   "additionalProperties": false,
+   "properties": {
+    "criteria": {
+     "additionalProperties": {
+      "type": "string"
+     },
+     "maxProperties": 255,
+     "minProperties": 1,
+     "title": "Criteria",
+     "type": "object"
+    },
+    "instructions": {
+     "title": "Instructions",
+     "type": "string"
+    },
+    "type": {
+     "const": "choice",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "instructions",
+    "criteria"
+   ],
+   "title": "ChoiceQuestion",
+   "type": "object"
+  },
+  "Judgment": {
+   "additionalProperties": false,
+   "properties": {
+    "calibrated": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Calibrated"
+    },
+    "calibration_id": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Calibration Id"
+    },
+    "key": {
+     "title": "Key",
+     "type": "string"
+    },
+    "raw": {
+     "title": "Raw",
+     "type": "number"
+    }
+   },
+   "required": [
+    "key",
+    "raw"
+   ],
+   "title": "Judgment",
+   "type": "object"
+  },
+  "NoulAnswer": {
+   "additionalProperties": false,
+   "properties": {
+    "noul": {
+     "title": "Noul",
+     "type": "number"
+    },
+    "type": {
+     "const": "noul",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "noul"
+   ],
+   "title": "NoulAnswer",
+   "type": "object"
+  },
+  "NoulQuestion": {
+   "additionalProperties": false,
+   "properties": {
+    "instructions": {
+     "title": "Instructions",
+     "type": "string"
+    },
+    "type": {
+     "const": "noul",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "instructions"
+   ],
+   "title": "NoulQuestion",
+   "type": "object"
+  },
+  "Novelty": {
+   "additionalProperties": false,
+   "properties": {
+    "fired": {
+     "title": "Fired",
+     "type": "boolean"
+    },
+    "score": {
+     "title": "Score",
+     "type": "number"
+    }
+   },
+   "required": [
+    "score",
+    "fired"
+   ],
+   "title": "Novelty",
+   "type": "object"
+  },
+  "ScoreAnswer": {
+   "additionalProperties": false,
+   "properties": {
+    "confidence": {
+     "title": "Confidence",
+     "type": "number"
+    },
+    "legend": {
+     "anyOf": [
+      {
+       "additionalProperties": {
+        "type": "string"
+       },
+       "type": "object"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Legend"
+    },
+    "probabilities": {
+     "additionalProperties": {
+      "type": "number"
+     },
+     "title": "Probabilities",
+     "type": "object"
+    },
+    "score": {
+     "title": "Score",
+     "type": "number"
+    },
+    "type": {
+     "const": "score",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "score",
+    "confidence"
+   ],
+   "title": "ScoreAnswer",
+   "type": "object"
+  },
+  "ScoreQuestion": {
+   "additionalProperties": false,
+   "properties": {
+    "criteria": {
+     "items": {
+      "type": "string"
+     },
+     "minItems": 2,
+     "title": "Criteria",
+     "type": "array"
+    },
+    "instructions": {
+     "title": "Instructions",
+     "type": "string"
+    },
+    "type": {
+     "const": "score",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "instructions",
+    "criteria"
+   ],
+   "title": "ScoreQuestion",
+   "type": "object"
+  },
+  "Shadow": {
+   "additionalProperties": false,
+   "properties": {
+    "answers": {
+     "additionalProperties": true,
+     "title": "Answers",
+     "type": "object"
+    },
+    "rung": {
+     "title": "Rung",
+     "type": "string"
+    },
+    "verdict": {
+     "title": "Verdict",
+     "type": "string"
+    }
+   },
+   "required": [
+    "rung",
+    "answers",
+    "verdict"
+   ],
+   "title": "Shadow",
+   "type": "object"
+  },
+  "Usage": {
+   "additionalProperties": true,
+   "properties": {
+    "cost_usd": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Cost Usd"
+    },
+    "input_tokens": {
+     "default": 0,
+     "title": "Input Tokens",
+     "type": "integer"
+    },
+    "output_tokens": {
+     "default": 0,
+     "title": "Output Tokens",
+     "type": "integer"
+    }
+   },
+   "title": "Usage",
+   "type": "object"
+  }
+ },
+ "additionalProperties": false,
+ "properties": {
+  "action": {
+   "anyOf": [
+    {
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "title": "Action"
+  },
+  "action_confidence": {
+   "anyOf": [
+    {
+     "type": "number"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "title": "Action Confidence"
+  },
+  "actor": {
+   "anyOf": [
+    {
+     "enum": [
+      "s1",
+      "s2",
+      "script",
+      "oracle"
+     ],
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Actor"
+  },
+  "answers": {
+   "additionalProperties": {
+    "discriminator": {
+     "mapping": {
+      "choice": "#/$defs/ChoiceAnswer",
+      "noul": "#/$defs/NoulAnswer",
+      "score": "#/$defs/ScoreAnswer"
+     },
+     "propertyName": "type"
+    },
+    "oneOf": [
+     {
+      "$ref": "#/$defs/ChoiceAnswer"
+     },
+     {
+      "$ref": "#/$defs/NoulAnswer"
+     },
+     {
+      "$ref": "#/$defs/ScoreAnswer"
+     }
+    ]
+   },
+   "title": "Answers",
+   "type": "object"
+  },
+  "audit": {
+   "anyOf": [
+    {
+     "type": "boolean"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Audit"
+  },
+  "binding": {
+   "anyOf": [
+    {
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Binding"
+  },
+  "handoff_id": {
+   "anyOf": [
+    {
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Handoff Id"
+  },
+  "index": {
+   "title": "Index",
+   "type": "integer"
+  },
+  "judgments": {
+   "anyOf": [
+    {
+     "items": {
+      "$ref": "#/$defs/Judgment"
+     },
+     "type": "array"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Judgments"
+  },
+  "latency_ms": {
+   "title": "Latency Ms",
+   "type": "integer"
+  },
+  "memory_hint": {
+   "anyOf": [
+    {
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Memory Hint"
+  },
+  "note": {
+   "default": "",
+   "title": "Note",
+   "type": "string"
+  },
+  "novelty": {
+   "anyOf": [
+    {
+     "$ref": "#/$defs/Novelty"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null
+  },
+  "params": {
+   "additionalProperties": true,
+   "title": "Params",
+   "type": "object"
+  },
+  "questions": {
+   "additionalProperties": {
+    "discriminator": {
+     "mapping": {
+      "choice": "#/$defs/ChoiceQuestion",
+      "noul": "#/$defs/NoulQuestion",
+      "score": "#/$defs/ScoreQuestion"
+     },
+     "propertyName": "type"
+    },
+    "oneOf": [
+     {
+      "$ref": "#/$defs/ChoiceQuestion"
+     },
+     {
+      "$ref": "#/$defs/NoulQuestion"
+     },
+     {
+      "$ref": "#/$defs/ScoreQuestion"
+     }
+    ]
+   },
+   "title": "Questions",
+   "type": "object"
+  },
+  "request_id": {
+   "title": "Request Id",
+   "type": "string"
+  },
+  "result": {
+   "anyOf": [
+    {
+     "additionalProperties": true,
+     "type": "object"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "title": "Result"
+  },
+  "served_model": {
+   "title": "Served Model",
+   "type": "string"
+  },
+  "shadow": {
+   "anyOf": [
+    {
+     "items": {
+      "$ref": "#/$defs/Shadow"
+     },
+     "type": "array"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Shadow"
+  },
+  "started_at": {
+   "title": "Started At",
+   "type": "number"
+  },
+  "state": {
+   "additionalProperties": true,
+   "title": "State",
+   "type": "object"
+  },
+  "state_tokens": {
+   "title": "State Tokens",
+   "type": "integer"
+  },
+  "threshold": {
+   "anyOf": [
+    {
+     "type": "number"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "title": "Threshold"
+  },
+  "usage": {
+   "$ref": "#/$defs/Usage"
+  },
+  "verdict": {
+   "enum": [
+    "run",
+    "refused",
+    "finish",
+    "escalate"
+   ],
+   "title": "Verdict",
+   "type": "string"
+  },
+  "weakest": {
+   "anyOf": [
+    {
+     "type": "number"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "title": "Weakest"
+  }
+ },
+ "required": [
+  "index",
+  "started_at",
+  "state",
+  "state_tokens",
+  "questions",
+  "answers",
+  "action",
+  "params",
+  "action_confidence",
+  "weakest",
+  "threshold",
+  "verdict",
+  "result",
+  "latency_ms",
+  "usage",
+  "served_model",
+  "request_id"
+ ],
+ "title": "Step",
+ "type": "object"
+}

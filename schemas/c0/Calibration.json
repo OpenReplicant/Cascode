@@ -1,0 +1,198 @@
+{
+ "$defs": {
+  "BoundTo": {
+   "additionalProperties": false,
+   "properties": {
+    "binding": {
+     "title": "Binding",
+     "type": "string"
+    },
+    "config_sha256": {
+     "title": "Config Sha256",
+     "type": "string"
+    },
+    "config_version": {
+     "title": "Config Version",
+     "type": "integer"
+    },
+    "model": {
+     "title": "Model",
+     "type": "string"
+    },
+    "observer_sha256": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Observer Sha256"
+    },
+    "skill_md_sha256": {
+     "title": "Skill Md Sha256",
+     "type": "string"
+    }
+   },
+   "required": [
+    "binding",
+    "model",
+    "config_version",
+    "config_sha256",
+    "observer_sha256",
+    "skill_md_sha256"
+   ],
+   "title": "BoundTo",
+   "type": "object"
+  },
+  "RiskCurve": {
+   "additionalProperties": false,
+   "properties": {
+    "ece": {
+     "title": "Ece",
+     "type": "number"
+    },
+    "knots": {
+     "items": {
+      "maxItems": 2,
+      "minItems": 2,
+      "prefixItems": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "number"
+       }
+      ],
+      "type": "array"
+     },
+     "title": "Knots",
+     "type": "array"
+    },
+    "n_labels": {
+     "title": "N Labels",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "n_labels",
+    "knots",
+    "ece"
+   ],
+   "title": "RiskCurve",
+   "type": "object"
+  },
+  "ThresholdChoice": {
+   "additionalProperties": false,
+   "properties": {
+    "coverage": {
+     "title": "Coverage",
+     "type": "number"
+    },
+    "error_upper95": {
+     "title": "Error Upper95",
+     "type": "number"
+    },
+    "target_error": {
+     "title": "Target Error",
+     "type": "number"
+    },
+    "value": {
+     "title": "Value",
+     "type": "number"
+    }
+   },
+   "required": [
+    "value",
+    "target_error",
+    "coverage",
+    "error_upper95"
+   ],
+   "title": "ThresholdChoice",
+   "type": "object"
+  }
+ },
+ "additionalProperties": false,
+ "properties": {
+  "bound_to": {
+   "$ref": "#/$defs/BoundTo"
+  },
+  "calibration_id": {
+   "title": "Calibration Id",
+   "type": "string"
+  },
+  "contract": {
+   "const": "c0",
+   "default": "c0",
+   "title": "Contract",
+   "type": "string"
+  },
+  "created_at": {
+   "title": "Created At",
+   "type": "string"
+  },
+  "labels_from": {
+   "items": {
+    "enum": [
+     "oracle",
+     "replay",
+     "human",
+     "s2_audit"
+    ],
+    "type": "string"
+   },
+   "title": "Labels From",
+   "type": "array"
+  },
+  "method": {
+   "enum": [
+    "isotonic",
+    "platt",
+    "identity"
+   ],
+   "title": "Method",
+   "type": "string"
+  },
+  "per_risk": {
+   "additionalProperties": {
+    "$ref": "#/$defs/RiskCurve"
+   },
+   "propertyNames": {
+    "enum": [
+     "read",
+     "write",
+     "destructive"
+    ]
+   },
+   "title": "Per Risk",
+   "type": "object"
+  },
+  "thresholds": {
+   "additionalProperties": {
+    "$ref": "#/$defs/ThresholdChoice"
+   },
+   "propertyNames": {
+    "enum": [
+     "read",
+     "write",
+     "destructive",
+     "finish"
+    ]
+   },
+   "title": "Thresholds",
+   "type": "object"
+  }
+ },
+ "required": [
+  "calibration_id",
+  "created_at",
+  "bound_to",
+  "method",
+  "per_risk",
+  "thresholds",
+  "labels_from"
+ ],
+ "title": "Calibration",
+ "type": "object"
+}

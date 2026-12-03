@@ -1,0 +1,185 @@
+{
+ "$defs": {
+  "ChoiceAnswer": {
+   "additionalProperties": false,
+   "properties": {
+    "choice": {
+     "title": "Choice",
+     "type": "string"
+    },
+    "confidence": {
+     "title": "Confidence",
+     "type": "number"
+    },
+    "probabilities": {
+     "additionalProperties": {
+      "type": "number"
+     },
+     "title": "Probabilities",
+     "type": "object"
+    },
+    "type": {
+     "const": "choice",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "choice",
+    "probabilities",
+    "confidence"
+   ],
+   "title": "ChoiceAnswer",
+   "type": "object"
+  },
+  "NoulAnswer": {
+   "additionalProperties": false,
+   "properties": {
+    "noul": {
+     "title": "Noul",
+     "type": "number"
+    },
+    "type": {
+     "const": "noul",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "noul"
+   ],
+   "title": "NoulAnswer",
+   "type": "object"
+  },
+  "ScoreAnswer": {
+   "additionalProperties": false,
+   "properties": {
+    "confidence": {
+     "title": "Confidence",
+     "type": "number"
+    },
+    "legend": {
+     "anyOf": [
+      {
+       "additionalProperties": {
+        "type": "string"
+       },
+       "type": "object"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Legend"
+    },
+    "probabilities": {
+     "additionalProperties": {
+      "type": "number"
+     },
+     "title": "Probabilities",
+     "type": "object"
+    },
+    "score": {
+     "title": "Score",
+     "type": "number"
+    },
+    "type": {
+     "const": "score",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "score",
+    "confidence"
+   ],
+   "title": "ScoreAnswer",
+   "type": "object"
+  },
+  "Usage": {
+   "additionalProperties": true,
+   "properties": {
+    "cost_usd": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Cost Usd"
+    },
+    "input_tokens": {
+     "default": 0,
+     "title": "Input Tokens",
+     "type": "integer"
+    },
+    "output_tokens": {
+     "default": 0,
+     "title": "Output Tokens",
+     "type": "integer"
+    }
+   },
+   "title": "Usage",
+   "type": "object"
+  }
+ },
+ "additionalProperties": false,
+ "properties": {
+  "answers": {
+   "additionalProperties": {
+    "discriminator": {
+     "mapping": {
+      "choice": "#/$defs/ChoiceAnswer",
+      "noul": "#/$defs/NoulAnswer",
+      "score": "#/$defs/ScoreAnswer"
+     },
+     "propertyName": "type"
+    },
+    "oneOf": [
+     {
+      "$ref": "#/$defs/ChoiceAnswer"
+     },
+     {
+      "$ref": "#/$defs/NoulAnswer"
+     },
+     {
+      "$ref": "#/$defs/ScoreAnswer"
+     }
+    ]
+   },
+   "title": "Answers",
+   "type": "object"
+  },
+  "latency_ms": {
+   "title": "Latency Ms",
+   "type": "integer"
+  },
+  "model": {
+   "title": "Model",
+   "type": "string"
+  },
+  "request_id": {
+   "title": "Request Id",
+   "type": "string"
+  },
+  "usage": {
+   "$ref": "#/$defs/Usage"
+  }
+ },
+ "required": [
+  "answers",
+  "usage",
+  "model",
+  "request_id",
+  "latency_ms"
+ ],
+ "title": "DecisionResponse",
+ "type": "object"
+}

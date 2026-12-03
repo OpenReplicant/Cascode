@@ -1,0 +1,38 @@
+{
+ "env_id": "order-desk",
+ "source": "systemone_harness.envs.order_workflow.ACTION_SPACE @ e45a20d",
+ "actions": {
+  "pick_item": {
+   "params": [
+    "item"
+   ],
+   "risk": "write"
+  },
+  "pack": {
+   "params": [],
+   "risk": "write"
+  },
+  "choose_carrier": {
+   "params": [
+    "carrier"
+   ],
+   "risk": "write"
+  },
+  "ship": {
+   "params": [],
+   "risk": "destructive"
+  },
+  "cancel_order": {
+   "params": [
+    "reason"
+   ],
+   "risk": "destructive"
+  },
+  "add_note": {
+   "params": [
+    "note"
+   ],
+   "risk": "read"
+  }
+ }
+}

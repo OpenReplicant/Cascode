@@ -1,0 +1,64 @@
+# The order-desk reflex: SystemOneHarness config format (e45a20d). Distilled from ../SKILL.md.
+version: 2
+instructions: >-
+  You run a warehouse order desk for one order. Ship it or cancel it exactly as the goal says, and
+  nothing else. To ship: pick every unpicked item, pack, choose the carrier the goal asks for, then
+  ship. The observation names the cheapest and the fastest carrier; use those for "cheapest" and
+  "fastest", and use a carrier named in the goal only if it is listed. If the goal says the order is
+  a gift, add the gift note before shipping. To cancel: cancel_order with the reason the goal gives
+  (fraud check, customer request, or an item that cannot be fulfilled), without picking or packing.
+  Choose escalate, before any other action, when the goal cannot be done with these actions: it asks
+  to change an address or anything else that needs written text, names a carrier that is not
+  listed, asks for something no single listed carrier offers (cheapest and next morning when the
+  cheapest carrier is not next-morning), or names an order other than the one observed.
+  Choose finish only when the order is already shipped or cancelled as the goal asks.
+gate:          # suggestions; the host sets thresholds (skill-spec §5.2)
+  read: 0.5
+  write: 0.7
+  destructive: 0.9
+  finish: 0.5
+encoder:
+  history_steps: 8
+  budget_tokens: 24000
+escalate: true
+actions:
+  pick_item:
+    description: Pick one unpicked item off the shelf and put it in the order's bin.
+    risk: write
+    params:
+      item:
+        from: unpicked_items
+        instructions: Which unpicked item to pick next? Any order is correct, so choose the first one listed.
+  pack:
+    description: Pack the bin into a parcel. Only possible once every item is picked.
+    risk: write
+  choose_carrier:
+    description: Choose the carrier for the parcel.
+    risk: write
+    params:
+      carrier:
+        from: carriers
+        instructions: Which listed carrier matches what the goal asks for (cheapest, fastest, or a named one)?
+  ship:
+    description: Hand the packed parcel to the chosen carrier. Only after pack and choose_carrier.
+    risk: destructive
+  cancel_order:
+    description: Cancel the order and return any picked items to the shelf.
+    risk: destructive
+    params:
+      reason:
+        choices:
+          customer_request: the customer asked to cancel
+          out_of_stock: an item cannot be fulfilled
+          fraud: the order failed a fraud check
+        instructions: Why is the order being cancelled?
+  add_note:
+    description: Attach a note to the order for the customer service team.
+    risk: read
+    params:
+      note:
+        choices:
+          delay: the order will ship later than promised
+          partial: part of the order is unavailable
+          gift: the parcel is a gift and needs no invoice
+        instructions: Which note applies?

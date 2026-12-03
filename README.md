@@ -1,0 +1,68 @@
+# s1pair: dual-process harness, milestones M0-M2
+
+Design: `s1-specs/` (extracted from `s1-specs-bundle.zip`; amended where the build found the spec
+wrong, see the "Changes" sections at the end of each file, latest "M2, local models, scope").
+
+Depends on SystemOneHarness pinned at `e45a20d` (not forked or edited), used as a library: action-space
+compiler, gate, encoder, decision-wire provider, trace types. `s1pair/loop/controller.py` is the loop.
+
+## Offline (no keys, sockets blocked in tests)
+
+```sh
+uv venv .venv -p 3.12 && uv pip install -p .venv -e ".[dev,claude]"
+.venv/bin/pytest -q
+.venv/bin/s1pair run --arm s1_only   --seeds 0-99 --policy perfect  --out runs/perfect
+.venv/bin/s1pair run --arm pair_step --seeds 0-99 --host-policy sealed/host-policy.yaml --out runs/pair
+.venv/bin/agentskills validate skills/order-desk   # the skills-ref validator's CLI name
+```
+
+Arms: `s1_only`, `s2_only`, `pair_step` (System 2 takes the refused step, System 1 resumes),
+`pair_hint` (System 2 leaves a hint for N System 1 steps).
+
+## Live runs (never part of pytest)
+
+| System 1 (`--s1-wire`, `--s1-model`) | Binding |
+|---|---|
+| `decisions`, an OpenRouter decision model, e.g. `perplexity/pplx-decider-v1.3:free` (needs `OPENROUTER_API_KEY`, `--env-file .env`) | B1 |
+| `systemone`, a local decision server's base URL, e.g. `http://127.0.0.1:8092` (llama.cpp `/v1/systemone`) | B1 |
+| `local`, llama-server URL serving any GGUF, letter logprobs | B7 |
+| `chat`, an OpenRouter chat model prompted into the decision contract | B6 |
+
+| System 2 (`--s2-model`) | |
+|---|---|
+| `claude-code/haiku` or `claude-code/sonnet` | Claude through the Agent SDK, billed to your Claude plan (personal use) |
+| an OpenRouter chat model id, e.g. `nvidia/nemotron-3.5-super-vl:free` | needs `OPENROUTER_API_KEY` |
+
+```sh
+# local Decider Flash on the GPU (GGUF converted with llama.cpp's convert_hf_to_gguf.py)
+MODEL=~/user_data/models/pplx-decider-flash-v1.3-Q8_0.gguf scripts/serve-decider.sh &
+.venv/bin/s1pair run --arm pair_step --live --s1-wire systemone --s1-model http://127.0.0.1:8092 \
+    --s2-model claude-code/haiku --host-policy sealed/host-policy.yaml --seeds 0-99 --out runs/pair-local
+```
+
+## Layout
+
+| Path | What |
+|---|---|
+| `s1pair/contracts/` | c0 models (pydantic), hidden-key scan, JSON Schema export to `schemas/c0/` |
+| `s1pair/envs/` | `SeededOrderDesk(seed)` (subclass of upstream `OrderWorkflow`) and `PublicView` |
+| `s1pair/evaluator/` | sealed side: BFS oracle, outcomes writer (the only code that calls `goal_met`) |
+| `s1pair/skill/` | loader + staleness, triggers grammar, contract tests 1-6 |
+| `s1pair/sandbox/` | observer child process (`python -I`, empty env, rlimits, audit hook) |
+| `s1pair/loop/` | `PairController` (all four arms), host policy |
+| `s1pair/bindings/` | B6 chat-as-decider, B7 letter logprobs, lazy questions wrapper |
+| `s1pair/s2/` | System 2 clients: OpenRouter chat, Claude Agent SDK, scripted (tests) |
+| `s1pair/experiment/` | recorded policies, runner, CLI wiring |
+| `skills/order-desk/` | the first System 1 skill |
+| `sealed/` | host-owned: sealed action map (contract test 2), host policy |
+| `scripts/` | `serve-decider.sh`: a local decision model on llama-server |
+
+## Results so far (order desk, test seeds 0-99)
+
+| System 1 | System 2 | Success |
+|---|---|---|
+| Decider v1.3 (hosted, free) | none | 100 |
+| Decider Flash v1.3 (hosted, free) | none | 97 |
+| Decider Flash v1.2 (local, GTX 1070, ~1.4 s per decision) | none | 80 (all failures are refusals) |
+| none | Nemotron 3.5 Super VL (free) | 76 (24 failures were rate limits) |
+| Gemma 4 26B-A4B letter logprobs (local), 12 seeds | Haiku via Claude plan | 12/12 (System 2 took most steps) |

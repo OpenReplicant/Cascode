@@ -1,0 +1,615 @@
+{
+ "$defs": {
+  "ChoiceAnswer": {
+   "additionalProperties": false,
+   "properties": {
+    "choice": {
+     "title": "Choice",
+     "type": "string"
+    },
+    "confidence": {
+     "title": "Confidence",
+     "type": "number"
+    },
+    "probabilities": {
+     "additionalProperties": {
+      "type": "number"
+     },
+     "title": "Probabilities",
+     "type": "object"
+    },
+    "type": {
+     "const": "choice",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "choice",
+    "probabilities",
+    "confidence"
+   ],
+   "title": "ChoiceAnswer",
+   "type": "object"
+  },
+  "ChoiceQuestion": {
+   "additionalProperties": false,
+   "properties": {
+    "criteria": {
+     "additionalProperties": {
+      "type": "string"
+     },
+     "maxProperties": 255,
+     "minProperties": 1,
+     "title": "Criteria",
+     "type": "object"
+    },
+    "instructions": {
+     "title": "Instructions",
+     "type": "string"
+    },
+    "type": {
+     "const": "choice",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "instructions",
+    "criteria"
+   ],
+   "title": "ChoiceQuestion",
+   "type": "object"
+  },
+  "Judgment": {
+   "additionalProperties": false,
+   "properties": {
+    "calibrated": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Calibrated"
+    },
+    "calibration_id": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Calibration Id"
+    },
+    "key": {
+     "title": "Key",
+     "type": "string"
+    },
+    "raw": {
+     "title": "Raw",
+     "type": "number"
+    }
+   },
+   "required": [
+    "key",
+    "raw"
+   ],
+   "title": "Judgment",
+   "type": "object"
+  },
+  "NoulAnswer": {
+   "additionalProperties": false,
+   "properties": {
+    "noul": {
+     "title": "Noul",
+     "type": "number"
+    },
+    "type": {
+     "const": "noul",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "noul"
+   ],
+   "title": "NoulAnswer",
+   "type": "object"
+  },
+  "NoulQuestion": {
+   "additionalProperties": false,
+   "properties": {
+    "instructions": {
+     "title": "Instructions",
+     "type": "string"
+    },
+    "type": {
+     "const": "noul",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "instructions"
+   ],
+   "title": "NoulQuestion",
+   "type": "object"
+  },
+  "PacketBudget": {
+   "additionalProperties": false,
+   "properties": {
+    "deadline_ms": {
+     "title": "Deadline Ms",
+     "type": "integer"
+    },
+    "max_output_tokens": {
+     "title": "Max Output Tokens",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "max_output_tokens",
+    "deadline_ms"
+   ],
+   "title": "PacketBudget",
+   "type": "object"
+  },
+  "PacketSkill": {
+   "additionalProperties": false,
+   "properties": {
+    "name": {
+     "title": "Name",
+     "type": "string"
+    },
+    "skill_md_path": {
+     "title": "Skill Md Path",
+     "type": "string"
+    },
+    "skill_md_sha256": {
+     "title": "Skill Md Sha256",
+     "type": "string"
+    },
+    "stale": {
+     "title": "Stale",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "name",
+    "skill_md_sha256",
+    "skill_md_path",
+    "stale"
+   ],
+   "title": "PacketSkill",
+   "type": "object"
+  },
+  "PacketVersions": {
+   "additionalProperties": false,
+   "properties": {
+    "calibration_id": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Calibration Id"
+    },
+    "config_version": {
+     "title": "Config Version",
+     "type": "integer"
+    },
+    "observer": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Observer"
+    },
+    "rung": {
+     "title": "Rung",
+     "type": "string"
+    }
+   },
+   "required": [
+    "config_version",
+    "observer",
+    "calibration_id",
+    "rung"
+   ],
+   "title": "PacketVersions",
+   "type": "object"
+  },
+  "Proposed": {
+   "additionalProperties": false,
+   "properties": {
+    "action": {
+     "title": "Action",
+     "type": "string"
+    },
+    "params": {
+     "additionalProperties": true,
+     "title": "Params",
+     "type": "object"
+    }
+   },
+   "required": [
+    "action",
+    "params"
+   ],
+   "title": "Proposed",
+   "type": "object"
+  },
+  "ScoreAnswer": {
+   "additionalProperties": false,
+   "properties": {
+    "confidence": {
+     "title": "Confidence",
+     "type": "number"
+    },
+    "legend": {
+     "anyOf": [
+      {
+       "additionalProperties": {
+        "type": "string"
+       },
+       "type": "object"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Legend"
+    },
+    "probabilities": {
+     "additionalProperties": {
+      "type": "number"
+     },
+     "title": "Probabilities",
+     "type": "object"
+    },
+    "score": {
+     "title": "Score",
+     "type": "number"
+    },
+    "type": {
+     "const": "score",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "score",
+    "confidence"
+   ],
+   "title": "ScoreAnswer",
+   "type": "object"
+  },
+  "ScoreQuestion": {
+   "additionalProperties": false,
+   "properties": {
+    "criteria": {
+     "items": {
+      "type": "string"
+     },
+     "minItems": 2,
+     "title": "Criteria",
+     "type": "array"
+    },
+    "instructions": {
+     "title": "Instructions",
+     "type": "string"
+    },
+    "type": {
+     "const": "score",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "instructions",
+    "criteria"
+   ],
+   "title": "ScoreQuestion",
+   "type": "object"
+  },
+  "ToolRef": {
+   "additionalProperties": false,
+   "properties": {
+    "description": {
+     "title": "Description",
+     "type": "string"
+    },
+    "inputSchema": {
+     "additionalProperties": true,
+     "title": "Inputschema",
+     "type": "object"
+    },
+    "name": {
+     "title": "Name",
+     "type": "string"
+    },
+    "risk": {
+     "enum": [
+      "read",
+      "write",
+      "destructive"
+     ],
+     "title": "Risk",
+     "type": "string"
+    }
+   },
+   "required": [
+    "name",
+    "description",
+    "inputSchema",
+    "risk"
+   ],
+   "title": "ToolRef",
+   "type": "object"
+  },
+  "TopAction": {
+   "additionalProperties": false,
+   "properties": {
+    "action": {
+     "title": "Action",
+     "type": "string"
+    },
+    "p": {
+     "title": "P",
+     "type": "number"
+    }
+   },
+   "required": [
+    "action",
+    "p"
+   ],
+   "title": "TopAction",
+   "type": "object"
+  }
+ },
+ "additionalProperties": false,
+ "properties": {
+  "answers": {
+   "additionalProperties": {
+    "discriminator": {
+     "mapping": {
+      "choice": "#/$defs/ChoiceAnswer",
+      "noul": "#/$defs/NoulAnswer",
+      "score": "#/$defs/ScoreAnswer"
+     },
+     "propertyName": "type"
+    },
+    "oneOf": [
+     {
+      "$ref": "#/$defs/ChoiceAnswer"
+     },
+     {
+      "$ref": "#/$defs/NoulAnswer"
+     },
+     {
+      "$ref": "#/$defs/ScoreAnswer"
+     }
+    ]
+   },
+   "title": "Answers",
+   "type": "object"
+  },
+  "budget": {
+   "$ref": "#/$defs/PacketBudget"
+  },
+  "contract": {
+   "const": "c0",
+   "default": "c0",
+   "title": "Contract",
+   "type": "string"
+  },
+  "feasible": {
+   "items": {
+    "type": "string"
+   },
+   "title": "Feasible",
+   "type": "array"
+  },
+  "handoff_id": {
+   "title": "Handoff Id",
+   "type": "string"
+  },
+  "history": {
+   "items": {
+    "type": "string"
+   },
+   "title": "History",
+   "type": "array"
+  },
+  "judgments": {
+   "items": {
+    "$ref": "#/$defs/Judgment"
+   },
+   "title": "Judgments",
+   "type": "array"
+  },
+  "mode_requested": {
+   "enum": [
+    "step",
+    "hint"
+   ],
+   "title": "Mode Requested",
+   "type": "string"
+  },
+  "omitted": {
+   "additionalProperties": {
+    "type": "string"
+   },
+   "title": "Omitted",
+   "type": "object"
+  },
+  "proposed": {
+   "anyOf": [
+    {
+     "$ref": "#/$defs/Proposed"
+    },
+    {
+     "type": "null"
+    }
+   ]
+  },
+  "questions": {
+   "additionalProperties": {
+    "discriminator": {
+     "mapping": {
+      "choice": "#/$defs/ChoiceQuestion",
+      "noul": "#/$defs/NoulQuestion",
+      "score": "#/$defs/ScoreQuestion"
+     },
+     "propertyName": "type"
+    },
+    "oneOf": [
+     {
+      "$ref": "#/$defs/ChoiceQuestion"
+     },
+     {
+      "$ref": "#/$defs/NoulQuestion"
+     },
+     {
+      "$ref": "#/$defs/ScoreQuestion"
+     }
+    ]
+   },
+   "title": "Questions",
+   "type": "object"
+  },
+  "reason": {
+   "enum": [
+    "no_confident_action",
+    "escalation_requested",
+    "refused_once",
+    "audit",
+    "novelty",
+    "trigger_conflict",
+    "risk_floor",
+    "observer_error",
+    "s2_only"
+   ],
+   "title": "Reason",
+   "type": "string"
+  },
+  "risk": {
+   "anyOf": [
+    {
+     "enum": [
+      "read",
+      "write",
+      "destructive"
+     ],
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "title": "Risk"
+  },
+  "run_id": {
+   "title": "Run Id",
+   "type": "string"
+  },
+  "skill": {
+   "$ref": "#/$defs/PacketSkill"
+  },
+  "state": {
+   "additionalProperties": true,
+   "title": "State",
+   "type": "object"
+  },
+  "step": {
+   "title": "Step",
+   "type": "integer"
+  },
+  "system2_only": {
+   "items": {
+    "$ref": "#/$defs/ToolRef"
+   },
+   "title": "System2 Only",
+   "type": "array"
+  },
+  "threshold": {
+   "anyOf": [
+    {
+     "type": "number"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "title": "Threshold"
+  },
+  "top_actions": {
+   "items": {
+    "$ref": "#/$defs/TopAction"
+   },
+   "maxItems": 3,
+   "title": "Top Actions",
+   "type": "array"
+  },
+  "versions": {
+   "$ref": "#/$defs/PacketVersions"
+  },
+  "weakest": {
+   "anyOf": [
+    {
+     "type": "number"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "title": "Weakest"
+  }
+ },
+ "required": [
+  "reason",
+  "state",
+  "questions",
+  "answers",
+  "weakest",
+  "threshold",
+  "risk",
+  "step",
+  "handoff_id",
+  "run_id",
+  "proposed",
+  "top_actions",
+  "judgments",
+  "feasible",
+  "omitted",
+  "system2_only",
+  "history",
+  "skill",
+  "versions",
+  "mode_requested",
+  "budget"
+ ],
+ "title": "HandoffPacket",
+ "type": "object"
+}

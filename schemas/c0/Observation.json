@@ -1,0 +1,103 @@
+{
+ "$defs": {
+  "ObserverRef": {
+   "additionalProperties": false,
+   "properties": {
+    "name": {
+     "title": "Name",
+     "type": "string"
+    },
+    "sha256": {
+     "title": "Sha256",
+     "type": "string"
+    },
+    "version": {
+     "title": "Version",
+     "type": "string"
+    }
+   },
+   "required": [
+    "name",
+    "version",
+    "sha256"
+   ],
+   "title": "ObserverRef",
+   "type": "object"
+  }
+ },
+ "additionalProperties": false,
+ "properties": {
+  "artifacts": {
+   "items": {
+    "type": "string"
+   },
+   "title": "Artifacts",
+   "type": "array"
+  },
+  "candidates": {
+   "additionalProperties": {
+    "anyOf": [
+     {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "type": "object"
+     }
+    ]
+   },
+   "title": "Candidates",
+   "type": "object"
+  },
+  "fields": {
+   "additionalProperties": true,
+   "title": "Fields",
+   "type": "object"
+  },
+  "observer": {
+   "anyOf": [
+    {
+     "$ref": "#/$defs/ObserverRef"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null
+  },
+  "raw_ref": {
+   "anyOf": [
+    {
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Raw Ref"
+  },
+  "realtime": {
+   "default": false,
+   "title": "Realtime",
+   "type": "boolean"
+  },
+  "terminal": {
+   "default": false,
+   "title": "Terminal",
+   "type": "boolean"
+  },
+  "text": {
+   "default": "",
+   "title": "Text",
+   "type": "string"
+  }
+ },
+ "title": "Observation",
+ "type": "object"
+}
