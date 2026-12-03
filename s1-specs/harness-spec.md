@@ -880,3 +880,43 @@ All M3 acceptance criteria have tests (`tests/test_m3_trust.py`). Code: `evaluat
    confidence 1.0 (4 confident errors). Hosted Decider v1.3 and Flash v1.3 have 0 confident errors.
 9. **Calibrations must be fitted on dev seeds.** All live traces so far are on test seeds 0-99, so
    no `calibration.json` is committed. M4 needs a dev-seed (1000-1199) live run per System 1 first.
+
+### Changes on 2026-12-03 (M4 offline)
+
+1. **`s1pair experiment`** (`experiment/grid.py`): arms × threshold grid → `report.json`,
+   `report.md`, `curve.csv`. A grid point `t` sets read, write and destructive to `t` (one global
+   threshold, the simpler of §10's two options); finish, floors, approvals, budgets and audits stay
+   the host's. `s2_only` ignores the gate, so it runs once and is reported at every point. Confident
+   errors come from oracle labels written per run. Bootstrap CIs are per arm over seeds; McNemar is
+   exact, paired by seed, for each pair arm against `s1_only` and `s2_only`.
+2. **The offline fixtures needed to become state-aware.** With a recorded perfect System 1, no
+   threshold changes anything, so the grid uses a new `noisy` policy: it re-plans with the oracle at
+   every decision, errs at a seeded 15%, and its confidence carries information with overlap
+   (right U(0.55, 1.0), wrong U(0.35, 0.9)). The M2 oracle System 2 replayed a fixed plan queue, which
+   goes stale once System 1 has acted (`s2_invalid` 25-70% in the first grid) and gave steps where
+   `pair_hint` asks for hints. `oracle_system2` re-plans from the current state and answers hints
+   ("next: action params", ttl 1). Offline, `noisy` follows any hint (full uptake by assumption).
+3. **Offline costs are not comparable across arms**: the scripted System 2 bills $0, so offline pair
+   arms look cheaper than `s1_only`. Only live runs measure cost.
+4. First offline curve (20 seeds, `noisy`): `s1_only` 0.85 → 0.30 as t goes 0.5 → 0.95; `pair_step`
+   holds 0.85-0.90 while System 2 calls rise from 0.25 to 2.25 per episode; `s2_only` (oracle) 1.00.
+   This only shows that the machinery works, not anything about real models.
+5. **ε sweep** (`s1pair experiment --calibrate-from DEV_RUNS --grid ε1,ε2,...`): each point fits a
+   calibration from the labelled dev runs with target error ε for read, write and destructive, and
+   runs the arms under it; risk levels under the label minimum keep the host threshold. Offline
+   (`noisy`, 20 seeds): ε ≤ 0.01 leaves nothing to auto-run (`s1_only` 0.25, `pair_step` 0.90 with 2.4
+   System 2 calls per episode); from ε 0.05, System 1 runs almost everything.
+6. **First live calibration: local Decider Flash v1.2** (B1 via llama.cpp, GTX 1070). Dev seeds
+   1000-1199: 158/200, 629 steps labelled (24 wrong, all write: picks and packs on must-refuse
+   orders). Fitted record: score `confidence` (held-out ECE 0.017 vs 0.031 for `p_choice`; raw, it
+   is the other way round: 0.100 vs 0.087 for write, so the choice depends on fitting); write
+   threshold 1.0 on the calibrated score, coverage 0.74, error upper bound 0.012 at ε 0.03; destructive
+   137 labels and read 19, both below 200, so the host thresholds apply. Installed as
+   `skills/order-desk/system1/calibration.json` (bound to this model; other models ignore it).
+   **Test seeds 0-99, same model: host thresholds 80 successes, 11 confident errors; calibrated
+   78 successes, 0 confident errors** (System 1 executed 190 actions instead of 218).
+7. **Labels: distances from one graph per seed.** Searching from every labelled state made the M3
+   fixtures slow (4,949 searches for 200 episodes). `oracle.distances(seed, space)` explores every
+   state reachable from reset once and runs a reverse breadth-first search from the goal states.
+   It matches the search's plan length on all 100 test seeds, and the labels of the dev run are byte-identical.
+   `plan_from` results are cached by state too. Test suite: 268 s → 85 s.

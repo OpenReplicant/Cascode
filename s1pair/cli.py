@@ -53,6 +53,23 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--binding", default=None, help="default: from the runs' summary.json")
     c.add_argument("--model", default=None, help="default: s1_model_id from the runs' summary.json")
     c.add_argument("--min-labels", type=int, default=200)
+    e = sub.add_parser("experiment", help="arms x threshold grid with report.json, report.md, curve.csv (M4)")
+    e.add_argument("--arms", default="s1_only,s2_only,pair_step,pair_hint")
+    e.add_argument("--seeds", default="0-19")
+    e.add_argument("--grid", default="0.3,0.4,0.5,0.6,0.7,0.8,0.9,0.95",
+                   help="thresholds; each sets read, write and destructive to that value")
+    e.add_argument("--policy", default="noisy", choices=POLICIES)
+    e.add_argument("--host-policy", default=str(HOST_POLICY))
+    e.add_argument("--out", default="runs/experiment")
+    e.add_argument("--workers", type=int, default=1)
+    e.add_argument("--live", action="store_true")
+    e.add_argument("--s1-model", default=DEFAULT_S1_MODEL)
+    e.add_argument("--s1-wire", default="decisions", choices=["decisions", "chat", "local", "systemone"])
+    e.add_argument("--s2-model", default=DEFAULT_S2_MODEL)
+    e.add_argument("--env-file", default=None)
+    e.add_argument("--calibrate-from", default=None,
+                   help="comma-separated labelled dev run dirs: the grid becomes target errors ε, calibrated per point")
+    e.add_argument("--min-labels", type=int, default=200)
     s = sub.add_parser("schemas", help="write the c0 JSON Schemas")
     s.add_argument("--out", default="schemas/c0")
     a = ap.parse_args(argv)
@@ -65,6 +82,8 @@ def main(argv: list[str] | None = None) -> int:
         return _label(a)
     if a.cmd == "calibrate":
         return _calibrate(a)
+    if a.cmd == "experiment":
+        return _experiment(a)
     if a.live and a.env_file:
         print(f"loaded from {a.env_file}: {', '.join(load_env_file(a.env_file)) or '(nothing new)'}", file=sys.stderr)
     try:
@@ -77,6 +96,21 @@ def main(argv: list[str] | None = None) -> int:
         return 3
     print(json.dumps({k: v for k, v in summary.items() if k not in ("contract_tests", "skill")}, indent=1))
     return 0
+
+
+def _experiment(a) -> int:
+    from .experiment.grid import run_grid
+    if a.live and a.env_file:
+        print(f"loaded from {a.env_file}: {', '.join(load_env_file(a.env_file)) or '(nothing new)'}", file=sys.stderr)
+    grid = [float(x) for x in a.grid.split(",") if x.strip()]
+    kw = dict(policy=a.policy, workers=a.workers, calibration=None)
+    if a.live:
+        kw.update(live=True, s1_model=a.s1_model, s1_wire=a.s1_wire, s2_model=a.s2_model)
+    rep = run_grid([x.strip() for x in a.arms.split(",")], parse_seeds(a.seeds), grid, a.out,
+                   host_policy=a.host_policy, min_labels=a.min_labels,
+                   calibrate_from=a.calibrate_from.split(",") if a.calibrate_from else None, **kw)
+    print((Path(a.out) / "report.md").read_text())
+    return 0 if rep["rows"] else 1
 
 
 def _label(a) -> int:

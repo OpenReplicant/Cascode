@@ -32,7 +32,7 @@ from systemone_harness.actions import ESCALATE, FINISH
 
 from ..contracts.models import StepLabel
 from ..envs.seeded_order_desk import SeededOrderDesk
-from .oracle import _key, _moves, plan_from
+from .oracle import _key, _moves, distances, plan_from
 
 
 class ReplayMismatch(RuntimeError):
@@ -45,11 +45,15 @@ class OracleLabeler:
         self._dist: dict[tuple[int, str], int | None] = {}
 
     def distance(self, env: SeededOrderDesk) -> int | None:
-        k = (env.seed, _key(env))
-        if k not in self._dist:
+        if not env.hidden().solvable:
+            return None
+        key = _key(env)
+        d = distances(env.seed, self.space).get(key)
+        if d is None and key not in self._dist:      # not reached from reset (should not happen): search
             p = plan_from(env, self.space, self.max_depth)
-            self._dist[k] = None if p is None else len(p)
-        return self._dist[k]
+            self._dist[key] = None if p is None else len(p)
+        d = d if d is not None else self._dist.get(key)
+        return d if d is None or d <= self.max_depth else None
 
     def label_trace(self, trace: dict) -> list[StepLabel]:
         seed = trace["episode"]["seed"]

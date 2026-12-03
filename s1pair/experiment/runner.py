@@ -30,18 +30,18 @@ from ..evaluator.oracle import plan
 from ..evaluator.sealed import SealedEvaluator
 from ..loop.controller import EpisodeInfo, PairController
 from ..loop.host import HostPolicy
-from ..s2.client import OpenRouterSystem2, plan_system2
+from ..s2.client import OpenRouterSystem2
 from ..sandbox import SandboxedObserver
 from ..skill.contract_tests import run_contract_tests
 from ..skill.loader import LoadedSkill, load
 from . import order_desk
-from .policies import always, plan_policy
+from .policies import always, noisy_policy, oracle_system2, plan_policy
 
 REPO = Path(__file__).resolve().parents[2]
 HOST_POLICY = REPO / "sealed" / "host-policy.yaml"
 DEFAULT_SKILL = REPO / "skills" / "order-desk"
 SEALED = REPO / "sealed" / "order-desk.actions.json"
-POLICIES = ("perfect", "ship-0.3")
+POLICIES = ("perfect", "ship-0.3", "noisy")
 DEFAULT_S1_MODEL = "perplexity/pplx-decider-v1.3:free"    # a decision model on OpenRouter's /api/alpha/decisions
 
 
@@ -197,9 +197,10 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
                                            history_steps=int(enc_cfg.get("history_steps", 8)),
                                            instructions=skill.space.instructions),
                       gate=Gate(skill.space.gate), host=host, calibration=cal, novelty=novelty)
-            s2 = None if arm == "s1_only" else (system2 or plan_system2(plan(seed, skill.space)))
+            s2 = None if arm == "s1_only" else (system2 or oracle_system2(env, skill.space))
             provider = None if arm == "s2_only" else (s1_provider or RecordedProvider(
-                plan_policy(plan(seed, skill.space)) if policy == "perfect" else always("ship", 0.3)))
+                plan_policy(plan(seed, skill.space)) if policy == "perfect"
+                else noisy_policy(env, skill.space) if policy == "noisy" else always("ship", 0.3)))
             ctl = PairController(skill.space, view, provider, arm=arm, skill_md=skill.skill_md_text, system2=s2, **kw)
             trace = ctl.run(view.goal, info).trace
         C0Run.model_validate(trace)

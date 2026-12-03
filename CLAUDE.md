@@ -10,9 +10,11 @@ M3 (labels, calibration, audit, novelty) is built; see harness-spec "Changes on 
 Gate score decided for c0: record both, calibrate on whichever of `confidence` / `probabilities[choice]`
 has the lower held-out ECE.
 
-1. **Dev-seed live runs** (seeds 1000-1199) for each System 1 to be calibrated, then `s1pair label`
-   and `s1pair calibrate`. No calibration exists yet: all live traces are on test seeds 0-99.
-2. **M4: the experiment** (§10, §11 M4): all four arms × a threshold grid, offline first, then live.
+1. **Calibrations:** local Flash v1.2 is calibrated (`skills/order-desk/system1/calibration.json`;
+   test seeds: 78 successes, 0 confident errors vs 80 and 11 uncalibrated). Other System 1 models need
+   a dev-seed (1000-1199) live run, then `s1pair label` and `s1pair calibrate`.
+2. **M4 live** (offline is built: `s1pair experiment`, raw-threshold or `--calibrate-from` ε sweep).
+   The live run needs the user's go-ahead on budget (Claude plan calls for System 2, GPU hours).
    This answers the original question: does pairing System 1 with System 2 beat either alone, at
    what cost, with calibrated trust. Destructive thresholds at ε 0.005 need ≥ 765 clean labels to be
    reachable (Changes item 3); settle open question 5 (who sets ε) with the user.

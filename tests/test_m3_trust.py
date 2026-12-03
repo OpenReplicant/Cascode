@@ -28,15 +28,27 @@ RISK = {n: a["risk"] for n, a in json.loads(SEALED.read_text())["actions"].items
 FASTEST_SEED = next(s for s in range(100) if make_scenario(s).family == "ship_fastest")
 
 
-def _episode(provider, seed, arm="s1_only", s2=None, host=None, run_id=None, **kw):
+def _episode(provider, seed, arm="s1_only", s2=None, host=None, run_id=None, observer=None, **kw):
     env = SeededOrderDesk(seed)
-    with SandboxedObserver(SKILL.observer_path) as obs:
+    with (observer and _Borrowed(observer)) or SandboxedObserver(SKILL.observer_path) as obs:
         ctl = PairController(SKILL.space, PublicView(env), provider, arm=arm, system2=s2, observer=obs, host=host,
                              skill_md=SKILL.skill_md_text, gate=Gate(SKILL.space.gate), **kw)
         res = ctl.run(env.goal, EpisodeInfo(run_id=run_id or f"m3-{seed}", env_id=ENV_ID, seed=seed,
                                             skill_packet=SKILL.packet_skill()))
     Run.model_validate(res.trace)
     return res, env
+
+
+class _Borrowed:
+    """A shared observer as a context manager that does not close it."""
+    def __init__(self, obs):
+        self.obs = obs
+
+    def __enter__(self):
+        return self.obs
+
+    def __exit__(self, *exc):
+        return False
 
 
 # ---------------------------------------------------------------- labels
@@ -110,9 +122,10 @@ def overconfident_runs(tmp_path_factory):
     d = tmp_path_factory.mktemp("overconfident")
     (d / "traces").mkdir()
     host = HostPolicy.from_dict({"thresholds": {"read": 0.0, "write": 0.0, "destructive": 0.0, "finish": 0.5}})
-    for seed in range(1000, 1200):
-        res, _ = _episode(RecordedProvider(overconfident(seed)), seed, host=host, run_id=f"oc-{seed}")
-        (d / "traces" / f"oc-{seed}.json").write_text(json.dumps(res.trace, default=str))
+    with SandboxedObserver(SKILL.observer_path) as obs:
+        for seed in range(1000, 1200):
+            res, _ = _episode(RecordedProvider(overconfident(seed)), seed, host=host, run_id=f"oc-{seed}", observer=obs)
+            (d / "traces" / f"oc-{seed}.json").write_text(json.dumps(res.trace, default=str))
     (d / "summary.json").write_text(json.dumps({"binding": "B2", "s1_model_id": "recorded/overconfident",
                                                 "observer_sha256": None}))
     assert main(["label", str(d)]) == 0
@@ -143,7 +156,7 @@ def test_calibrator_reduces_ece_and_writes_a_bound_record(overconfident_runs, tm
 
 def test_runner_uses_a_bound_calibration_and_ignores_a_mismatched_one(tmp_path):
     skill_dir = tmp_path / "order-desk"        # skills-ref: the directory is named after the skill
-    shutil.copytree(DEFAULT_SKILL, skill_dir, ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(DEFAULT_SKILL, skill_dir, ignore=shutil.ignore_patterns("__pycache__", "calibration.json"))
     first = run_arm("s1_only", [0], tmp_path / "probe", skill_dir=skill_dir, host_policy=HOST_POLICY)
     assert first["calibration"]["why_not"] == "no calibration.json"
     with SandboxedObserver(SKILL.observer_path) as o:
