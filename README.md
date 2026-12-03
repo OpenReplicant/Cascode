@@ -1,7 +1,7 @@
-# s1pair: dual-process harness, milestones M0-M2
+# s1pair: dual-process harness, milestones M0-M3
 
 Design: `s1-specs/` (extracted from `s1-specs-bundle.zip`; amended where the build found the spec
-wrong, see the "Changes" sections at the end of each file, latest "M2, local models, scope").
+wrong, see the "Changes" sections at the end of each file, latest "M3").
 
 Depends on SystemOneHarness pinned at `e45a20d` (not forked or edited), used as a library: action-space
 compiler, gate, encoder, decision-wire provider, trace types. `s1pair/loop/controller.py` is the loop.
@@ -18,6 +18,20 @@ uv venv .venv -p 3.12 && uv pip install -p .venv -e ".[dev,claude]"
 
 Arms: `s1_only`, `s2_only`, `pair_step` (System 2 takes the refused step, System 1 resumes),
 `pair_hint` (System 2 leaves a hint for N System 1 steps).
+
+### Trust (M3)
+
+```sh
+.venv/bin/s1pair label runs/dev                 # oracle step labels -> runs/dev/evaluator/labels.jsonl
+.venv/bin/s1pair calibrate runs/dev             # -> skills/order-desk/system1/calibration.json (bound_to the run's System 1)
+.venv/bin/s1pair run ... --calibration auto     # default: use the skill's calibration.json only if bound to this run
+.venv/bin/s1pair run ... --novelty-from runs/dev    # hand off states unlike the dev traces (reason novelty)
+```
+
+Audits: `audit: {rate: 0.05, seed: 0}` in the host policy (pair arms; destructive audits block).
+Fit calibrations on dev seeds (1000-1199), never on the test seeds they are evaluated on. Each record
+names the score it calibrates (`confidence` or `probabilities[choice]`, whichever had the lower
+held-out ECE).
 
 ## Live runs (never part of pytest)
 
@@ -46,7 +60,9 @@ MODEL=~/user_data/models/pplx-decider-flash-v1.3-Q8_0.gguf scripts/serve-decider
 |---|---|
 | `s1pair/contracts/` | c0 models (pydantic), hidden-key scan, JSON Schema export to `schemas/c0/` |
 | `s1pair/envs/` | `SeededOrderDesk(seed)` (subclass of upstream `OrderWorkflow`) and `PublicView` |
-| `s1pair/evaluator/` | sealed side: BFS oracle, outcomes writer (the only code that calls `goal_met`) |
+| `s1pair/evaluator/` | sealed side: BFS oracle, step labeler, outcomes writer (the only code that calls `goal_met`) |
+| `s1pair/calibration/` | isotonic fit, ECE, Wilson thresholds, the bound `calibration.json`, the calibrated gate |
+| `s1pair/novelty.py` | novelty detector v0 (structural signature + 3-gram similarity to dev states) |
 | `s1pair/skill/` | loader + staleness, triggers grammar, contract tests 1-6 |
 | `s1pair/sandbox/` | observer child process (`python -I`, empty env, rlimits, audit hook) |
 | `s1pair/loop/` | `PairController` (all four arms), host policy |
@@ -61,8 +77,8 @@ MODEL=~/user_data/models/pplx-decider-flash-v1.3-Q8_0.gguf scripts/serve-decider
 
 | System 1 | System 2 | Success |
 |---|---|---|
-| Decider v1.3 (hosted, free) | none | 100 |
-| Decider Flash v1.3 (hosted, free) | none | 97 |
-| Decider Flash v1.2 (local, GTX 1070, ~1.4 s per decision) | none | 80 (all failures are refusals) |
+| Decider v1.3 (hosted, free) | none | 100 (0 confident errors) |
+| Decider Flash v1.3 (hosted, free) | none | 97 (0 confident errors) |
+| Decider Flash v1.2 (local, GTX 1070, ~1.4 s per decision) | none | 80 (every failure ends in a refusal, but 4 bad-address orders were partly picked/packed first: 11 confident errors) |
 | none | Nemotron 3.5 Super VL (free) | 76 (24 failures were rate limits) |
 | Gemma 4 26B-A4B letter logprobs (local), 12 seeds | Haiku via Claude plan | 12/12 (System 2 took most steps) |

@@ -107,7 +107,11 @@ def gate_skill(skill: LoadedSkill, observer: SandboxedObserver, sealed: dict, sa
 def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfect",
             skill_dir: str | Path = DEFAULT_SKILL, live: bool = False, s1_model: str = DEFAULT_S1_MODEL,
             s2_model: str = DEFAULT_S2_MODEL, max_steps: int = 40, workers: int = 1, s1_wire: str = "decisions",
-            host_policy: str | Path | None = None) -> dict:
+            host_policy: str | Path | None = None, calibration: str | Path | None = "auto",
+            novelty_from: str | Path | None = None) -> dict:
+    """`calibration`: "auto" loads the skill's system1/calibration.json if it is bound to this run's
+    binding, model, config, observer and SKILL.md; a path loads that file under the same check; None
+    uses no calibration. `novelty_from`: a run directory whose traces (dev seeds) fit the novelty detector."""
     if arm not in ("s1_only", "s2_only", "pair_step", "pair_hint"):
         raise ValueError(f"unknown arm {arm!r}")
     skill = load(skill_dir)
@@ -147,6 +151,20 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
     with SandboxedObserver(skill.observer_path) as probe:
         checks = gate_skill(skill, probe, sealed)
         observer_tag = f"observer@{probe.sha256[:12]}"
+        observer_sha = probe.sha256
+
+    model_id = s1_model_id(live, s1_wire, s1_model, policy, s1_provider)
+    cal, cal_why = None, "not requested"
+    if calibration is not None and arm != "s2_only":
+        from ..calibration import record as calrec
+        path = skill.dir / "system1" / "calibration.json" if calibration == "auto" else Path(calibration)
+        cal, cal_why = calrec.load(path, bound_to(skill, binding, model_id, observer_sha))
+        if cal is None and calibration != "auto":
+            raise ValueError(f"calibration {path} not used: {cal_why}")
+    novelty = None
+    if novelty_from is not None:
+        from ..novelty import NoveltyDetector
+        novelty = NoveltyDetector.fit(NoveltyDetector.states_from_traces(Path(novelty_from) / "traces"))
 
     local = threading.local()
     observers: list[SandboxedObserver] = []
@@ -178,7 +196,7 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
                       encoder=StateEncoder(budget_tokens=int(enc_cfg.get("budget_tokens", 24000)),
                                            history_steps=int(enc_cfg.get("history_steps", 8)),
                                            instructions=skill.space.instructions),
-                      gate=Gate(skill.space.gate), host=host)
+                      gate=Gate(skill.space.gate), host=host, calibration=cal, novelty=novelty)
             s2 = None if arm == "s1_only" else (system2 or plan_system2(plan(seed, skill.space)))
             provider = None if arm == "s2_only" else (s1_provider or RecordedProvider(
                 plan_policy(plan(seed, skill.space)) if policy == "perfect" else always("ship", 0.3)))
@@ -203,11 +221,33 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
     summary = _summarise(arm, results, live=live, policy=policy, s1_model=s1_model if arm != "s2_only" else None,
                          s2_model=s2_model if arm != "s1_only" else None, binding=binding, skill=skill)
     summary["host_policy"] = str(host_policy) if host_policy else None
+    summary["s1_model_id"] = model_id if arm != "s2_only" else None
+    summary["observer_sha256"] = observer_sha
+    summary["calibration"] = {"calibration_id": cal.calibration_id if cal else None, "score": cal.score if cal else None,
+                              "why_not": cal_why or None}
+    summary["novelty"] = {"fitted_on": str(novelty_from), "tau": round(novelty.tau, 6), "dev_states": novelty.n_states,
+                          "fired": sum("novelty:" in (s.get("note") or "") for t, _ in results for s in t["steps"])} \
+        if novelty is not None else None
+    summary["audits"] = sum(h.get("reason") == "audit" for t, _ in results for h in t.get("handoffs") or [])
     summary["handoffs_per_episode"] = round(sum(len(t.get("handoffs") or []) for t, _ in results) / max(len(results), 1), 2)
     summary["contract_tests"] = [{"n": c.n, "ok": c.ok, "detail": c.detail} for c in checks]
     summary["observer"] = {"max_call_ms": round(max_ms, 2), "isolation": isolation}
     (out / "summary.json").write_text(json.dumps(summary, indent=1))
     return summary
+
+
+def s1_model_id(live: bool, s1_wire: str, s1_model: str, policy: str, provider=None) -> str:
+    """The System 1 model a calibration binds to: the recorded policy offline, else the configured or served id."""
+    if not live:
+        return f"recorded/{policy}"
+    m = getattr(provider, "model", None) or getattr(getattr(provider, "inner", None), "model", None)
+    return str(m or s1_model)
+
+
+def bound_to(skill: LoadedSkill, binding: str, model: str, observer_sha256: str | None):
+    from ..contracts.models import BoundTo
+    return BoundTo(binding=binding, model=model, config_version=skill.config.version, config_sha256=skill.config_sha256,
+                   observer_sha256=observer_sha256, skill_md_sha256=skill.skill_md_sha256)
 
 
 def run_s1_only(seeds: list[int], out: str | Path, **kw) -> dict:

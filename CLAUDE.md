@@ -6,13 +6,16 @@ building and measuring changed. Run instructions and results: `README.md`.
 
 ## Start here (next session)
 
-1. **M3: labels, calibration, audit, novelty** (harness-spec §4 and §11 M3). Its acceptance criteria
-   are the checklist. Decide first, with the user, contracts open question 1 / harness-spec open
-   question 13: does the gate threshold `confidence` or `probabilities[choice]`? (For Perplexity
-   Deciders and llama.cpp, `confidence = (p_best - 1/n) / (1 - 1/n)`, not P(choice).)
+M3 (labels, calibration, audit, novelty) is built; see harness-spec "Changes on 2026-12-03 (M3)".
+Gate score decided for c0: record both, calibrate on whichever of `confidence` / `probabilities[choice]`
+has the lower held-out ECE.
+
+1. **Dev-seed live runs** (seeds 1000-1199) for each System 1 to be calibrated, then `s1pair label`
+   and `s1pair calibrate`. No calibration exists yet: all live traces are on test seeds 0-99.
 2. **M4: the experiment** (§10, §11 M4): all four arms × a threshold grid, offline first, then live.
    This answers the original question: does pairing System 1 with System 2 beat either alone, at
-   what cost, with calibrated trust.
+   what cost, with calibrated trust. Destructive thresholds at ε 0.005 need ≥ 765 clean labels to be
+   reachable (Changes item 3); settle open question 5 (who sets ε) with the user.
 3. Only then **M5 workspaces** (§6.2: streams, store, buffer, digesters). Its open questions W2,
    W5-W12 are the user's to settle. `features:` and `watchers:` in `system1/` would be a deliberate
    skill-format v0.1 change, not something that creeps in.

@@ -476,3 +476,18 @@ Further open questions from M1:
    extractor, cost, trust, probabilistic, version}`; a feature timeline entry `{feature, value, p?,
    state_versions, step, at}`; watchers produce probabilistic features; handoff reason `ensemble_disagreement` (harness-spec §6.2.4) and
    per-judgment `binding` naming the cascade rung that answered (§9.1).
+
+### Changes on 2026-12-03 (M3)
+
+1. **Open question 1, decided for c0 (the user, 2026-12-03): record both, choose by ECE.**
+   `Calibration.score: confidence | p_choice` names the raw score the curves and thresholds apply to;
+   `Calibration.score_ece` records the held-out ECE of both. c1 settles it for good (harness-spec
+   Changes 2026-12-03 item 1 has the first evidence: `p_choice` is better calibrated raw for all three
+   Deciders run so far).
+2. **`HandoffSummary.agree: bool | null`**: for `audit` handoffs, whether System 2 would have taken
+   System 1's action (null if its answer was invalid). The source of `s2_audit` labels.
+3. **Run reason `novelty`**: an `s1_only` run whose novelty detector fired (handoff reason `novelty`
+   was already listed).
+4. **Label rules beyond §4.3's definitions**: see harness-spec Changes 2026-12-03 item 2.
+5. `Calibration.thresholds[r].value` may be **1.01** ("never auto-run") when no threshold satisfies
+   the Wilson bound; `coverage` is then 0.

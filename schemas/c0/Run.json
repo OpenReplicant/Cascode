@@ -479,6 +479,18 @@
   "HandoffSummary": {
    "additionalProperties": false,
    "properties": {
+    "agree": {
+     "anyOf": [
+      {
+       "type": "boolean"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Agree"
+    },
     "handoff_id": {
      "title": "Handoff Id",
      "type": "string"

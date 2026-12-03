@@ -137,9 +137,12 @@ def test_handoff_budget_ends_the_run():
     assert res.run.reason == "handoff_budget" and len(res.trace["handoffs"]) == 3
 
 
-def test_host_policy_rejects_unknown_keys_and_audit():
+def test_host_policy_rejects_unknown_keys():
     with pytest.raises(HostPolicyError):
-        HostPolicy.from_dict({"audit": {"rate": 0.05}})
+        HostPolicy.from_dict({"audits": {"rate": 0.05}})
+    with pytest.raises(HostPolicyError):
+        HostPolicy.from_dict({"audit": {"rate": 1.5}})
+    assert HostPolicy.from_dict({"audit": {"rate": 0.05}}).audit_rate == 0.05   # M3: audit is a key now
     HostPolicy.load(HOST_POLICY)
 
 

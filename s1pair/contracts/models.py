@@ -310,6 +310,7 @@ class HandoffSummary(_Model):
     reason: str
     response_mode: str
     valid: bool
+    agree: Optional[bool] = None     # [M3] audit handoffs: System 2 would have taken System 1's action
 
 
 UPSTREAM_REASONS = {"goal_reached", "finish_insisted", "environment_terminal", "max_steps", "timeout",
@@ -317,7 +318,7 @@ UPSTREAM_REASONS = {"goal_reached", "finish_insisted", "environment_terminal", "
                     "provider_error", "cancelled"}
 # contracts §4.2 `status_reason_extra`, plus observer_error (§3.2 handoff reason; an s1_only run ends on it)
 EXTRA_REASONS = {"s2_invalid", "contract_violation", "approval_denied", "handoff_budget", "not_applicable",
-                 "observer_error", "s2_finished", "s2_abandoned"}   # last two: System 2 `stop` (finish | abandon)
+                 "observer_error", "s2_finished", "s2_abandoned", "novelty"}   # last two: System 2 `stop` (finish | abandon)
 
 
 class Run(_Model):
@@ -407,6 +408,10 @@ class Calibration(_Model):
     per_risk: dict[Risk, RiskCurve]
     thresholds: dict[Literal["read", "write", "destructive", "finish"], ThresholdChoice]
     labels_from: list[Literal["oracle", "replay", "human", "s2_audit"]]
+    # [M3] contracts open question 1: which raw score the curves and thresholds apply to, chosen by the
+    # lower held-out ECE; score_ece records both
+    score: Literal["confidence", "p_choice"] = "confidence"
+    score_ece: Optional[dict[Literal["confidence", "p_choice"], float]] = None
 
 
 class LedgerLine(_Model):

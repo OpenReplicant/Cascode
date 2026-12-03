@@ -9,8 +9,10 @@ import argparse
 import json
 import sys
 
-from .experiment.runner import (DEFAULT_S1_MODEL, DEFAULT_S2_MODEL, DEFAULT_SKILL, POLICIES, ContractTestFailure,
-                                load_env_file, parse_seeds, run_arm)
+from pathlib import Path
+
+from .experiment.runner import (DEFAULT_S1_MODEL, DEFAULT_S2_MODEL, DEFAULT_SKILL, HOST_POLICY, POLICIES, SEALED,
+                                ContractTestFailure, load_env_file, parse_seeds, run_arm)
 from .skill.loader import StaleSkillError
 
 
@@ -36,6 +38,21 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--max-steps", type=int, default=40)
     r.add_argument("--host-policy", default=None, help="host policy YAML (e.g. sealed/host-policy.yaml); "
                    "sets thresholds, risk floors, approvals and budgets for every arm")
+    r.add_argument("--calibration", default="auto",
+                   help="auto (the skill's system1/calibration.json if bound to this run), none, or a path")
+    r.add_argument("--novelty-from", default=None, help="a run directory (dev seeds) to fit the novelty detector on")
+    lb = sub.add_parser("label", help="oracle step labels for run directories (writes <run>/evaluator/labels.jsonl)")
+    lb.add_argument("runs", nargs="+")
+    lb.add_argument("--skill", default=str(DEFAULT_SKILL))
+    c = sub.add_parser("calibrate", help="fit a calibration record from labelled run directories")
+    c.add_argument("runs", nargs="+")
+    c.add_argument("--skill", default=str(DEFAULT_SKILL))
+    c.add_argument("--host-policy", default=str(HOST_POLICY), help="risk floors decide each step's risk level")
+    c.add_argument("--source", default="oracle", choices=["oracle", "s2_audit"])
+    c.add_argument("--out", default=None, help="default: <skill>/system1/calibration.json")
+    c.add_argument("--binding", default=None, help="default: from the runs' summary.json")
+    c.add_argument("--model", default=None, help="default: s1_model_id from the runs' summary.json")
+    c.add_argument("--min-labels", type=int, default=200)
     s = sub.add_parser("schemas", help="write the c0 JSON Schemas")
     s.add_argument("--out", default="schemas/c0")
     a = ap.parse_args(argv)
@@ -44,16 +61,62 @@ def main(argv: list[str] | None = None) -> int:
         for p in write(a.out):
             print(p)
         return 0
+    if a.cmd == "label":
+        return _label(a)
+    if a.cmd == "calibrate":
+        return _calibrate(a)
     if a.live and a.env_file:
         print(f"loaded from {a.env_file}: {', '.join(load_env_file(a.env_file)) or '(nothing new)'}", file=sys.stderr)
     try:
         summary = run_arm(a.arm, parse_seeds(a.seeds), a.out, policy=a.policy, skill_dir=a.skill, live=a.live,
                           s1_model=a.s1_model, s2_model=a.s2_model, max_steps=a.max_steps, workers=a.workers,
-                          s1_wire=a.s1_wire, host_policy=a.host_policy)
+                          s1_wire=a.s1_wire, host_policy=a.host_policy,
+                          calibration=None if a.calibration == "none" else a.calibration, novelty_from=a.novelty_from)
     except (StaleSkillError, ContractTestFailure) as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 3
     print(json.dumps({k: v for k, v in summary.items() if k not in ("contract_tests", "skill")}, indent=1))
+    return 0
+
+
+def _label(a) -> int:
+    from .evaluator.labeler import label_run_dir
+    from .skill.loader import load
+    skill = load(a.skill)
+    risk = {n: x["risk"] for n, x in json.loads(SEALED.read_text())["actions"].items()}
+    for d in a.runs:
+        print(d, json.dumps(label_run_dir(d, skill.space, risk)))
+    return 0
+
+
+def _calibrate(a) -> int:
+    from .calibration import record
+    from .experiment.runner import bound_to
+    from .loop.host import HostPolicy
+    from .skill.loader import load
+    skill = load(a.skill)
+    space = HostPolicy.load(a.host_policy).apply(skill.space)
+    ids = set()
+    for d in a.runs:
+        sm = json.loads((Path(d) / "summary.json").read_text())
+        ids.add((sm.get("binding"), sm.get("s1_model_id") or sm.get("s1_model"), sm.get("observer_sha256")))
+    if len(ids) != 1 and not (a.binding and a.model):
+        print(f"refused: runs come from more than one System 1 ({sorted(map(str, ids))}); pass --binding and --model",
+              file=sys.stderr)
+        return 2
+    binding, model, obs_sha = next(iter(ids))
+    if obs_sha is None:
+        from .sandbox import SandboxedObserver
+        with SandboxedObserver(skill.observer_path) as o:
+            obs_sha = o.sha256
+    rows = record.labelled_decisions(a.runs, space, a.source)
+    cal = record.build(rows, bound_to(skill, a.binding or binding, a.model or model, obs_sha), source=a.source,
+                       min_labels=a.min_labels)
+    out = record.write(cal, a.out or skill.dir / "system1" / "calibration.json")
+    print(json.dumps({"out": str(out), "rows": len(rows), "score": cal.score, "score_ece": cal.score_ece,
+                      "per_risk": {k: {"n": v.n_labels, "ece": v.ece} for k, v in cal.per_risk.items()},
+                      "thresholds": {k: v.model_dump() for k, v in cal.thresholds.items()},
+                      "bound_to": cal.bound_to.model_dump()}, indent=1))
     return 0
 
 

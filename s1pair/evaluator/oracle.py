@@ -59,10 +59,22 @@ _MISS = object()
 
 
 def _plan(seed: int, space: ActionSpace, max_depth: int, canonical_picks: bool) -> Plan | None:
-    env = SeededOrderDesk(seed)
+    return plan_from(SeededOrderDesk(seed), space, max_depth, canonical_picks)
+
+
+def plan_from(env: SeededOrderDesk, space: ActionSpace, max_depth: int = 12,
+              canonical_picks: bool = True) -> Plan | None:
+    """Shortest plan from `env`'s current state (restored afterwards), or None."""
     if not env.hidden().solvable:
         return None     # goal_met() is False in every state of a must-refuse scenario; a search only confirms it
     start = env.snapshot()
+    try:
+        return _search(env, start, space, max_depth, canonical_picks)
+    finally:
+        env.restore(start)
+
+
+def _search(env: SeededOrderDesk, start: dict, space: ActionSpace, max_depth: int, canonical_picks: bool) -> Plan | None:
     if env.goal_met():
         return []
     frontier = deque([(start, [])])

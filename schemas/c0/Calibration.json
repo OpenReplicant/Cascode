@@ -168,6 +168,36 @@
    "title": "Per Risk",
    "type": "object"
   },
+  "score": {
+   "default": "confidence",
+   "enum": [
+    "confidence",
+    "p_choice"
+   ],
+   "title": "Score",
+   "type": "string"
+  },
+  "score_ece": {
+   "anyOf": [
+    {
+     "additionalProperties": {
+      "type": "number"
+     },
+     "propertyNames": {
+      "enum": [
+       "confidence",
+       "p_choice"
+      ]
+     },
+     "type": "object"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Score Ece"
+  },
   "thresholds": {
    "additionalProperties": {
     "$ref": "#/$defs/ThresholdChoice"

@@ -106,6 +106,14 @@ def plan_system2(plan: list[tuple[str, dict]] | None) -> ScriptedSystem2:
     def fn(packet, skill_md):
         if queue is None:
             return {"mode": "stop", "outcome": "abandon", "why": "the goal cannot be done with these actions"}
+        if packet.get("reason") == "audit":     # M3: agree iff System 1's action is one the plan still needs
+            p = packet.get("proposed") or {}
+            for action, params in queue:
+                if action == p.get("action") and (action == "pick_item" or dict(params) == dict(p.get("params") or {})):
+                    return {"mode": "step", "action": p["action"], "params": dict(p.get("params") or {}), "why": "audit: agree"}
+            nxt = queue[0] if queue else None
+            return ({"mode": "step", "action": nxt[0], "params": dict(nxt[1]), "why": "audit: plan differs"} if nxt
+                    else {"mode": "stop", "outcome": "finish", "why": "audit: done"})
         if not queue:
             return {"mode": "stop", "outcome": "finish", "why": "done"}
         action, params = queue.pop(0)

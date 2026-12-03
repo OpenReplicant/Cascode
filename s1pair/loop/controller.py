@@ -33,7 +33,7 @@ from ..contracts.hidden import find_forbidden
 from ..contracts.models import CONTRACT
 from ..contracts.models import Observation as C0Observation
 from ..sandbox import ObserverError
-from .host import HostPolicy
+from .host import RISK_ORDER, HostPolicy
 
 PRICE_PER_INPUT_TOKEN = 0.042 / 1_000_000   # upstream cli.py constant ("TypeSafe's published price") [U]
 ARMS = ("s1_only", "s2_only", "pair_step", "pair_hint")
@@ -66,7 +66,8 @@ class PairController:
                  observer: Callable[[dict, str, dict | None], dict] | None = None,
                  encoder: StateEncoder | None = None, gate: Gate | None = None, max_steps: int = 40,
                  refusal_streak: int = 3, hidden_keys: tuple[str, ...] = (), config_version: int = 0,
-                 system2=None, skill_md: str = "", max_handoffs: int = 10, host: HostPolicy | None = None):
+                 system2=None, skill_md: str = "", max_handoffs: int = 10, host: HostPolicy | None = None,
+                 calibration=None, novelty=None):
         if arm not in ARMS:
             raise ValueError(f"unknown arm {arm!r}")
         if arm != "s1_only" and system2 is None:
@@ -84,6 +85,12 @@ class PairController:
         self.max_steps, self.refusal_streak = max_steps, refusal_streak
         self.hidden_keys = tuple(hidden_keys)
         self.config_version = config_version
+        self.calibration_id = None
+        if calibration is not None:               # M3: thresholds apply to the calibrated score (§4)
+            from ..calibration.record import CalibratedGate
+            self.gate = CalibratedGate(self.gate, calibration)
+            self.calibration_id = calibration.calibration_id
+        self.novelty = novelty                     # M3: NoveltyDetector or None
 
     # ------------------------------------------------------------------ observation
     def _observe(self, goal: str, prev: dict | None) -> tuple[Observation, dict]:
@@ -167,14 +174,30 @@ class PairController:
                             threshold=verdict.threshold, verdict=verdict.kind, result=None,
                             latency_ms=dec.latency_ms, usage=dec.usage, served_model=dec.model,
                             request_id=dec.request_id, note=note)
+                cal = getattr(verdict, "calibrated", None) or {}
                 judgments.append({"actor": "s1", "binding": info.binding, "memory_hint": hint, "judgments": [
-                    {"key": k, "raw": float(v), "calibrated": None, "calibration_id": None}
+                    {"key": k, "raw": float(v), "calibrated": cal.get(k),
+                     "calibration_id": self.calibration_id if k in cal else None}
                     for k, v in verdict.judgments.items() if v is not None]})
                 run.usage["input_tokens"] += dec.usage.get("input_tokens", 0)
                 run.usage["output_tokens"] += dec.usage.get("output_tokens", 0)
                 run.served_model = dec.model or run.served_model
                 goal_p = _num((dec.answers.get(GOAL_REACHED) or {}).get("noul"))
 
+                if self.novelty is not None and verdict.kind in ("run", "refused"):
+                    nv = self.novelty.check(enc.state, compiled.questions)
+                    if nv.fires:                   # novelty overrides confidence: never auto-run (§4)
+                        step.verdict = "refused"
+                        step.note = _join(step.note, f"novelty: {nv.why}")
+                        run.steps.append(step)
+                        if self.arm in PAIR and not realtime:
+                            ended = self._pair_handoff(run, "novelty", info, judgments, compiled, obs, enc)
+                            if ended is not None:
+                                return ended
+                            refusals = finish_insist = 0
+                            last_sig = None
+                            continue
+                        return self._end(run, "incomplete", "novelty", info, judgments)
                 if verdict.kind == "finish":
                     finish_insist += 1
                     if goal_p >= self.space.gate.get("finish", 0.5):
@@ -215,6 +238,21 @@ class PairController:
                     run.steps.append(step)
                     return self._end(run, "incomplete", "repeated_action", info, judgments)
                 last_sig = sig
+                audit = self._audit_mode(info, step.index, verdict.action)
+                if audit == "blocking":
+                    agree, packet, resp, problem, t0 = self._audit(run, info, judgments, compiled, step)
+                    if not agree:
+                        step.verdict = "refused"
+                        step.note = _join(step.note, "audit: System 2 did not agree; its answer replaces this step"
+                                          if not problem else f"audit: invalid System 2 answer ({problem}); not executed")
+                        run.steps.append(step)
+                        ended = self._apply_s2(run, info, judgments, compiled, enc, packet, resp, problem, t0)
+                        if ended is not None:
+                            return ended
+                        refusals = finish_insist = 0
+                        last_sig = None
+                        continue
+                    step.note = _join(step.note, "audit: System 2 agreed")
                 if self.host is not None and not self.host.approve(verdict.action, verdict.params, "s1"):
                     step.note = _join(step.note, "approval denied by host policy")
                     run.steps.append(step)
@@ -229,6 +267,9 @@ class PairController:
                 step.result = result.to_dict()
                 run.artifacts.extend(a for a in result.artifacts if a not in run.artifacts)
                 run.steps.append(step)
+                if audit == "after":           # non-blocking: the step has run; System 2 sees it afterwards
+                    agree, *_ = self._audit(run, info, judgments, compiled, step)
+                    step.note = _join(step.note, f"audit: System 2 {'agreed' if agree else 'did not agree'}")
                 if result.terminal:
                     return self._end(run, "completed", "environment_terminal", info, judgments)
         finally:
@@ -237,7 +278,7 @@ class PairController:
     # ------------------------------------------------------------------ the end
     def _end(self, run: Run, status: str, reason: str, info: EpisodeInfo, judgments: list) -> EpisodeResult:
         run.status, run.reason, run.finished_at = status, reason, time.time()
-        if reason in ("no_confident_action", "escalation_requested", "observer_error"):
+        if reason in ("no_confident_action", "escalation_requested", "observer_error", "novelty"):
             run.handoff = self._packet(run, reason, info, judgments)
         trace = run.to_dict()
         for d, extra in zip(trace["steps"], judgments):
@@ -253,8 +294,8 @@ class PairController:
             contract=CONTRACT, run_id=info.run_id,
             episode={"env_id": info.env_id, "seed": info.seed, "case_id": info.case_id}, arm=self.arm,
             skill=info.skill_run,
-            versions={"config_version": info.config_version, "observer": info.observer, "calibration_id": None,
-                      "rung": info.rung, "harness": f"s1pair/{__version__}"},
+            versions={"config_version": info.config_version, "observer": info.observer,
+                      "calibration_id": self.calibration_id, "rung": info.rung, "harness": f"s1pair/{__version__}"},
             cost={"s1_usd": round(s1_usd, 9), "s2_usd": round(s2_usd + self._s2_unrecorded_usd, 9)},
             handoffs=list(self._handoffs) or ([{"handoff_id": run.handoff["handoff_id"], "step": run.handoff["step"],
                        "reason": run.handoff["reason"], "response_mode": "none", "valid": True}] if run.handoff else []))
@@ -262,9 +303,10 @@ class PairController:
             del trace["skill"]
         return EpisodeResult(run=run, trace=trace, extras=judgments)
 
-    def _packet(self, run: Run, reason: str, info: EpisodeInfo, judgments: list) -> dict:
-        """The c0 HandoffPacket: upstream's eight keys (same values as controller.py:174) plus additions."""
-        last = run.steps[-1] if run.steps else None
+    def _packet(self, run: Run, reason: str, info: EpisodeInfo, judgments: list, step: Step | None = None) -> dict:
+        """The c0 HandoffPacket: upstream's eight keys (same values as controller.py:174) plus additions.
+        `step`: the decided step when it is not (yet) the last of `run.steps` (a blocking audit)."""
+        last = step or (run.steps[-1] if run.steps else None)
         action = self.space.actions.get(last.action) if last and last.action else None
         compiled = self._last_compiled
         probs = ((last.answers.get(NEXT_ACTION) or {}).get("probabilities") or {}) if last else {}
@@ -288,14 +330,14 @@ class PairController:
             "run_id": info.run_id,
             "proposed": proposed,
             "top_actions": [{"action": k, "p": float(v)} for k, v in top],
-            "judgments": judgments[-1]["judgments"] if (judgments and last) else [],
+            "judgments": judgments[last.index]["judgments"] if (last and len(judgments) > last.index) else [],
             "feasible": list(compiled.feasible) if compiled else [],
             "omitted": dict(compiled.omitted) if compiled else {},
             "system2_only": [],
             "history": [s.line() for s in run.steps],
             "skill": skill,
-            "versions": {"config_version": info.config_version, "observer": info.observer, "calibration_id": None,
-                         "rung": info.rung},
+            "versions": {"config_version": info.config_version, "observer": info.observer,
+                         "calibration_id": self.calibration_id, "rung": info.rung},
             "mode_requested": "step",
             "budget": {"max_output_tokens": 600, "deadline_ms": 30000},
         }
@@ -437,7 +479,7 @@ class PairController:
     def _pair_handoff(self, run: Run, reason: str, info: EpisodeInfo, extras: list, compiled: Compiled,
                       obs: Observation, enc) -> EpisodeResult | None:
         """One handoff in pair_step / pair_hint. Returns an EpisodeResult if the episode ends, else None."""
-        if len(self._handoffs) >= self.max_handoffs:
+        if sum(h["reason"] != "audit" for h in self._handoffs) >= self.max_handoffs:
             return self._end(run, "incomplete", "handoff_budget", info, extras)
         packet = self._packet(run, reason, info, extras)
         packet["mode_requested"] = "hint" if self.arm == "pair_hint" else "step"
@@ -465,6 +507,13 @@ class PairController:
             self._hint = {"text": resp["hint"], "ttl": int(resp["ttl_steps"])}
             self._s2_unrecorded_usd += float(usage.get("cost_usd") or 0.0)   # no step carries a hint's usage
             return None
+        return self._apply_s2(run, info, extras, compiled, enc, packet, resp, problem, t0)
+
+    def _apply_s2(self, run: Run, info: EpisodeInfo, extras: list, compiled: Compiled, enc, packet: dict, resp: dict,
+                  problem: str, t0: float) -> EpisodeResult | None:
+        """System 2's step/stop answer as a step of its own (executed), or the run's end."""
+        usage = dict(resp.get("usage") or {})
+        mode = resp.get("mode") if not problem else "invalid"
         index = len(run.steps)
         if problem:
             action, verdict, params = str((resp.get("raw") or resp).get("action") or "(invalid)"), "refused", {}
@@ -500,3 +549,47 @@ class PairController:
         if result.terminal:
             return self._end(run, "completed", "environment_terminal", info, extras)
         return None
+
+    # ------------------------------------------------------------------ audit (M3, harness-spec §4)
+    def _audit_mode(self, info: EpisodeInfo, index: int, action: str) -> str | None:
+        """None, "blocking" (destructive: System 2 must agree first) or "after" (read/write: non-blocking)."""
+        if self.host is None or self.system2 is None or not self.host.audit_sampled(info.run_id, index):
+            return None
+        risk = self.space.actions[action].risk
+        return "blocking" if RISK_ORDER[risk] >= RISK_ORDER["destructive"] else "after"
+
+    def _audit(self, run: Run, info: EpisodeInfo, extras: list, compiled: Compiled, step: Step):
+        """Show System 2 the packet of System 1's passing step (reason `audit`); record whether it agrees.
+        Returns (agree, packet, response, problem, t0). An invalid or failed answer counts as not agreeing."""
+        packet = self._packet(run, "audit", info, extras, step=step)
+        packet["handoff_id"] = f"{info.run_id}-a{step.index}"
+        packet["mode_requested"] = "step"
+        if self.host is not None:
+            packet["budget"]["max_output_tokens"] = self.host.s2_max_output_tokens
+        t0 = time.time()
+        leaks = find_forbidden(packet, self.hidden_keys)
+        if leaks:
+            resp, problem = {}, f"hidden key in audit packet: {', '.join(leaks[:5])}"
+        else:
+            try:
+                resp = self.system2.respond(packet, self.skill_md)
+                problem = resp.get("invalid") or self._s2_problem(resp, compiled, ("step", "stop"))
+            except ProviderError as exc:
+                resp, problem = {}, f"system2: {exc}"
+        usage = dict(resp.get("usage") or {})
+        run.usage["input_tokens"] += int(usage.get("input_tokens") or 0)
+        run.usage["output_tokens"] += int(usage.get("output_tokens") or 0)
+        agree = False
+        if not problem and resp.get("mode") == "step" and resp.get("action") == step.action:
+            got = dict(resp.get("params") or {})
+            spec = self.space.actions[step.action]
+            agree = all(got.get(k, spec.params[k].default if k in spec.params else None) == v
+                        for k, v in step.params.items())
+        self._handoffs.append({"handoff_id": packet["handoff_id"], "step": step.index, "reason": "audit",
+                               "response_mode": resp.get("mode") if not problem else "invalid", "valid": not problem,
+                               "agree": agree if not problem else None})
+        if step.verdict == "run" and step.result is not None:     # non-blocking: no System 2 step carries its usage
+            self._s2_unrecorded_usd += float(usage.get("cost_usd") or 0.0)
+        elif agree:                                                # blocking and agreed: no System 2 step either
+            self._s2_unrecorded_usd += float(usage.get("cost_usd") or 0.0)
+        return agree, packet, resp, problem, t0
