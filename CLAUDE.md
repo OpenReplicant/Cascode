@@ -6,26 +6,25 @@ building and measuring changed. Run instructions and results: `README.md`.
 
 ## Start here (next session)
 
-M3 (labels, calibration, audit, novelty) is built; see harness-spec "Changes on 2026-12-03 (M3)".
-Gate score decided for c0: record both, calibrate on whichever of `confidence` / `probabilities[choice]`
-has the lower held-out ECE.
+Done: M0-M4 offline, M3 trust, live calibration, M4 pilot. Local Flash v1.3 served correctly scores
+100/100 on the order desk, so the order desk no longer separates the arms. **Now: M9 with BabyAI**
+(from BALROG). The decisions and the verified API are in harness-spec "Changes on 2026-12-03 (M9
+decided ...)". Build in this order:
 
-1. **Calibrations:** `skills/order-desk/system1/calibration.json` is bound to local Flash v1.3
-   (dev seeds 1000-1199). Other System 1 models need a dev-seed live run, then `s1pair label` and
-   `s1pair calibrate`. Open: harness-spec Changes M4 item 10 (`p_choice` also moves uncalibrated levels).
-2. **M4 live.** Pilot done (harness-spec Changes "M4 live pilot"): Flash v1.3 + Haiku `pair_step` at
-   ε 0.01 is 50/50 with 87% fewer Haiku calls than `s2_only`. Next: the full run (100 seeds, ≥ 8
-   points; add a raw-threshold sweep) and the open calibration-coverage problem (item 2 there).
-   ε stays at the defaults (destructive 0.005) for now (the user, 2026-12-03).
-3. Only then **M5 workspaces** (§6.2: streams, store, buffer, digesters). Its open questions W2,
-   W5-W12 are the user's to settle. `features:` and `watchers:` in `system1/` would be a deliberate
-   skill-format v0.1 change, not something that creeps in.
+1. Environment adapter for BabyAI (`BabyAI-MixedTrainLocal-v0`, seeds; MiniGrid fork
+   `git+https://github.com/BartekCupial/Minigrid.git`; try the project venv on 3.12, else run it in a
+   subprocess using `~/user_data/envs/.venv-babyai`). Probe: `scripts/m9/babyai_probe.py`.
+2. `skills/babyai/`: SKILL.md, observer (description lines → fields), 6 actions, eval cases.
+3. Oracle labels by breadth-first search over `deepcopy(env.unwrapped)`. **Game label rule (decided): wrong = the step
+   moves off every shortest path.** Success = reward > 0 (sealed evaluator).
+4. `s1pair watch`: the grid as text per step with actor (System 1 or System 2), confidence, hint. The user wants to watch it play.
+5. Arms: local Flash v1.3 alone, Haiku alone, the pairs; BALROG leaderboard (balrogai.com) as reference.
 
-Local Decider Flash v1.3 is the local System 1. Serve `pplx-decider-flash-v1.3-v4-noncausal-Q8_0.gguf`
-(its own prompt and noncausal attention, built by `scripts/decider-v13-gguf/`): test seeds
-100/100. The plain conversion (v1 prompt, causal) scores 86. M9 should test the discrete-action
-assumption (harness-spec "Note on scope (2026-12-03)"). v1.2 is
-retired (the user, 2026-12-03): its runs and calibration stay on record, but don't use it for new runs.
+Later rungs: BALROG TextWorld, then a browser task that tests propose-then-select (the
+discrete-action limit, harness-spec "Note on scope (2026-12-03)"). The user wants a write-up of what this
+harness implies and enables, after there is a second environment to compare with.
+Open: ε per risk level stays at the defaults for now; `p_choice` on uncalibrated levels
+(M4 Changes item 10); calibration only knows the failure modes it has seen (M4 pilot item 2).
 
 ## Rules
 

@@ -1024,3 +1024,32 @@ arms for this System 1**: there is nothing left for System 2 to fix and no error
 learn from. The M4 pilot's findings (with the 86/100 serving) stand as a test of the machinery; the
 question of whether the pair beats either system alone needs a harder environment (M9) or a weaker
 System 1.
+
+### Changes on 2026-12-03 (M9 decided: BabyAI from BALROG, not a home-made game)
+
+1. **The game is off the shelf** (the user, 2026-12-03): BabyAI as packaged by BALROG
+   (github.com/balrog-ai/BALROG, MIT, ICLR 2025; leaderboard balrogai.com). It replaces open question 7's
+   "game" and the original plan to build one. Later rungs, in order: BALROG TextWorld (per-state
+   command lists, like our compiled candidates), then a browser task, where propose-then-select
+   gets tested. Considered and set aside for now: TALES (hard, no solver), OpenSpiel (exact search but no
+   LLM leaderboard), TextArena (mostly free-text moves).
+2. **Verified** (`scripts/m9/babyai_probe.py`, MiniGrid fork `git+https://github.com/BartekCupial/Minigrid.git`
+   in `~/user_data/envs/.venv-babyai`, Python 3.10; BALROG cloned at `~/user_data/envs/BALROG`):
+   - BALROG's wrapper (`balrog/environments/babyai_text/`) is thin: 6 actions (turn left, turn right,
+     go forward, pick up, drop, toggle; MiniGrid's `done` unused) and the observation text is
+     `infos["descriptions"]` ("You see a green box 1 step left and 3 steps forward", ...) plus the
+     mission ("pick up the green box"). Default task `BabyAI-MixedTrainLocal-v0` (sub-goals goto,
+     pickup, open, putnext, pick_up_seq_go_to); `max_steps` 64; `reset(seed=n)` is reproducible.
+   - `minigrid.utils.baby_ai_bot.BabyAIBot` solved 30/30 seeds.
+   - `copy.deepcopy(env.unwrapped)` replays identically, so snapshot/restore and search work.
+3. **Label rule for games (the user, 2026-12-03):** **wrong = the step moves off every shortest path**
+   to the goal (the distance to the goal does not decrease), computed by breadth-first search over state copies;
+   optimal = on a shortest path. Reason: in BabyAI almost nothing is irreversible (only running out of
+   the 64 steps), so the order-desk rule ("goal unreachable") would label nearly every mistake
+   acceptable and calibration would have nothing to learn from.
+4. **Plan:** (1) environment adapter in the package, MiniGrid as an optional extra (check it installs on
+   Python 3.12; otherwise a subprocess); (2) `skills/babyai/` (SKILL.md, observer turning description
+   lines into fields, the 6 actions as read-risk moves, eval cases); (3) oracle labels by search,
+   success = reward > 0 through the sealed evaluator; (4) `s1pair watch`: the grid as text each step with
+   actor, confidence and hint; (5) the arms (local Flash v1.3 alone, Haiku alone, pairs) with BALROG's
+   leaderboard as an outside reference.
