@@ -1014,3 +1014,13 @@ then select** (System 2 or a generator writes k candidates; System 1 chooses and
 model as a fast judge), factorization into chained choices (as verb + params already is), templates
 with slots, and "none of these fit" as a choice (`escalate`, novelty). Make propose-then-select an
 explicit test in M9 (a browser task: clickable elements enumerate, form text does not).
+
+Dev seeds 1000-1199 with the fixed serving: **200/200**, 715 steps, all labelled optimal. The
+calibration is therefore degenerate: with no errors every curve is flat at 1.0, the two scores tie
+(ECE 0 for both; `confidence` kept by the tie rule), and write auto-runs everything (threshold 1.0,
+coverage 1.0, error upper bound 0.008 from 477 clean labels). Destructive has 162 labels and keeps the
+host threshold. Installed as `system1/calibration.json`. **The order desk no longer separates the
+arms for this System 1**: there is nothing left for System 2 to fix and no error for calibration to
+learn from. The M4 pilot's findings (with the 86/100 serving) stand as a test of the machinery; the
+question of whether the pair beats either system alone needs a harder environment (M9) or a weaker
+System 1.
