@@ -27,7 +27,13 @@ Reply with exactly one JSON object and nothing else, in one of these forms:
   {"mode": "stop", "outcome": "finish", "why": "..."}    -- the goal is already achieved
   {"mode": "stop", "outcome": "abandon", "why": "..."}   -- the goal cannot or must not be done with these actions
 Take exactly one action per reply. Give every parameter of the chosen action, using only the allowed values.
-"escalate", "hand back" or "refuse" in SKILL.md is not an action here: to do that, reply with stop/abandon."""
+"escalate", "hand back" or "refuse" in SKILL.md is not an action here: to do that, reply with stop/abandon.
+
+If packet.mode_requested is "hint", do not take the step yourself: reply
+  {"mode": "hint", "hint": "<= 300 chars of advice System 1 will see as state.memory.hint", "ttl_steps": <1-10>, "why": "..."}
+or a stop form. A step reply is invalid in that case.
+If packet.reason is "audit", System 1 has already chosen packet.proposed; reply with the step you would take
+yourself (or a stop form), judged independently."""
 
 
 class System2(Protocol):

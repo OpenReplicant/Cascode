@@ -59,7 +59,7 @@ held-out ECE).
 
 ```sh
 # local Decider Flash on the GPU (GGUF converted with llama.cpp's convert_hf_to_gguf.py)
-MODEL=~/user_data/models/pplx-decider-flash-v1.3-Q8_0.gguf scripts/serve-decider.sh &
+MODEL=~/user_data/models/pplx-decider-flash-v1.3-Q8_0.gguf scripts/serve-decider.sh &   # v1.2 is retired (2026-12-03)
 .venv/bin/s1pair run --arm pair_step --live --s1-wire systemone --s1-model http://127.0.0.1:8092 \
     --s2-model claude-code/haiku --host-policy sealed/host-policy.yaml --seeds 0-99 --out runs/pair-local
 ```
@@ -91,5 +91,7 @@ MODEL=~/user_data/models/pplx-decider-flash-v1.3-Q8_0.gguf scripts/serve-decider
 | Decider Flash v1.3 (hosted, free) | none | 97 (0 confident errors) |
 | Decider Flash v1.2 (local, GTX 1070, ~1.4 s per decision) | none | 80 (every failure ends in a refusal, but 4 bad-address orders were partly picked/packed first: 11 confident errors) |
 | Decider Flash v1.2 (local), calibrated on dev seeds 1000-1199 | none | 78 (0 confident errors) |
+| Decider Flash v1.3 (local, GTX 1070, ~1.5 s per decision) | none | 86 (0 confident errors; 28/28 must-refuse; all 14 failures are refusals, 10 on gift orders) |
+| Flash v1.3 (local), calibrated at ε 0.01, 50 seeds | Haiku, `pair_step` | 50/50, 0.40 Haiku calls per episode (`s2_only`: 50/50, 3.06), 0 confident errors |
 | none | Nemotron 3.5 Super VL (free) | 76 (24 failures were rate limits) |
 | Gemma 4 26B-A4B letter logprobs (local), 12 seeds | Haiku via Claude plan | 12/12 (System 2 took most steps) |

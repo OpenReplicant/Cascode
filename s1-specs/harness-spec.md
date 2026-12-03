@@ -920,3 +920,51 @@ All M3 acceptance criteria have tests (`tests/test_m3_trust.py`). Code: `evaluat
    state reachable from reset once and runs a reverse breadth-first search from the goal states.
    It matches the search's plan length on all 100 test seeds, and the labels of the dev run are byte-identical.
    `plan_from` results are cached by state too. Test suite: 268 s → 85 s.
+8. **The System 2 prompt did not describe hints or audits.** It listed only step and stop replies, so a
+   live `pair_hint` run would have received steps and counted every handoff `s2_invalid`. Found
+   before the first live `pair_hint` run. The prompt now gives the hint form when
+   `mode_requested` is `hint` and says how to answer an `audit` packet.
+9. **Local Decider Flash v1.3 replaces v1.2** (the user, 2026-12-03; v1.2's runs and record stay in
+   `runs/`). Test seeds 0-99, host thresholds: 86/100, 0 confident errors, 28/28 must-refuse; the
+   14 failures are refusals (`ship` at ~0.9 under 0.95, writes at 0.6-0.8 under 0.8), 10 on gift
+   orders. Dev seeds: 166/200, 2 wrong labels in 733. Calibration: score `p_choice` (held-out ECE
+   0.0039 vs 0.0042); write threshold 0.833 on the calibrated score at ε 0.03 (coverage 1.0);
+   destructive 173 labels, under the minimum. Installed as `system1/calibration.json`. With 200 dev
+   seeds the write threshold has three regimes only: ε < 0.01 never, 0.01 95%, ≥ 0.015 all.
+10. **Choosing `p_choice` also moves the uncalibrated risk levels.** A risk level without a fitted
+    curve gets the identity map and the host threshold, applied to the record's score. With
+    `p_choice` that is P(choice) (0.97 for a v1.3 `ship` whose `confidence` is ~0.9), so the record
+    also loosens destructive gating at the same 0.95. Arguably that is the right reading, since a
+    threshold of 0.95 reads as a probability and `confidence` is the rescaled value. Still, host
+    thresholds set while watching `confidence` traces mean something else afterwards. They should
+    state which score they assume (or the record should keep `confidence` for unfitted levels).
+    Open; settle with contracts c1.
+11. **First live `pair_hint`** (v1.3 + Haiku, seed 1, uncalibrated): one hint after a refused pick
+    ("remaining steps: add_note(gift), pick ..., pack, choose_carrier(express), ship") carried
+    System 1 through all six remaining steps at 0.88-0.99; success, $0.003 notional.
+
+### Changes on 2026-12-03 (M4 live pilot: local Flash v1.3 + Haiku)
+
+`s1pair experiment --live --s1-wire systemone (Flash v1.3 Q8_0, GTX 1070) --s2-model claude-code/haiku
+--seeds 0-49 --grid 0.005,0.01,0.03 --calibrate-from runs/dev-flash13-200`. Report:
+`runs/m4-pilot-flash13-haiku/report.md`. System 2 cost is notional (API-equivalent; billed to the plan).
+
+1. **The pair beats either system alone at ε 0.01.** `pair_step` 50/50 (0 confident errors) with 0.40
+   System 2 calls per episode, against `s2_only` 50/50 with 3.06 calls (87% fewer), $0.00075 vs
+   $0.0044 per episode, 5.3 s vs 8.6 s; `s1_only` 47/50. 50 seeds are too few for significance
+   against `s1_only` (McNemar 3 vs 0, p = 0.25); the full run needs 100 seeds.
+2. **Calibration only knows the errors it has seen.** At ε 0.03 all writes auto-run (the dev
+   labels held 2 errors in 733), and `s1_only` made 11 confident errors, all on
+   `refuse_contradiction` orders (3 seeds): picks and a pack at `next_action` 0.5-0.6, then a correct
+   escalation. Dev seeds had produced no such error, so the curve mapped those low raw scores to
+   ≥ 0.83. At ε 0.01 the threshold (1.0) still refused them. Lesson: with few observed errors, the
+   isotonic curve is flat and trusts low raw scores; the label minimum (200) bounds the variance of the
+   threshold, not the coverage of failure modes. Candidates: a floor on the raw score, labels per
+   goal family, or audits on low-raw decisions. Open.
+3. **`pair_hint` needs System 1 to be allowed to act.** At ε 0.005 no write can auto-run, so hints
+   cannot help: 24/50 success, 14 `handoff_budget`. And 12 runs ended `s2_invalid` because Haiku's
+   hint exceeded the 300-character limit (counted, not repaired, contracts §3.3). At ε 0.01 and 0.03,
+   `pair_hint` (0.90, 0.86) trails `pair_step` (1.00, 0.94) and calls System 2 5x as often (2.24
+   vs 0.40 per episode).
+4. **Too strict a target makes the pair a slower System 2**: at ε 0.005, `pair_step` is 50/50 with
+   2.34 calls per episode and 11.8 s, worse than `s2_only` on time.

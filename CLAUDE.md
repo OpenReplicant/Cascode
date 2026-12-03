@@ -10,19 +10,19 @@ M3 (labels, calibration, audit, novelty) is built; see harness-spec "Changes on 
 Gate score decided for c0: record both, calibrate on whichever of `confidence` / `probabilities[choice]`
 has the lower held-out ECE.
 
-1. **Calibrations:** local Flash v1.2 is calibrated (`skills/order-desk/system1/calibration.json`;
-   test seeds: 78 successes, 0 confident errors vs 80 and 11 uncalibrated). Other System 1 models need
-   a dev-seed (1000-1199) live run, then `s1pair label` and `s1pair calibrate`.
-2. **M4 live** (offline is built: `s1pair experiment`, raw-threshold or `--calibrate-from` ε sweep).
-   The live run needs the user's go-ahead on budget (Claude plan calls for System 2, GPU hours).
-   This answers the original question: does pairing System 1 with System 2 beat either alone, at
-   what cost, with calibrated trust. Destructive thresholds at ε 0.005 need ≥ 765 clean labels to be
-   reachable (Changes item 3); settle open question 5 (who sets ε) with the user.
+1. **Calibrations:** `skills/order-desk/system1/calibration.json` is bound to local Flash v1.3
+   (dev seeds 1000-1199). Other System 1 models need a dev-seed live run, then `s1pair label` and
+   `s1pair calibrate`. Open: harness-spec Changes M4 item 10 (`p_choice` also moves uncalibrated levels).
+2. **M4 live.** Pilot done (harness-spec Changes "M4 live pilot"): Flash v1.3 + Haiku `pair_step` at
+   ε 0.01 is 50/50 with 87% fewer Haiku calls than `s2_only`. Next: the full run (100 seeds, ≥ 8
+   points; add a raw-threshold sweep) and the open calibration-coverage problem (item 2 there).
+   ε stays at the defaults (destructive 0.005) for now (the user, 2026-12-03).
 3. Only then **M5 workspaces** (§6.2: streams, store, buffer, digesters). Its open questions W2,
    W5-W12 are the user's to settle. `features:` and `watchers:` in `system1/` would be a deliberate
    skill-format v0.1 change, not something that creeps in.
 
-Also pending: the 100-seed run of local Decider Flash v1.3 (command in README).
+Local Decider Flash v1.3 is the local System 1 (test seeds: 86/100, 0 confident errors). v1.2 is
+retired (the user, 2026-12-03): its runs and calibration stay on record, but don't use it for new runs.
 
 ## Rules
 
@@ -42,7 +42,7 @@ Also pending: the 100-seed run of local Decider Flash v1.3 (command in README).
 
 - Decision models: `MODEL=<gguf> scripts/serve-decider.sh` serves `/v1/systemone` on port 8092;
   use `--s1-wire systemone --s1-model http://127.0.0.1:8092`. GGUFs in `~/user_data/models/`
-  (`pplx-decider-flash-v1.2-Q8_0.gguf`, `pplx-decider-flash-v1.3-Q8_0.gguf`), converted with
+  (`pplx-decider-flash-v1.3-Q8_0.gguf`; v1.2 retired), converted with
   `~/llama.cpp/.venv-convert`. GTX 1070: ~1.4 s per decision with lazy questions.
 - Stop a server by PID: `kill $(pgrep -x llama-server)`. Do not use `pkill -f` with a pattern that
   appears in the same command line (it kills its own shell).

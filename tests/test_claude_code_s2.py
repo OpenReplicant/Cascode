@@ -43,3 +43,11 @@ def test_options_strip_api_keys_and_disable_tools(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
     o = ClaudeCodeSystem2("sonnet")._options()
     assert o.tools == [] and o.max_turns == 1 and o.setting_sources == [] and o.env["ANTHROPIC_API_KEY"] == ""
+
+
+def test_hint_reply_and_the_prompt_says_how():
+    from s1pair.s2.client import SYSTEM
+    assert '"mode": "hint"' in SYSTEM and "mode_requested" in SYSTEM and '"audit"' in SYSTEM
+    s2 = ClaudeCodeSystem2("haiku", query_fn=_fake('{"mode":"hint","hint":"pack next","ttl_steps":2,"why":"items picked"}'))
+    r = s2.respond({**PACKET, "mode_requested": "hint"}, "SKILL")
+    assert r["mode"] == "hint" and r["hint"] == "pack next" and r["ttl_steps"] == 2
