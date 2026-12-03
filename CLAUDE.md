@@ -21,7 +21,10 @@ has the lower held-out ECE.
    W5-W12 are the user's to settle. `features:` and `watchers:` in `system1/` would be a deliberate
    skill-format v0.1 change, not something that creeps in.
 
-Local Decider Flash v1.3 is the local System 1 (test seeds: 86/100, 0 confident errors). v1.2 is
+Local Decider Flash v1.3 is the local System 1. Serve `pplx-decider-flash-v1.3-v4-noncausal-Q8_0.gguf`
+(its own prompt and noncausal attention, built by `scripts/decider-v13-gguf/`): test seeds
+100/100. The plain conversion (v1 prompt, causal) scores 86. M9 should test the discrete-action
+assumption (harness-spec "Note on scope (2026-12-03)"). v1.2 is
 retired (the user, 2026-12-03): its runs and calibration stay on record, but don't use it for new runs.
 
 ## Rules
@@ -42,7 +45,7 @@ retired (the user, 2026-12-03): its runs and calibration stay on record, but don
 
 - Decision models: `MODEL=<gguf> scripts/serve-decider.sh` serves `/v1/systemone` on port 8092;
   use `--s1-wire systemone --s1-model http://127.0.0.1:8092`. GGUFs in `~/user_data/models/`
-  (`pplx-decider-flash-v1.3-Q8_0.gguf`; v1.2 retired), converted with
+  (`pplx-decider-flash-v1.3-v4-noncausal-Q8_0.gguf`, see `scripts/decider-v13-gguf/`; v1.2 retired), converted with
   `~/llama.cpp/.venv-convert`. GTX 1070: ~1.4 s per decision with lazy questions.
 - Stop a server by PID: `kill $(pgrep -x llama-server)`. Do not use `pkill -f` with a pattern that
   appears in the same command line (it kills its own shell).
