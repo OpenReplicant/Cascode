@@ -470,3 +470,5 @@ Further open questions from M1:
    may therefore hold fewer keys than its `questions`.
 4. **Handoff `response_mode`** now records `step`, `hint`, `stop` or `invalid` for pair-arm handoffs;
    a hint's System 2 usage is counted in `cost.s2_usd` because no step carries it.
+5. **Reason `skill_switch`** (handoff, proposed for workspaces, harness-spec §6.2.5): another skill's
+   activation fired mid-run; the packet names both skills.

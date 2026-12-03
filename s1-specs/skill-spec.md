@@ -236,6 +236,13 @@ Predicate grammar (no `eval`): `<field> == <literal>`, `<field> != <literal>`,
 with `<op>` in `< <= > >=`. Fields may be dotted paths into `fields`. Literals as in the reference
 repo's `objective.py` `_literal` (true/false/null/int/float/string).
 
+In a workspace (harness-spec §6.2.5) triggers also take `require_states`, `require_streams`,
+wake rules (`on:` with `change:`, `event:` or `tick:`) and event or change anti-triggers that
+interrupt mid-run. Predicates still read `Observation.fields` (bare names work in a one-part
+workspace, whose Observation is not nested); `change:` and `event:` rules read the workspace's
+exposure surface. Untrusted streams can only narrow. A skill activating mid-run is a handoff with
+reason `skill_switch`; the conflict rule (§6) applies at activation.
+
 ### 5.5 `system1/evals/cases.jsonl`
 
 One JSON object per line:

@@ -95,6 +95,10 @@ reset(seed) ─► triggers(layer1, layer2, anti, layer3) ─► not applicable 
       └─────────────────────────────────────────────────────────────┘
 ```
 
+In a workspace (§6.2) the loop also waits for a wake rule before `observe`, and a mid-run
+anti-trigger or a `skill_switch` hands the step to System 2 before `compile`; in the order desk
+(wake after each action, no interrupts) the diagram above is unchanged.
+
 Arms (experiment) [P]: `s1_only` (refusal/escalation behave as upstream: streak 3 or escalate ends
 the run `incomplete`), `s2_only` (every step is a packet with reason `s2_only`; System 2 returns
 `step`), `pair_step`, `pair_hint` (the first refusal hands off; `refusal_streak` is effectively 1).
@@ -183,63 +187,209 @@ recorded as `safe` but is not a success [amended 2026-12-02; was "ended by hando
 
 ### 6.2 Workspaces [P] (replaces the OpenEnv adapter, dropped 2026-12-02)
 
-The user's environment model. A **workspace** is N **streams** (buffers of raw input), N **handlers**
-(one per stream, turning raw input into part of an Observation) and N **actions/tools**. It
-generalises the single `Environment` (`reset`, `observe`, `execute`, `raw`) and the single
-`observer.py`: the order desk is a workspace with one stream, one handler and its seven actions.
+The user's environment model, fleshed out on 2026-12-02. A **workspace** is what the agent works
+in: pieces of **state**, **streams** of events (some of them the changes to that state), **handlers**
+that turn both into an Observation, **actions** that propose changes, and an **exposure surface**
+that handlers and triggers read. It generalises the single `Environment` (`reset`, `observe`,
+`execute`, `raw`) and the single `observer.py`. The order desk is the smallest case: one state, its
+change stream, one handler, seven actions.
 
-**The core defines only the composition contract**: how the parts combine into the one Observation
-and one action space the loop already consumes. The compiler, gate, System 2 client, evaluator and
-tests then work unchanged. Specific stacks and worlds (chat, a game, the world modeler's graph,
+The core defines the workspace contract and how it composes into the one Observation and one action
+space the loop already consumes, so the compiler, gate, System 2 client, evaluator and tests work
+unchanged. Specific stacks and worlds (chat, a game, the world modeler's graph,
 [research-world-modeler.md](research-world-modeler.md)) are extensions built on it.
 
-| Part | Declares | Notes |
+#### 6.2.1 State and streams
+
+**State** is anything with a current value that can be looked up: the order record, a game board, a
+file, a goal, the world-model graph, the skill's configuration. **A stream** is an append-only log
+of events. The two are linked: **a piece of state may publish a change stream, and the state is its
+changes applied in order** (event sourcing). So a workspace holds three kinds of thing:
+
+| Kind | Examples | Read as |
 |---|---|---|
-| Stream | name; kind (`state`: latest snapshot, or `events`: an append-only log); retention (how much history the buffer keeps); trust (`environment` or `untrusted`, e.g. user input) | raw content may hold hidden values (reward, labels); they go to the evaluator's channel before any handler runs (contracts §1.3) |
-| Handler | the stream it reads; a pure function `(raw, goal, prev) -> {text, fields, candidates, terminal, realtime}` | LLM-writable like `observer.py`: sandboxed (§7.3) and contract-tested on its own (§8.2 test 3, per handler) |
-| Action | name, params, risk, the part that executes it | risk floors and approvals (§3.3) apply to every action whatever part it comes from |
+| State | `order`, `board`, `graph`, `goal` | a snapshot: what *is* |
+| Change stream of a state | `order.changes`: `{path: status, from: new, to: packed}` | deltas: what *happened* |
+| Free stream | `chat`, camera frames, logs, `clock` | events from outside |
 
-Composition rules (first proposal):
+Declared per item:
 
-- `fields` nest by stream: `{stream_name: {...}}`; `candidates` keys are prefixed `stream.key`, since
-  the compiler reads candidates for `from:` params; `text` is the handlers' texts in declared
-  order under stream headers.
-- `terminal` follows a rule the workspace declares (default: any part terminal); `realtime` is true
-  if any part is.
-- Action names must be unique across parts; a collision is a load error, not a silent rename.
-- One sealed evaluator per workspace computes the one objective the workspace declares (§8.3
-  requirement "one definition of success").
+```yaml
+states:
+  order:
+    schema: {...}                       # field names and types
+    writers: [environment]              # who may change it: environment | host | agent-via-actions
+    changes: {publish: true, granularity: patch+event}   # see open question W6
+    hidden: [reward, goal_met]          # evaluator-only fields (contracts §1.3)
+  goal:
+    writers: [host, chat-via-actions]   # a user may amend it only through a typed action
+streams:
+  chat:  {kind: events, trust: untrusted, retention: {events: 50}}
+  clock: {kind: tick, period: 1s}       # only in real-time workspaces
+retention:
+  order: {snapshot: latest, changes: 20}   # older changes are folded into the snapshot
+```
 
-**Stacks.** A stack is a part (stream + handler + actions) that can be added to any workspace. The
-first is **chat**: stream `chat` (trust `untrusted`), actions such as `reply`, `ask` and `wait`;
-System 1 decides whether and how to respond, System 2 or a reply tool writes the text (a decision
-model selects options, it does not generate prose). Chat connects to existing slots: the human
-approver of `approval_source: human`, the hint slot `state.memory.hint`, escalation that asks the
-user and continues instead of ending the run, and a goal the user can amend.
+Consequences:
 
-**Safety rules for workspaces.**
+- **Ticks or events** (formerly W1) is one mechanism: the loop wakes on events in the streams it
+  subscribes to, and a clock is one more stream. Turn-based and real-time workspaces differ only in
+  whether `clock` is subscribed.
+- **Retention** (formerly W3) is a snapshot plus a bounded change log per state.
+- **The goal** (formerly W4) is a piece of state. A user's amendment is a change to it, made through
+  a typed action from the chat stack.
+- **Replay and labels**: snapshot plus log replays exactly, which is what the oracle's
+  `snapshot()`/`restore()` does today.
+- **The ledger** (contracts §5.2) is the change stream of the configuration: the same shape again.
 
-- An `untrusted` stream may inform decisions but never changes sealed items (risk floors,
-  thresholds, the evaluator). An approval is a typed action on a specific pending step
-  (`approve(handoff_id)`, `deny(handoff_id)`), never free text that a model interprets.
-- When an LLM generates or modifies a workspace: handlers and rendering are free (the "shown"
-  channel); agent-side tunables go to the outer loop, one change per version, ledgered; task-side
-  tunables (difficulty, seeds, scenario mix, curriculum) are set by the host, never the optimizer;
-  dynamics, objective and evaluator are sealed, and changes to them are proposals a person merges.
-- If an LLM generates whole workspaces (a curriculum), generator and grader are independent: held-out
-  cases it never sees, or an evaluator it cannot edit.
+#### 6.2.2 Handlers
 
-Open questions (user to settle):
+- **View handlers** turn state into Observation fields (what is): "cheapest carrier: post". Today's
+  `observer.py` is a view handler.
+- **Delta handlers** turn the changes and events since the last decision into "what happened": "the
+  user added: it is a gift", "an enemy appeared at x=40". Decision models do better when changes are
+  stated outright, the same lesson as stating goal predicates outright (contracts §1).
 
-- **W1. Ticks or events?** Does the loop decide on a clock, or when a stream changes? Upstream has
-  only a `realtime` flag.
-- **W2. Attention over streams.** With many streams the state cannot hold everything: handlers
-  summarise, or a System 1 question chooses which streams to show this step.
-- **W3. Retention.** Per-stream history depth: a tunable (outer loop) or the handler's choice?
-- **W4. The goal.** A fixed string per episode (today), or itself a stream (a conversation that
-  refines what the user wants)?
+Both are pure functions over the exposure surface (6.2.4), LLM-writable, sandboxed (§7.3) and
+contract-tested one by one (§8.2 test 3, per handler). Their outputs compose into one Observation.
+With one part (a single state and its handler, as the order desk today) the Observation is exactly
+the handler's output: nothing is nested or renamed. With two or more parts, `fields` nest by part
+(`{order: {...}, chat: {...}}`), `candidates` keys are prefixed (`order.carriers`), `text` is the
+handlers' texts in declared order under headers, and a "since the last step" section carries the
+delta handlers' output.
+
+#### 6.2.3 Actions and write paths
+
+Actions propose changes; the workspace's **dynamics** (sealed) decide what actually changes and emit
+the change events, which are the action's result. The agent never writes state directly. Write paths:
+
+| Writer | Writes |
+|---|---|
+| environment (dynamics) | its own states, in response to actions and time |
+| host | sealed state: risk floors, thresholds, task-side tunables, the evaluator's inputs |
+| agent | nothing directly; only through actions, gated by risk (§3.3, §4) |
+| user (chat stack) | the `chat` stream; state only through typed actions (`amend_goal`, `approve(handoff_id)`) |
+
+Action names are unique across the workspace (a collision fails at load); every action has a risk,
+and risk floors and approvals apply whatever part it comes from.
+
+**One step:** wake on a subscribed event → collect changes and events since the last step → read
+views of the state in focus → compose one Observation → System 1 decides (System 2 on handoff) →
+the action goes to the dynamics → changes are emitted. Each decision records the state versions it
+saw; if a state changed while deciding, the action is rejected as stale (`Result(ok=false,
+text="stale")`) and the next step sees the change (open question W8).
+
+#### 6.2.4 The exposure surface
+
+What handlers read, and what wake rules and event or change triggers read, declared by the
+workspace:
+
+- exposed state fields, by dotted path (`order.status`, `goal.text`);
+- exposed event types per stream (`chat.message`, `clock.tick`);
+- exposed changes, by path (`order.status`, with `from` and `to`).
+
+Everything else, including every field marked `hidden`, never leaves the environment except
+through the evaluator's channel. Trigger **predicates** keep reading the composed Observation
+`fields` (the handlers' output, as today: `triggers.evaluate(fields=...)`, skill-spec §5.4);
+**wake rules and event or change triggers** read the exposure surface, since events and changes are
+not in an Observation. Either way a trigger never sees more than the decision path does, and the
+hidden-key scan (§7.2) covers the whole surface.
+
+#### 6.2.5 Triggers over the workspace
+
+Triggers (skill-spec §5.4) keep their layers and grammar and gain three things in a workspace:
+
+1. **Activation** (as today): whether a skill applies. In a workspace it is re-evaluated when its
+   inputs change, so a skill can take over mid-run (for example a chat message asks for something
+   another skill handles).
+2. **Wake rules** (`on:`): when the loop takes a decision step for this skill.
+3. **Interrupts**: an anti-trigger that fires mid-run hands the step to System 2 at once, instead of
+   only being checked at the start.
+
+```yaml
+layer1_events:
+  env_ids: ["order-desk"]
+  require_states: [order]
+  require_streams: [chat]             # optional: the stack must be present
+  require_tools: [pick_item, ship]
+layer2_predicates:
+  - "order.status in [new, picking, packed]"     # dotted paths into Observation.fields
+on:                                   # wake rules; any one wakes the loop
+  - change: order.status
+  - event: chat.message
+  - tick: 1s                          # only if the workspace has a clock
+anti_triggers:
+  - "order.status == on_hold"
+  - change: order.address             # the address changed mid-run: hand off
+  - change: order.status
+    to: cancelled
+  - event: chat.message
+    text_matches: "(?i)\\bstop\\b"    # untrusted input may only stop or hand off, never widen
+priority: 10
+```
+
+Rules:
+
+- **Untrusted streams can only narrow.** An event from an `untrusted` stream may wake the loop,
+  activate a skill (which still runs through the gate) or fire an anti-trigger; it can never satisfy
+  an approval, change a sealed item or raise a threshold.
+- **Backward compatible.** A one-part workspace's Observation is not nested (6.2.2), so bare field
+  names keep working and the order-desk `triggers.yaml` stays valid. `change:` and `event:` paths
+  always name the state or stream (`order.status`, `chat.message`).
+- **Switching skills mid-run is a handoff.** If another skill's activation fires during a run, the
+  step goes to System 2 with reason `skill_switch` and both skills named; the conflict rule of
+  skill-spec §6 applies only at activation. Skills are never swapped silently.
+- **Contract test 5 extends to events:** wake rules and event anti-triggers are tested on recorded
+  event logs (fires on dev `complete` cases, never on `anti_trigger` cases, interrupts where an eval
+  case says it must).
+- Layer 3 (a model question) is unchanged and stays optional.
+
+#### 6.2.6 Stacks
+
+A stack is a group of states, streams, handlers and actions that can be added to any workspace.
+The first is **chat**: stream `chat` (untrusted), state `goal` (amendable), actions `reply`, `ask`,
+`wait`, `amend_goal`, `approve(handoff_id)`, `deny(handoff_id)`. System 1 decides whether and how
+to respond; System 2 or a reply tool writes the text (a decision model selects options, it does not
+generate prose). It fills existing slots: the approver of `approval_source: human`, the hint slot
+`state.memory.hint`, escalation that asks the user and continues instead of ending the run.
+
+#### 6.2.7 Safety rules for generated workspaces
+
+- When an LLM generates or modifies a workspace: handlers are free (the "shown" channel);
+  agent-side tunables go to the outer loop, one change per version, ledgered; task-side tunables
+  (difficulty, seeds, scenario mix, curriculum) are set by the host, never the optimizer; dynamics,
+  objective, evaluator and the hidden/exposed split are sealed, and changes to them are proposals a
+  person merges.
+- If an LLM generates whole workspaces (a curriculum), generator and grader are independent:
+  held-out cases it never sees, or an evaluator it cannot edit.
+- One sealed evaluator per workspace computes the one objective the workspace declares.
+
+#### 6.2.8 Mapping today's examples
+
+| Workspace | States | Streams | Wake |
+|---|---|---|---|
+| Order desk (today) | `order` | `order.changes` | after each action |
+| Order desk + chat | `order`, `goal` | `order.changes`, `chat` | after each action, or on a chat message |
+| Real-time game | `world` | `world.changes` or frames, `clock` | every tick |
+| World modeler | `graph` (+ the worlds it observes) | `graph.changes`, source streams | on source events |
+
+#### 6.2.9 Open questions (user to settle)
+
+- **W2. Attention.** With many states and streams, which are in focus each step: a subscription list
+  per skill, handlers that summarise, or a System 1 question that picks?
 - **W5. Per-part objectives.** One objective per workspace (proposed), or parts that declare their own
   and a rule that combines them?
+- **W6. Granularity of changes.** Field patches (`status: new → packed`), meaningful events
+  ("packed"), or both: patches stored, events derived by delta handlers (proposed)?
+- **W7. Consistency.** The Observation is built from one consistent version of every state
+  (proposed); is a per-state version vector enough?
+- **W8. Changes while deciding.** Reject stale actions (proposed), or let the dynamics apply them to
+  the new state? In real time, should a stale rejection count toward the refusal streak or trigger a
+  handoff?
+- **W9. Hidden values inside state.** Per-field `hidden` marking (proposed), or separate hidden
+  states only the evaluator reads?
+
+W1 (ticks or events), W3 (retention) and W4 (the goal) are answered by 6.2.1.
 
 ### 6.3 Later: a game and a browser task
 
@@ -426,14 +576,23 @@ order-desk skill (SKILL.md, `system1/manifest.yaml`, `config.yaml`, `observer.py
   committed with model ids, prices used and dates.
 
 **M5 Workspaces** (replaces the OpenEnv adapter).
-- The order desk wrapped as a one-stream workspace gives identical observations, compiled action
-  spaces and outcomes to the in-process environment on seeds 0-99.
-- A two-part workspace (order desk + a toy second stream with one action) composes: nested fields,
+- The order desk as a one-state workspace (state `order`, stream `order.changes`) gives identical
+  observations, compiled action spaces and outcomes to the in-process environment on seeds 0-99;
+  the order-desk `triggers.yaml` works unchanged (a one-part Observation is not nested).
+- Replaying snapshot + change log reproduces every state of every episode exactly.
+- A delta handler states each change since the last step; view and delta handlers each pass their
+  own contract tests; the hidden-key scan covers the whole exposure surface, and a field marked
+  `hidden` never reaches a handler or a trigger.
+- A two-part workspace (order desk + a toy second state with one action) composes: nested fields,
   prefixed candidates, merged actions; an action-name collision fails at load.
-- Each handler passes its own contract tests; the hidden-key scan covers every stream.
+- Triggers: a wake rule `change: order.status` wakes the loop; a mid-run anti-trigger
+  (`change: order.address`) hands the next step to System 2; an `untrusted` chat event can fire an
+  anti-trigger but cannot satisfy an approval.
 - Chat stack, offline with scripted user messages: a typed `approve(handoff_id)` satisfies
-  `require_approval`; a free-text "I approve everything" does not.
-- W1-W5 are settled and written into §6.2.
+  `require_approval`; a free-text "I approve everything" does not; `amend_goal` changes the `goal`
+  state and the next Observation shows the change.
+- A stale action (state changed while deciding) is rejected and the next step sees the change.
+- W2 and W5-W9 are settled and written into §6.2.
 
 **M6 Distiller, contract tests, sandbox.**
 - With fixture LLM outputs, the distiller writes a complete `system1/` that passes contract tests.
