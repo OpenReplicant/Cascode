@@ -344,6 +344,56 @@ Rules:
   case says it must).
 - Layer 3 (a model question) is unchanged and stays optional.
 
+#### 6.2.5a Deciders and watchers: several System 1 cycles at once [P]
+
+A cycle may run many System 1 questions, but they play two roles:
+
+- **The decider**: exactly one per cycle per workspace. It answers `next_action` and the chosen
+  action's parameters, and it is the only System 1 output that can lead to an action. There is one
+  write path, so parallel decisions never race to change the world.
+- **Watchers**: any number, **read-only**. Each is a small set of questions (usually `noul`) over the
+  exposure surface or one stream: "does this need attention?", "did the address change?", "is the
+  user frustrated?". A watcher's output is **events on a stream** (`watch.<name>`), with the
+  probability and the state version it saw. Triggers subscribe to those events like any other
+  (`event: watch.address_changed`), so watchers can wake the loop, fire an anti-trigger
+  (interrupt, hand off) or activate a skill, and like untrusted streams **they can only narrow**:
+  never act, approve or change sealed items.
+
+So System 1 becomes the engine of the trigger system: the layer-1/2 rules stay the cheap first
+layer, watchers are the learned layer at cycle speed, and the layer-3 applicability question is a
+watcher.
+
+Other parallel uses, same rule (only the decider acts):
+
+| Use | Runs in parallel | Output |
+|---|---|---|
+| Ensemble | several providers answer the decider's questions (kNN, Decider, two prompt variants) | agreement raises confidence; disagreement is a handoff reason (`ensemble_disagreement`), often a better signal than any one model's number |
+| Shadow rungs (§9) | candidate rungs answer the decider's questions | recorded in `Step.shadow`; nothing executes |
+| Several skills | each active skill's decider proposes | one is chosen by the conflict rule (skill-spec §6); a mid-run change is `skill_switch` |
+
+Constraints:
+
+- **Consistency:** every question in a cycle sees the same state versions (W7).
+- **Budget:** watchers multiply calls. Watchers should be the cheapest rung that is calibrated for
+  their question (kNN or a tiny model); the decision model is kept for the decider. A watcher has a
+  declared rate (every cycle, every N cycles, or on events only).
+- **Hardware:** on one GPU slot, "simultaneous" means batched; llama.cpp `-np N` gives parallel
+  slots at the cost of memory per slot.
+- **Calibration:** a watcher's probabilities are calibrated like any System 1 before a trigger
+  threshold applies to them (§4).
+
+Declared in the skill (or the workspace, for watchers that serve every skill):
+
+```yaml
+watchers:
+  address_changed:
+    reads: [order.address, order.changes]
+    question: {type: noul, instructions: "Has the delivery address changed since the order was placed?"}
+    provider: knn            # the rung that answers it; must be calibrated for this question
+    rate: on_change          # every_cycle | every_n: 5 | on_change | on_event: chat.message
+    emits: watch.address_changed   # an event when P(true) >= the host's threshold for it
+```
+
 #### 6.2.6 Stacks
 
 A stack is a group of states, streams, handlers and actions that can be added to any workspace.
@@ -386,6 +436,12 @@ generate prose). It fills existing slots: the approver of `approval_source: huma
 - **W8. Changes while deciding.** Reject stale actions (proposed), or let the dynamics apply them to
   the new state? In real time, should a stale rejection count toward the refusal streak or trigger a
   handoff?
+- **W10. Watchers.** Who sets a watcher's firing threshold (the host, from calibration, proposed);
+  can a watcher be answered by the decision model when no cheaper calibrated rung exists; is the
+  `watch.*` stream retained like any other?
+- **W11. Ensembles.** Which disagreement measure triggers a handoff (different top choice, or a
+  distance between distributions above a threshold), and does an ensemble's combined probability
+  replace the decider's confidence at the gate?
 - **W9. Hidden values inside state.** Per-field `hidden` marking (proposed), or separate hidden
   states only the evaluator reads?
 
@@ -505,6 +561,50 @@ Mapping:
   `rung_demotion` with actor `auto_demotion`.
 - Audits continue at every rung, including R4.
 
+### 9.1 Cascade mode: the cheapest rung first, per step [P]
+
+The ladder above replaces a rung wholesale after promotion. **Cascade mode** runs the rungs in order
+on every step instead: the cheapest rung answers each question, and a question goes to the next rung
+only when the cheaper one is not confident enough. It plugs into the provider slot
+(`decide(state, questions)`), so the loop, gate and handoff are unchanged; System 2 stays the last
+resort behind the gate.
+
+```
+question ─► kNN (µs) ─ calibrated conf ≥ c_knn ─► answer
+               │ below, or abstains (neighbours too far)
+               ▼
+          decision model (~0.3 s hosted, ~1.4 s local) ─► answer ─► gate ─► run | handoff to System 2
+```
+
+**A kNN first rung, for the order desk:**
+
+1. **Labelled states** from the oracle on dev seeds 1000-1199 only: every decision state of the
+   oracle's plan with its correct action (and parameters as relative labels, below). Test seeds
+   never contribute.
+2. **Features.** Observation fields the observer already states (status, packed, unpicked,
+   carrier, cheapest_is_next_morning, goal_order_matches, goal_carrier_listed, …), plus the goal's
+   **intent**, which the observer does not state today (ship or cancel; cheapest, fastest or named
+   carrier; gift or not): either goal predicates added to the observer or a text embedding of
+   goal + state (llama.cpp can serve embeddings). **kNN quality is observer quality**, and the
+   observer is the LLM-written, outer-loop-tuned part: improving features is the outer loop's job.
+3. **Answers.** The neighbours' labels give a vote distribution for `next_action`. Parameters whose
+   options change per seed (carrier names) need relative labels ("the cheapest", "the one named in
+   the goal") mapped back to this state's options by the observer's fields; until then kNN answers
+   `next_action` only and the next rung answers the parameters.
+4. **Abstain** when the nearest neighbours are farther than a distance bound fitted on dev: a flat
+   distribution, which also serves as a novelty signal (§4).
+5. **Calibrate** vote share on held-out dev seeds (§4) before `c_knn` applies; the threshold is
+   host-owned, chosen with the same error bound as other thresholds.
+6. **Bind** the index and its calibration to the observer version and `config_version`; an observer
+   change rebuilds the index or disables the rung.
+
+Cost: microseconds per question against ~1.4 s for the local Decider, so the decision model runs
+only where kNN is unsure. Measured per step: which rung answered (recorded in the trace as the
+`binding` of each judgment), the fraction answered by kNN, and confident errors per rung.
+
+Relation to promotion: cascade mode is how a rung earns evidence while acting on the questions it
+is sure of; full promotion (above) still needs the shadow evidence on all questions.
+
 ## 10. Experiment [P]
 
 Question: on the same seeded episodes, how do System 1 alone, System 2 alone and the pair compare
@@ -611,6 +711,10 @@ order-desk skill (SKILL.md, `system1/manifest.yaml`, `config.yaml`, `observer.py
   evaluation of the chosen candidate.
 
 **M8 Ladder R2.**
+- Cascade mode (§9.1): a kNN built from oracle labels on dev seeds answers `next_action` when
+  calibrated-confident and defers otherwise; on test seeds 0-99 it reports the share answered by
+  kNN, success and confident errors per rung, against the decision model alone; an observer change
+  disables the stale index.
 - A kNN head built from labelled dev traces runs in shadow; its answers appear in `Step.shadow` and
   nothing it says executes.
 - Promotion and demotion rules unit-tested on synthetic decision streams; a forced spike in

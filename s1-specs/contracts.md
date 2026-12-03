@@ -472,3 +472,6 @@ Further open questions from M1:
    a hint's System 2 usage is counted in `cost.s2_usd` because no step carries it.
 5. **Reason `skill_switch`** (handoff, proposed for workspaces, harness-spec §6.2.5): another skill's
    activation fired mid-run; the packet names both skills.
+6. **Watcher events** (proposed, harness-spec §6.2.5a): stream `watch.<name>`, each event
+   `{watcher, p, state_versions, at}`; handoff reason `ensemble_disagreement` (§6.2.5a) and
+   per-judgment `binding` naming the cascade rung that answered (§9.1).
