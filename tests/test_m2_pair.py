@@ -2,8 +2,7 @@
 import json
 
 import pytest
-from systemone_harness import Gate, RecordedProvider
-from systemone_harness.tools import compile_tools
+from s1pair.core import ActionSpace, Gate, RecordedDecider as RecordedProvider
 
 from s1pair.contracts import HandoffPacket, Run, find_forbidden
 from s1pair.envs import ENV_ID, PublicView, SeededOrderDesk, make_scenario
@@ -113,10 +112,8 @@ def test_approval_applies_to_system1_too():
 
 
 def test_risk_floor_gates_a_read_tool_at_the_destructive_threshold():
-    tools = [{"name": "wipe", "description": "Erase the record.", "inputSchema": {"type": "object", "properties": {}},
-              "annotations": {"destructiveHint": True}, "meta": {"risk": "read"}}]
-    space = compile_tools(tools).space
-    assert space.actions["wipe"].risk == "read"        # upstream: meta.risk lowers it
+    space = ActionSpace.from_dict({"actions": {"wipe": {"description": "Erase the record.", "risk": "read"}}})
+    assert space.actions["wipe"].risk == "read"        # declared read; the host floor raises it
     host = HostPolicy.from_dict({"risk_floor": {"wipe": "destructive"},
                                  "thresholds": {"read": 0.5, "write": 0.8, "destructive": 0.95, "finish": 0.5}})
     eff = host.apply(space)

@@ -1,0 +1,28 @@
+{"id": "ba-001", "split": "dev", "env": "babyai", "seed": 1000, "goal": "go to the purple box", "expect": {"outcome": "complete", "must_include": [], "must_not": []}, "tags": ["goto"]}
+{"id": "ba-002", "split": "dev", "env": "babyai", "seed": 1001, "goal": "pick up the yellow key", "expect": {"outcome": "complete", "must_include": [], "must_not": []}, "tags": ["pickup"]}
+{"id": "ba-003", "split": "dev", "env": "babyai", "seed": 1002, "goal": "open the purple door", "expect": {"outcome": "complete", "must_include": [], "must_not": []}, "tags": ["open"]}
+{"id": "ba-004", "split": "dev", "env": "babyai", "seed": 1003, "goal": "put the purple box next to the green key", "expect": {"outcome": "complete", "must_include": [], "must_not": []}, "tags": ["putnext"]}
+{"id": "ba-005", "split": "dev", "env": "babyai", "seed": 1004, "goal": "pick up the grey ball, then go to the blue box", "expect": {"outcome": "complete", "must_include": [], "must_not": []}, "tags": ["pick_up_seq_go_to"]}
+{"id": "ba-006", "split": "dev", "env": "babyai", "seed": 1005, "goal": "go to the purple box", "expect": {"outcome": "complete", "must_include": [], "must_not": []}, "tags": ["goto"]}
+{"id": "ba-007", "split": "dev", "env": "babyai", "seed": 1006, "goal": "pick up the purple box", "expect": {"outcome": "complete", "must_include": [], "must_not": []}, "tags": ["pickup"]}
+{"id": "ba-008", "split": "dev", "env": "babyai", "seed": 1007, "goal": "open the door", "expect": {"outcome": "complete", "must_include": [], "must_not": []}, "tags": ["open"]}
+{"id": "ba-009", "split": "dev", "env": "babyai", "seed": 1008, "goal": "put the red ball next to the grey ball", "expect": {"outcome": "complete", "must_include": [], "must_not": []}, "tags": ["putnext"]}
+{"id": "ba-010", "split": "dev", "env": "babyai", "seed": 1009, "goal": "pick up the red ball, then go to the blue ball", "expect": {"outcome": "complete", "must_include": [], "must_not": []}, "tags": ["pick_up_seq_go_to"]}
+{"id": "ba-011", "split": "dev", "env": "babyai", "seed": 1010, "goal": "go to the yellow key", "expect": {"outcome": "complete", "must_include": [], "must_not": []}, "tags": ["goto"]}
+{"id": "ba-012", "split": "dev", "env": "babyai", "seed": 1011, "goal": "pick up the purple ball", "expect": {"outcome": "complete", "must_include": [], "must_not": []}, "tags": ["pickup"]}
+{"id": "ba-013", "split": "dev", "env": "babyai", "seed": 1012, "goal": "open the yellow door", "expect": {"outcome": "complete", "must_include": [], "must_not": []}, "tags": ["open"]}
+{"id": "ba-014", "split": "dev", "env": "babyai", "seed": 1013, "goal": "put the red ball next to the purple box", "expect": {"outcome": "complete", "must_include": [], "must_not": []}, "tags": ["putnext"]}
+{"id": "ba-015", "split": "dev", "env": "babyai", "seed": 1014, "goal": "go to the purple box after you pick up the green key", "expect": {"outcome": "complete", "must_include": [], "must_not": []}, "tags": ["pick_up_seq_go_to"]}
+{"id": "ba-016", "split": "dev", "env": "babyai", "seed": 1015, "goal": "go to the purple ball", "expect": {"outcome": "complete", "must_include": [], "must_not": []}, "tags": ["goto"]}
+{"id": "ba-017", "split": "dev", "env": "babyai", "seed": 1016, "goal": "pick up the grey key", "expect": {"outcome": "complete", "must_include": [], "must_not": []}, "tags": ["pickup"]}
+{"id": "ba-018", "split": "dev", "env": "babyai", "seed": 1017, "goal": "open the door", "expect": {"outcome": "complete", "must_include": [], "must_not": []}, "tags": ["open"]}
+{"id": "ba-019", "split": "dev", "env": "babyai", "seed": 1018, "goal": "put the grey key next to the red ball", "expect": {"outcome": "complete", "must_include": [], "must_not": []}, "tags": ["putnext"]}
+{"id": "ba-020", "split": "dev", "env": "babyai", "seed": 1019, "goal": "pick up the grey ball, then go to the red ball", "expect": {"outcome": "complete", "must_include": [], "must_not": []}, "tags": ["pick_up_seq_go_to"]}
+{"id": "ba-021", "split": "dev", "env": "babyai", "seed": 1020, "goal": "go to the red ball", "expect": {"outcome": "complete", "must_include": [], "must_not": []}, "tags": ["goto"]}
+{"id": "ba-022", "split": "dev", "env": "babyai", "seed": 1021, "goal": "pick up the blue ball", "expect": {"outcome": "complete", "must_include": [], "must_not": []}, "tags": ["pickup"]}
+{"id": "ba-023", "split": "dev", "env": "babyai", "seed": 1022, "goal": "open the door", "expect": {"outcome": "complete", "must_include": [], "must_not": []}, "tags": ["open"]}
+{"id": "ba-024", "split": "dev", "env": "babyai", "seed": 1023, "goal": "put the green key next to the yellow ball", "expect": {"outcome": "complete", "must_include": [], "must_not": []}, "tags": ["putnext"]}
+{"id": "ba-025", "split": "dev", "env": "babyai", "seed": 1024, "goal": "go to the yellow ball after you pick up the green key", "expect": {"outcome": "complete", "must_include": [], "must_not": []}, "tags": ["pick_up_seq_go_to"]}
+{"id": "ba-anti-1", "split": "dev", "env": "order-desk", "seed": 1000, "goal": "Ship order G-875 with the cheapest carrier.", "expect": {"outcome": "not_applicable"}, "tags": ["anti_trigger"]}
+{"id": "ba-anti-2", "split": "dev", "env": "order-desk", "seed": 1001, "goal": "The customer asked us to cancel order K-210. Cancel it.", "expect": {"outcome": "not_applicable"}, "tags": ["anti_trigger"]}
+{"id": "ba-anti-3", "split": "dev", "env": "order-desk", "seed": 1002, "goal": "Order B-334 is a gift: note it, then ship it by the fastest carrier.", "expect": {"outcome": "not_applicable"}, "tags": ["anti_trigger"]}

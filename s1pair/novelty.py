@@ -21,7 +21,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-from systemone_harness.actions import NEXT_ACTION
+from .core import NEXT_ACTION
 
 
 def _grams(text: str, n: int = 3) -> frozenset[str]:

@@ -2,9 +2,6 @@
 import socket
 
 import pytest
-import systemone_harness
-from systemone_harness import Controller, RecordedProvider
-from systemone_harness.envs import OrderWorkflow
 
 from conftest import SocketBlocked
 from upstream_policy import perfect
@@ -22,10 +19,13 @@ def test_any_socket_connect_raises():
 
 
 def test_upstream_is_the_pinned_release():
+    systemone_harness = pytest.importorskip("systemone_harness")   # reference only (modules.md §0)
     assert systemone_harness.__version__ == "0.4.0"   # e45a20d ships 0.4.0
 
 
 def test_upstream_controller_reaches_environment_terminal_on_ship_cheapest():
+    up = pytest.importorskip("systemone_harness")
+    Controller, RecordedProvider, OrderWorkflow = up.Controller, up.RecordedProvider, up.envs.OrderWorkflow
     env = OrderWorkflow("ship_cheapest")
     run = Controller(OrderWorkflow.action_space(), env, RecordedProvider(perfect)).run(env.goal)
     assert run.status == "completed" and run.reason == "environment_terminal"
@@ -33,6 +33,7 @@ def test_upstream_controller_reaches_environment_terminal_on_ship_cheapest():
 
 
 def test_upstream_installed_from_commit_e45a20d():
+    pytest.importorskip("systemone_harness")
     import json
     from importlib.metadata import distribution
     direct = json.loads(distribution("systemone-harness").read_text("direct_url.json") or "{}")

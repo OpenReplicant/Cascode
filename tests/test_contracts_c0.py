@@ -4,8 +4,10 @@ import json
 
 import pytest
 from pydantic import ValidationError
-from systemone_harness import (Controller, Environment, Observation, RecordedProvider, ScriptProvider)
-from systemone_harness.envs import OrderWorkflow
+
+up = pytest.importorskip("systemone_harness")   # reference: traces made by upstream's own loop (modules.md §0)
+from systemone_harness import (Controller, Environment, Observation, RecordedProvider, ScriptProvider)  # noqa: E402
+from systemone_harness.envs import OrderWorkflow  # noqa: E402
 
 from s1pair.contracts import HandoffCore, HandoffPacket, Run, find_forbidden
 from s1pair.contracts.export import schemas

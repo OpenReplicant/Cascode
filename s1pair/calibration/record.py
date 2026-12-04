@@ -20,9 +20,9 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-from systemone_harness import ActionSpace, Gate
-from systemone_harness.actions import ESCALATE, FINISH, NEXT_ACTION, Compiled
-from systemone_harness.gate import Verdict
+from ..core import ActionSpace, Gate
+from ..core import ESCALATE, FINISH, NEXT_ACTION, Compiled
+from ..core import Verdict
 
 from ..contracts.models import BoundTo, Calibration, RiskCurve, ThresholdChoice
 from .fit import IDENTITY, SCORES, Curve, choose_threshold, ece, isotonic, kfold_ece, step_scores

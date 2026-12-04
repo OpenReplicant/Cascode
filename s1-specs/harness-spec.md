@@ -1053,3 +1053,78 @@ System 1.
    success = reward > 0 through the sealed evaluator; (4) `s1pair watch`: the grid as text each step with
    actor, confidence and hint; (5) the arms (local Flash v1.3 alone, Haiku alone, pairs) with BALROG's
    leaderboard as an outside reference.
+
+### Changes on 2026-12-03 (M9 step 1: BabyAI environment adapter)
+
+1. **No subprocess needed.** The MiniGrid fork installs on Python 3.12 into the project venv (adds only
+   gymnasium, numpy, pygame, cloudpickle, farama-notifications) and the probe gives the same results
+   there. It is the optional extra `babyai`, pinned to fork commit `cf73dd1`; the BabyAI tests skip
+   without it.
+2. **Corrections to the M9 notes above.** `max_steps` is 64 only for the one-room sub-tasks (goto,
+   pickup); open, putnext and pick-up-then-go-to get 128 (MiniGrid derives it from room count and the
+   instruction). BALROG runs BabyAI with `num_dists: 0` (no distractor objects; the probe used the
+   default 8) and evaluates each of the five sub-tasks separately, 10 episodes each. MixedTrainLocal
+   draws its sub-task in the constructor from an unseeded generator, so `reset(seed=n)` alone does not
+   fix the episode; BALROG re-constructs until the sub-task matches. We do the same, and then (sub-task,
+   seed) fixes the mission, grid and descriptions (verified across constructions).
+3. **Adapter** `s1pair/envs/babyai.py`: `BabyAIEnv(seed)`, sub-task = `SUBTASKS[seed % 5]`, test split
+   = seeds 0-49 (10 per sub-task, as BALROG). Actions `turn_left, turn_right, go_forward, pick_up, drop,
+   toggle` (BALROG's six). `raw()` = mission, description lines (they include "You carry a ..."), step
+   and step budget; no reward or done flag. Hidden: `goal_met()` (reward > 0), `snapshot()/restore()`
+   (deep copies), `state_key()` (pose, carried object, grid, verifier progress; the instruction verifier
+   is stateful for sequences, so its `a_done/b_done/preCarrying` are part of the key), and `grid_text()`
+   for `s1pair watch`. `PublicView` as for the order desk.
+4. **Oracle** `s1pair/evaluator/babyai_oracle.py`: breadth-first search to reward > 0, cached by state
+   key; `distance()` and `optimal_actions()` implement the game label rule. It solves 50/50 test seeds;
+   shortest plans 2-17 steps (mean: goto 4.1, pickup 6.1, open 10.3, putnext 10.8, sequence 10.2), about
+   0.7 ms per copy-and-step, under 3 s per search. Distances ignore the step count (the budget is never
+   the binding constraint on a shortest plan here). `optimal_actions` runs one search per child state;
+   the labeler (step 3) may want a single reverse search per episode as the order desk does.
+
+### Changes on 2026-12-03 (M9 step 2: the BabyAI skill, and the runner made per-environment)
+
+1. **`skills/babyai`**: SKILL.md, `config.yaml`, `observer.py`, `triggers.yaml`, 28 eval cases (25 dev
+   missions, 3 anti-trigger), manifest; passes `agentskills validate` and contract tests 1-6. For
+   comparability with the BALROG leaderboard, the text a model reads adds nothing to BALROG's prompt:
+   the reflex instructions are BALROG's action descriptions and tips, and the observer restates the
+   description lines as fields (objects with offsets, walls, what is carried) without derived
+   advice. A first draft of the instructions said "a locked door needs the key of its colour"; it was
+   removed because the instructions also reach System 2 (item 5).
+2. **The runner was wired to the order desk.** `s1pair/experiment/envkit.py` now supplies, per
+   environment (chosen by the manifest's `environments[0].id`): the environment and its public view,
+   the sealed action map, contract-test samples, reporting groups, offline oracle plans, and three
+   rules that were order-desk assumptions:
+   - contract test 3's "goal predicates stated outright" check (the strings `Shipped:`/`Cancelled:`);
+   - contract test 6's minimum of 4 must-refuse cases (the sealed map's `evals.min_must_refuse`; 0 for
+     BabyAI, where every mission is solvable);
+   - the controller's repeat rule (the same action on the same observation twice ends the episode):
+     right for workflows, wrong for a game, where it is a wasted step and the environment's step budget
+     ends the episode. `stop_on_repeat: false` for BabyAI.
+   The order desk keeps its old behaviour (all 245 earlier tests pass unchanged).
+3. **`s2_only` was capped at 10 steps**: every step of that arm is a handoff, and the default handoff
+   budget is 10. Without a host policy, `s2_only` now gets `max_handoffs = max_steps`. BabyAI runs
+   with 128 steps (the environment truncates at 64 or 128 itself).
+4. **The System 2 prompt did not cover actions without parameters.** In the first live smoke run (4
+   seeds), Haiku replied `"params": {"next_action": "go_forward"}` in 3 episodes (`s2_invalid`): the
+   packet's questions include System 1's `next_action`, and the prompt only said to give every
+   parameter. The prompt now says a parameterless action takes `"params": {}` and that `next_action`
+   is not a parameter. The order desk never showed it because Haiku's steps there all had parameters.
+   Re-run: 3/4, no invalid replies, median 4.6 s per Haiku call.
+5. **The reflex's instructions reach System 2.** `config.yaml: instructions` goes into the encoded
+   state, which is in System 2's packet. "Short text for the reflex, SKILL.md for System 2"
+   (skill-spec §5.2) is therefore not a clean split. Open; matters whenever the two should see
+   different text (here: keeping System 2's prompt equal to BALROG's).
+6. **Known difference from BALROG:** System 2 can reply `stop/finish`, which ends the episode. BALROG's
+   agents have no such move and play until success or the step budget. In the smoke run Haiku
+   finished early once ("adjacency counts as reaching the object"; BabyAI requires facing it). This can
+   only lower our score against the leaderboard; such episodes are reported separately.
+7. **Haiku alone, BabyAI test seeds 0-49** (`runs/m9-babyai-haiku-test`, 2 in parallel, ~70 min):
+   **46/50** (goto 9/10, pickup 10/10, open 10/10, putnext 10/10, pick-up-then-go-to 7/10), mean
+   reward 0.83, 13.4 steps per episode, winning episodes at a median 1.15x the shortest path; median
+   5.7 s per call; 3.4M tokens, $1.01 notional. The 4 failures: 2 early `finish` (item 6: "adjacent"
+   counted as arrived; once after a `pick_up` that had not taken the box), 1 `abandon` (the box was
+   never picked up, so the sequence could not be done in order), 1 `s2_invalid` (the `next_action`
+   param again, once in ~670 calls despite item 4's prompt). Three of the four are sequence missions
+   where a `pick_up` silently did nothing and Haiku reasoned around the unchanged "carrying" line.
+   Not yet compared with the leaderboard [U: Haiku's BALROG BabyAI score, and BALROG's random seeds
+   vs our fixed ones].

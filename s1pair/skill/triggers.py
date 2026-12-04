@@ -14,7 +14,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from systemone_harness.objective import _literal   # pinned e45a20d: true/false/null/int/float/string
+from ..core.util import literal as _literal   # true/false/null/int/float/string
 
 _OPS = {"<": operator.lt, "<=": operator.le, ">": operator.gt, ">=": operator.ge}
 _MISSING = object()

@@ -4,7 +4,7 @@ import random
 import shutil
 
 import pytest
-from systemone_harness import Gate, RecordedProvider
+from s1pair.core import Gate, RecordedDecider as RecordedProvider
 
 from s1pair.calibration import record as calrec
 from s1pair.calibration.fit import choose_threshold, isotonic, kfold_ece, step_scores, wilson_upper

@@ -23,10 +23,11 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable
 
-from systemone_harness import ActionSpace, Gate, Observation, ProviderError, StateEncoder
-from systemone_harness.actions import ESCALATE, FINISH, GOAL_REACHED, NEXT_ACTION, Compiled
-from systemone_harness.controller import _join, _num, _state_hash   # pinned e45a20d: same repeat signature
-from systemone_harness.trace import Run, Step
+from ..core import ActionSpace, Gate, Observation, StateEncoder
+from ..core import DeciderError as ProviderError
+from ..core import ESCALATE, FINISH, GOAL_REACHED, NEXT_ACTION, Compiled
+from ..core.util import join as _join, num as _num, state_hash as _state_hash
+from ..core import Run, Step
 
 from .. import __version__
 from ..contracts.hidden import find_forbidden
@@ -67,7 +68,7 @@ class PairController:
                  encoder: StateEncoder | None = None, gate: Gate | None = None, max_steps: int = 40,
                  refusal_streak: int = 3, hidden_keys: tuple[str, ...] = (), config_version: int = 0,
                  system2=None, skill_md: str = "", max_handoffs: int = 10, host: HostPolicy | None = None,
-                 calibration=None, novelty=None):
+                 calibration=None, novelty=None, stop_on_repeat: bool = True):
         if arm not in ARMS:
             raise ValueError(f"unknown arm {arm!r}")
         if arm != "s1_only" and system2 is None:
@@ -84,6 +85,7 @@ class PairController:
         self.gate = gate or Gate(space.gate)
         self.max_steps, self.refusal_streak = max_steps, refusal_streak
         self.hidden_keys = tuple(hidden_keys)
+        self.stop_on_repeat = stop_on_repeat
         self.config_version = config_version
         self.calibration_id = None
         if calibration is not None:               # M3: thresholds apply to the calibrated score (§4)
@@ -233,7 +235,7 @@ class PairController:
 
                 refusals = finish_insist = 0
                 sig = (verdict.action, json.dumps(verdict.params, sort_keys=True, default=str), _state_hash(obs))
-                if sig == last_sig and not realtime:
+                if sig == last_sig and not realtime and self.stop_on_repeat:
                     step.note = _join(step.note, "same action on the same state as the previous step")
                     run.steps.append(step)
                     return self._end(run, "incomplete", "repeated_action", info, judgments)
@@ -415,7 +417,7 @@ class PairController:
                         return self._end(run, "completed", "s2_finished", info, extras)
                     return self._end(run, "incomplete", "s2_abandoned", info, extras)
                 sig = (action, json.dumps(step.params, sort_keys=True, default=str), _state_hash(obs))
-                if sig == last_sig:
+                if sig == last_sig and self.stop_on_repeat:
                     step.note = _join(step.note, "same action on the same state as the previous step")
                     return self._end(run, "incomplete", "repeated_action", info, extras)
                 last_sig = sig

@@ -1,0 +1,8 @@
+layer1_events:
+  env_ids: ["babyai"]
+  require_fields: [mission]
+layer2_predicates:
+  - "has mission"
+anti_triggers:
+  - goal_matches: "(?i)\\b(order|ship|carrier|invoice)\\b"
+priority: 10

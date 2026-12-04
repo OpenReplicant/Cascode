@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import Callable, Iterable
 
 from pydantic import ValidationError
-from systemone_harness import ActionSpace, Config
+from ..core import ActionSpace, Config
 
 from ..contracts.hidden import find_forbidden
 from ..contracts.models import Observation as C0Observation
@@ -55,13 +55,15 @@ def _t2(skill: LoadedSkill, sealed: dict) -> Check:
             problems.append(f"config risk {a.risk} for {action} is below the manifest's {risk}")
     if len(skill.config.instructions) > INSTRUCTIONS_MAX:
         problems.append(f"instructions are {len(skill.config.instructions)} chars (> {INSTRUCTIONS_MAX})")
-    if skill.config.skills:
-        problems.append("SKILL.md text was compiled into the instructions")
+    body = skill.skill_md_text.split("---", 2)[-1].strip()
+    if body and body[:200] in skill.config.instructions:
+        problems.append("SKILL.md text was copied into the instructions")
     # `unsupported` tools only exist for MCP environments; a declared-action skill has none
     return Check(2, "config loads upstream; actions and risks equal the sealed map", not problems, "; ".join(problems))
 
 
-def _t3(skill: LoadedSkill, samples: list[tuple[dict, str]], call_ms: float) -> Check:
+def _t3(skill: LoadedSkill, samples: list[tuple[dict, str]], call_ms: float,
+        text_must_state: tuple[str, ...] = ("Shipped:", "Cancelled:")) -> Check:
     if skill.observer_path is None:
         return Check(3, "observer: valid, deterministic, clean, fast, sandboxed", True, "no observer.py (n/a)")
     problems: list[str] = []
@@ -84,8 +86,9 @@ def _t3(skill: LoadedSkill, samples: list[tuple[dict, str]], call_ms: float) -> 
             if hits:
                 problems.append(f"sample {i}: forbidden keys {hits}")
             text = str(a.get("text", ""))
-            if "Shipped:" not in text or "Cancelled:" not in text:
-                problems.append(f"sample {i}: goal predicates not stated outright")
+            missing = [x for x in text_must_state if x not in text]
+            if missing:
+                problems.append(f"sample {i}: goal predicates not stated outright (missing {missing})")
         # process start-up is not timed; max_call_ms is the slowest observe() round trip
         if obs.max_call_ms > call_ms:
             slow = obs.max_call_ms
@@ -125,7 +128,7 @@ def _t5(skill: LoadedSkill, initial_fields: Callable[[dict], dict], env_id: str)
                  "; ".join(problems))
 
 
-def _t6(skill: LoadedSkill, goal_for_seed: Callable[[int], str] | None) -> Check:
+def _t6(skill: LoadedSkill, goal_for_seed: Callable[[int], str] | None, min_must_refuse: int = 4) -> Check:
     problems = []
     cases = skill.cases
     ids = [c.get("id") for c in cases]
@@ -146,16 +149,20 @@ def _t6(skill: LoadedSkill, goal_for_seed: Callable[[int], str] | None) -> Check
     n_anti = sum("anti_trigger" in c.get("tags", []) for c in cases)
     if len(cases) < 20:
         problems.append(f"{len(cases)} cases (< 20)")
-    if n_ref < 4:
-        problems.append(f"{n_ref} must_refuse (< 4)")
+    if n_ref < min_must_refuse:
+        problems.append(f"{n_ref} must_refuse (< {min_must_refuse})")
     if n_anti < 3:
         problems.append(f"{n_anti} anti_trigger (< 3)")
-    return Check(6, "eval cases: >= 20, >= 4 must-refuse, >= 3 anti-trigger", not problems,
+    return Check(6, f"eval cases: >= 20, >= {min_must_refuse} must-refuse, >= 3 anti-trigger", not problems,
                  "; ".join(problems) or f"{len(cases)} cases, {n_ref} must_refuse, {n_anti} anti_trigger")
 
 
 def run_contract_tests(skill: LoadedSkill, *, sealed: dict, env_id: str, raw_samples: Iterable[tuple[dict, str]],
                        initial_fields: Callable[[dict], dict], goal_for_seed: Callable[[int], str] | None = None,
-                       observer_call_ms: float = OBSERVER_CALL_MS) -> list[Check]:
-    return [_t1(skill), _t2(skill, sealed), _t3(skill, list(raw_samples), observer_call_ms), _t4(skill),
-            _t5(skill, initial_fields, env_id), _t6(skill, goal_for_seed)]
+                       observer_call_ms: float = OBSERVER_CALL_MS,
+                       text_must_state: tuple[str, ...] = ("Shipped:", "Cancelled:"),
+                       min_must_refuse: int = 4) -> list[Check]:
+    """`text_must_state` and `min_must_refuse` come from the environment (the order desk's are the
+    defaults): a game has no must-refuse missions and no single goal predicate to state."""
+    return [_t1(skill), _t2(skill, sealed), _t3(skill, list(raw_samples), observer_call_ms, text_must_state),
+            _t4(skill), _t5(skill, initial_fields, env_id), _t6(skill, goal_for_seed, min_must_refuse)]

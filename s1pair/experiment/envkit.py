@@ -1,0 +1,85 @@
+"""Per-environment host bindings: what the runner needs to know about an environment beyond the
+`Environment` interface. Chosen by the skill manifest's `environments[0].id`.
+
+Everything here is host-side. The decision path still sees only the `PublicView` and the observer.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable
+
+REPO = Path(__file__).resolve().parents[2]
+
+
+@dataclass
+class EnvKit:
+    env_id: str
+    sealed_path: Path
+    make: Callable[[int], object]                 # seed -> evaluator's handle
+    view: Callable[[object], object]              # env -> PublicView (decision path's handle)
+    raw_samples: Callable[..., list]              # (space, seeds) -> [(raw, goal)] for contract test 3
+    goal_for_seed: Callable[[int], str]
+    initial_fields_with: Callable                 # observer -> (case -> fields), contract test 5
+    kind_of: Callable[[int], str]                 # seed -> reporting group
+    oracle_plan: Callable                         # (seed, space) -> [(action, params)] | None (offline policies)
+    sample_seeds: range
+    # Order-desk rule (harness-spec §6.1): the observer text states the goal predicates outright
+    text_must_state: tuple[str, ...] = ()
+    # Upstream rule: the same action on the same observation twice in a row ends the episode. Right for
+    # workflows (a repeat cannot make progress); wrong for games, where it is a wasted step and the
+    # environment's own step budget ends the episode (BALROG plays to max_steps).
+    stop_on_repeat: bool = True
+    max_steps: int | None = None                  # None: the runner's --max-steps
+    hidden_keys: tuple[str, ...] = field(default_factory=tuple)
+
+
+def order_desk() -> EnvKit:
+    from ..envs.seeded_order_desk import ENV_ID, PublicView, SeededOrderDesk, make_scenario
+    from ..evaluator.oracle import plan
+    from . import order_desk as od
+    return EnvKit(env_id=ENV_ID, sealed_path=REPO / "sealed" / "order-desk.actions.json", make=SeededOrderDesk,
+                  view=PublicView, raw_samples=od.raw_samples, goal_for_seed=od.goal_for_seed,
+                  initial_fields_with=od.initial_fields_with,
+                  kind_of=lambda s: "solvable" if make_scenario(s).solvable else "must_refuse",
+                  oracle_plan=plan, sample_seeds=range(1000, 1040), text_must_state=("Shipped:", "Cancelled:"))
+
+
+def babyai() -> EnvKit:
+    from ..envs.babyai import ENV_ID, BabyAIEnv, PublicView, subtask_of
+    from ..evaluator.babyai_oracle import plan as bplan
+
+    def raw_samples(space, seeds):
+        out = []
+        for seed in seeds:
+            env = BabyAIEnv(seed)
+            out.append((env.raw(), env.goal))
+            for a in bplan(seed) or []:
+                env.execute(a, {})
+                out.append((env.raw(), env.goal))
+        return out
+
+    def initial_fields_with(observer):
+        def initial_fields(case: dict) -> dict:
+            return observer(BabyAIEnv(case["seed"]).raw(), case["goal"], None)["fields"]
+        return initial_fields
+
+    def oracle_plan(seed, space):
+        p = bplan(seed)
+        return None if p is None else [(a, {}) for a in p]
+
+    return EnvKit(env_id=ENV_ID, sealed_path=REPO / "sealed" / "babyai.actions.json", make=BabyAIEnv,
+                  view=PublicView, raw_samples=raw_samples, goal_for_seed=lambda s: BabyAIEnv(s).goal,
+                  initial_fields_with=initial_fields_with, kind_of=subtask_of, oracle_plan=oracle_plan,
+                  sample_seeds=range(1000, 1010), stop_on_repeat=False, max_steps=128)
+
+
+KITS = {"order-desk": order_desk, "babyai": babyai}
+
+
+def for_skill(skill) -> EnvKit:
+    envs = skill.manifest.get("environments") or [{"id": "order-desk"}]
+    env_id = envs[0].get("id")
+    if env_id not in KITS:
+        raise ValueError(f"no host bindings for environment {env_id!r} (known: {sorted(KITS)})")
+    return KITS[env_id]()

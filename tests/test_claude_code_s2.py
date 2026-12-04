@@ -34,7 +34,7 @@ def test_garbage_is_invalid_not_repaired():
 
 def test_session_error_is_a_provider_error():
     import pytest
-    from systemone_harness import ProviderError
+    from s1pair.core import DeciderError as ProviderError
     with pytest.raises(ProviderError):
         ClaudeCodeSystem2("haiku", query_fn=_fake("{}", is_error=True)).respond(PACKET, "")
 

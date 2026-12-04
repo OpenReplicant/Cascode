@@ -11,14 +11,18 @@ Done: M0-M4 offline, M3 trust, live calibration, M4 pilot. Local Flash v1.3 serv
 (from BALROG). The decisions and the verified API are in harness-spec "Changes on 2026-12-03 (M9
 decided ...)". Build in this order:
 
-1. Environment adapter for BabyAI (`BabyAI-MixedTrainLocal-v0`, seeds; MiniGrid fork
-   `git+https://github.com/BartekCupial/Minigrid.git`; try the project venv on 3.12, else run it in a
-   subprocess using `~/user_data/envs/.venv-babyai`). Probe: `scripts/m9/babyai_probe.py`.
-2. `skills/babyai/`: SKILL.md, observer (description lines → fields), 6 actions, eval cases.
+1. ~~Environment adapter~~ done: `s1pair/envs/babyai.py` (extra `babyai`, runs in the project venv on
+   3.12) and the search oracle `s1pair/evaluator/babyai_oracle.py`, 50/50 test seeds solved. See
+   harness-spec "Changes on 2026-12-03 (M9 step 1 ...)" (BALROG uses `num_dists: 0`; 64 or 128 steps).
+2. ~~`skills/babyai/`~~ done; runner made per-environment (`s1pair/experiment/envkit.py`). Haiku alone on test
+   seeds 0-49: `runs/m9-babyai-haiku-test`. Big picture (the user wants to build it next): `s1-specs/architecture.md`.
 3. Oracle labels by breadth-first search over `deepcopy(env.unwrapped)`. **Game label rule (decided): wrong = the step
    moves off every shortest path.** Success = reward > 0 (sealed evaluator).
 4. `s1pair watch`: the grid as text per step with actor (System 1 or System 2), confidence, hint. The user wants to watch it play.
 5. Arms: local Flash v1.3 alone, Haiku alone, the pairs; BALROG leaderboard (balrogai.com) as reference.
+
+Module contracts (`s1-specs/modules.md`): `s1pair/core/` replaces SystemOneHarness, parity proven;
+upstream is only the `reference` extra now. Next there: modules.md §9 departures, then the profile.
 
 Later rungs: BALROG TextWorld, then a browser task that tests propose-then-select (the
 discrete-action limit, harness-spec "Note on scope (2026-12-03)"). The user wants a write-up of what this
@@ -30,7 +34,9 @@ Open: ε per risk level stays at the defaults for now; `p_choice` on uncalibrate
 
 - Tests are offline: `.venv/bin/pytest -q` (sockets blocked, no keys). Live runs are separate
   `s1pair run --live ...` commands, never part of pytest.
-- SystemOneHarness is pinned at `e45a20d` and used as a library; do not fork or edit it.
+- SystemOneHarness (pinned `e45a20d`) is being phased out (the user, 2026-12-03): our own module
+  contracts (`s1-specs/modules.md`, `s1pair/core/`) replace it, implemented our own way. Never edit the
+  installed copy; while it is still installed, use it only as a reference and for parity tests.
 - Reward, `goal_met`, labels and eval expectations never reach a decision state, packet or prompt.
 - Items tagged [P] or [U] in the specs are proposals or unverified: flag what turns out wrong in the
   spec's Changes section instead of working around it silently.

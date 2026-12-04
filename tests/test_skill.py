@@ -61,7 +61,7 @@ def test_sealed_map_mismatch_fails_contract_test_2(tmp_path):
 
 def test_the_reflex_never_gets_skill_md_compiled_in():
     skill = load(DEFAULT_SKILL)
-    assert skill.config.skills == []
+    assert not hasattr(skill.config, "compile_skills")        # our Config cannot compile SKILL.md in at all
     assert "## System 1 reflex" not in skill.space.instructions and "---" not in skill.space.instructions
     assert len(skill.space.instructions) <= 1500
 

@@ -64,7 +64,7 @@ class ClaudeCodeSystem2:
         return text, usage, model, ms
 
     def respond(self, packet: dict, skill_md: str) -> dict:
-        from systemone_harness import ProviderError
+        from ..core import DeciderError as ProviderError
         prompt = self.prompt(packet, skill_md)
         self.last_prompt = prompt
         t0 = time.time()

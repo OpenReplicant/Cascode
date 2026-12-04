@@ -13,7 +13,7 @@ from pathlib import Path
 import yaml
 from skills_ref.parser import parse_frontmatter
 from skills_ref.validator import validate as skills_ref_validate
-from systemone_harness import ActionSpace, Config
+from ..core import ActionSpace, Config
 
 from .triggers import Triggers
 

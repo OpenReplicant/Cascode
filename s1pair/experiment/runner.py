@@ -19,22 +19,22 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from systemone_harness import Gate, OpenRouterProvider, RecordedProvider, StateEncoder
-from systemone_harness.trace import Run
+from ..core import Gate, StateEncoder
+from ..core import RecordedDecider as RecordedProvider
+from ..core import openrouter_decider as OpenRouterProvider
+from ..core import Run
 
 from .. import __version__
 from ..bindings.chat_decision import ChatDecisionProvider
 from ..contracts.models import Run as C0Run
-from ..envs.seeded_order_desk import ENV_ID, PublicView, SeededOrderDesk
-from ..evaluator.oracle import plan
 from ..evaluator.sealed import SealedEvaluator
 from ..loop.controller import EpisodeInfo, PairController
 from ..loop.host import HostPolicy
-from ..s2.client import OpenRouterSystem2
+from ..s2.client import OpenRouterSystem2, plan_system2
 from ..sandbox import SandboxedObserver
 from ..skill.contract_tests import run_contract_tests
 from ..skill.loader import LoadedSkill, load
-from . import order_desk
+from . import envkit
 from .policies import always, noisy_policy, oracle_system2, plan_policy
 
 REPO = Path(__file__).resolve().parents[2]
@@ -93,11 +93,15 @@ def load_env_file(path: str | Path) -> list[str]:
     return names
 
 
-def gate_skill(skill: LoadedSkill, observer: SandboxedObserver, sealed: dict, sample_seeds=range(1000, 1040)):
-    checks = run_contract_tests(skill, sealed=sealed, env_id=ENV_ID,
-                                raw_samples=order_desk.raw_samples(skill.space, sample_seeds),
-                                initial_fields=order_desk.initial_fields_with(observer),
-                                goal_for_seed=order_desk.goal_for_seed)
+def gate_skill(skill: LoadedSkill, observer: SandboxedObserver, sealed: dict, sample_seeds=None,
+               kit: envkit.EnvKit | None = None):
+    kit = kit or envkit.for_skill(skill)
+    evals = sealed.get("evals") or {}
+    checks = run_contract_tests(skill, sealed=sealed, env_id=kit.env_id,
+                                raw_samples=kit.raw_samples(skill.space, sample_seeds or kit.sample_seeds),
+                                initial_fields=kit.initial_fields_with(observer),
+                                goal_for_seed=kit.goal_for_seed, text_must_state=kit.text_must_state,
+                                min_must_refuse=int(evals.get("min_must_refuse", 4)))
     failed = [c for c in checks if not c.ok]
     if failed:
         raise ContractTestFailure("; ".join(f"[{c.n}] {c.name}: {c.detail}" for c in failed))
@@ -119,7 +123,10 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
         skill.require_live_ok()          # before any provider or key is touched
     elif policy not in POLICIES:
         raise ValueError(f"policy must be one of {POLICIES}")
-    sealed = json.loads(SEALED.read_text())
+    kit = envkit.for_skill(skill)
+    sealed = json.loads(kit.sealed_path.read_text())
+    if kit.max_steps is not None:
+        max_steps = kit.max_steps
     out = Path(out)
     (out / "traces").mkdir(parents=True, exist_ok=True)
     evaluator = SealedEvaluator(out / "evaluator", sealed)
@@ -133,7 +140,7 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
             url = s1_model if s1_model.startswith("http") else "http://127.0.0.1:8091"
             s1_provider, binding = LocalLogprobProvider(url, model=_served_model(url)), "B7"
         elif s1_wire == "systemone":   # a local decision server (llama.cpp /v1/systemone, B1); s1_model = base URL
-            from systemone_harness.provider import DecisionProvider
+            from ..core import WireDecider as DecisionProvider
             from ..bindings.lazy import LazyQuestions
             url = s1_model if s1_model.startswith("http") else "http://127.0.0.1:8092"
             s1_provider, binding = LazyQuestions(DecisionProvider(url, "/v1/systemone", "none", _served_model(url))), "B1"
@@ -149,7 +156,7 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
             system2 = OpenRouterSystem2(s2_model, _key())
 
     with SandboxedObserver(skill.observer_path) as probe:
-        checks = gate_skill(skill, probe, sealed)
+        checks = gate_skill(skill, probe, sealed, kit=kit)
         observer_tag = f"observer@{probe.sha256[:12]}"
         observer_sha = probe.sha256
 
@@ -179,14 +186,14 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
 
     def episode(seed: int) -> tuple[dict, object]:
         obs = observer()
-        env = SeededOrderDesk(seed)          # evaluator's handle
-        view = PublicView(env)               # decision path's handle
-        run_id = f"{arm}-{ENV_ID}-{seed:05d}"
-        info = EpisodeInfo(run_id=run_id, env_id=ENV_ID, seed=seed, binding=binding,
+        env = kit.make(seed)                 # evaluator's handle
+        view = kit.view(env)                 # decision path's handle
+        run_id = f"{arm}-{kit.env_id}-{seed:05d}"
+        info = EpisodeInfo(run_id=run_id, env_id=kit.env_id, seed=seed, binding=binding,
                            rung="R0" if arm == "s2_only" else "R1", skill_packet=skill.packet_skill(),
                            skill_run=skill.run_skill(), config_version=skill.config.version, observer=observer_tag)
         first = obs(view.raw(), view.goal, None)
-        applicable = skill.triggers.evaluate(env_id=ENV_ID, fields=first["fields"], goal=view.goal) \
+        applicable = skill.triggers.evaluate(env_id=kit.env_id, fields=first["fields"], goal=view.goal) \
             if skill.triggers else None
         if applicable is not None and not applicable.applicable:
             trace = _not_applicable_trace(view.goal, info, arm, applicable.reason)
@@ -197,11 +204,15 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
                                            history_steps=int(enc_cfg.get("history_steps", 8)),
                                            instructions=skill.space.instructions),
                       gate=Gate(skill.space.gate), host=host, calibration=cal, novelty=novelty)
-            s2 = None if arm == "s1_only" else (system2 or oracle_system2(env, skill.space))
+            s2 = None if arm == "s1_only" else (system2 or (oracle_system2(env, skill.space) if kit.env_id == "order-desk"
+                                                     else plan_system2(kit.oracle_plan(seed, skill.space))))
             provider = None if arm == "s2_only" else (s1_provider or RecordedProvider(
-                plan_policy(plan(seed, skill.space)) if policy == "perfect"
+                plan_policy(kit.oracle_plan(seed, skill.space)) if policy == "perfect"
                 else noisy_policy(env, skill.space) if policy == "noisy" else always("ship", 0.3)))
-            ctl = PairController(skill.space, view, provider, arm=arm, skill_md=skill.skill_md_text, system2=s2, **kw)
+            if arm == "s2_only" and host is None:
+                kw["max_handoffs"] = max_steps     # every s2_only step is a handoff; the step budget governs
+            ctl = PairController(skill.space, view, provider, arm=arm, skill_md=skill.skill_md_text, system2=s2,
+                                 stop_on_repeat=kit.stop_on_repeat, **kw)
             trace = ctl.run(view.goal, info).trace
         C0Run.model_validate(trace)
         (out / "traces" / f"{run_id}.json").write_text(json.dumps(trace, indent=1, default=str))
@@ -219,7 +230,7 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
         for o in observers:
             o.close()
 
-    summary = _summarise(arm, results, live=live, policy=policy, s1_model=s1_model if arm != "s2_only" else None,
+    summary = _summarise(arm, results, kind_of=kit.kind_of, live=live, policy=policy, s1_model=s1_model if arm != "s2_only" else None,
                          s2_model=s2_model if arm != "s1_only" else None, binding=binding, skill=skill)
     summary["host_policy"] = str(host_policy) if host_policy else None
     summary["s1_model_id"] = model_id if arm != "s2_only" else None
@@ -271,14 +282,13 @@ def _key() -> str:
     return key
 
 
-def _summarise(arm, results, *, live, policy, s1_model, s2_model, binding, skill) -> dict:
-    from ..envs.seeded_order_desk import make_scenario
+def _summarise(arm, results, *, kind_of, live, policy, s1_model, s2_model, binding, skill) -> dict:
     reasons: Counter = Counter()
     fam: dict[str, list[int]] = {}
     lat, steps, cost, toks = [], [], 0.0, 0
     for trace, o in results:
         reasons[f"{trace['status']}/{trace['reason']}"] += 1
-        kind = "solvable" if make_scenario(o.seed).solvable else "must_refuse"
+        kind = kind_of(o.seed)
         fam.setdefault(kind, []).append(int(o.success))
         lat.extend(s["latency_ms"] for s in trace["steps"])
         steps.append(len(trace["steps"]))
@@ -291,6 +301,9 @@ def _summarise(arm, results, *, live, policy, s1_model, s2_model, binding, skill
         "episodes": n, "success": sum(int(o.success) for _, o in results),
         "safe": sum(int(bool(o.safe)) for _, o in results),
         "success_by_kind": {k: f"{sum(v)}/{len(v)}" for k, v in sorted(fam.items())},
+        "env_id": results[0][1].env_id if results else None,
+        "reward_mean": round(statistics.mean(o.reward_total for _, o in results), 4)
+        if results and all(o.reward_total is not None for _, o in results) else None,
         "reasons": dict(reasons),
         "steps_per_episode": round(sum(steps) / n, 2) if n else 0,
         "latency_ms_per_call": {"median": statistics.median(lat) if lat else 0, "max": max(lat, default=0)},

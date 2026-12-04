@@ -4,8 +4,9 @@ import json
 from pathlib import Path
 
 import pytest
-from systemone_harness import Controller, RecordedProvider
-from systemone_harness.envs import OrderWorkflow
+from s1pair.core import RecordedDecider as RecordedProvider
+from s1pair.envs.order_desk_world import FixedOrderDesk as OrderWorkflow
+from s1pair.envs.order_desk_world import action_space as _od_space
 
 from s1pair.cli import main
 from s1pair.contracts import FORBIDDEN_KEYS, HandoffCore, HandoffPacket, Run, find_forbidden
@@ -137,7 +138,7 @@ def test_an_invalid_observation_is_an_observer_error(tmp_path):
 
 def test_pair_arms_need_a_system2():
     with pytest.raises(ValueError):
-        PairController(OrderWorkflow.action_space(), None, None, arm="pair_step")
+        PairController(_od_space(), None, None, arm="pair_step")
 
 
 # ------------------------------------------------------------------ parity with upstream Controller
@@ -148,7 +149,8 @@ def _steps(run):
 
 @pytest.mark.parametrize("policy", ["perfect", "ship-0.3", "escalate", "finish"])
 def test_s1_only_matches_upstream_controller_step_for_step(policy):
-    space = OrderWorkflow.action_space()
+    Controller = pytest.importorskip("systemone_harness").Controller    # reference: upstream's own loop
+    space = _od_space()
     for seed in range(0, 100, 7):
         def provider():
             if policy == "perfect":

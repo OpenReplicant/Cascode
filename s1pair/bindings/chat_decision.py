@@ -19,8 +19,8 @@ import re
 import time
 
 import httpx
-from systemone_harness import ProviderError
-from systemone_harness.provider import Decision
+from ..core import DeciderError as ProviderError
+from ..core import Decision
 
 OPENROUTER_CHAT = "https://openrouter.ai/api/v1/chat/completions"
 

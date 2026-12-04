@@ -14,7 +14,7 @@ import bisect
 import math
 from dataclasses import dataclass
 
-from systemone_harness.actions import NEXT_ACTION
+from ..core import NEXT_ACTION
 
 SCORES = ("confidence", "p_choice")
 

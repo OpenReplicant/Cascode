@@ -2,7 +2,8 @@
 import json
 
 import httpx
-from systemone_harness.envs import OrderWorkflow
+from s1pair.envs.order_desk_world import FixedOrderDesk as OrderWorkflow  # noqa: E402
+from s1pair.envs.order_desk_world import action_space as _od_space  # noqa: E402
 
 from s1pair.bindings.local_logprob import LocalLogprobProvider, _letter_probs
 
@@ -14,7 +15,7 @@ def test_letter_probs_merge_spaced_tokens_and_floor_missing_letters():
 
 
 def test_decide_is_lazy_and_answers_only_what_the_gate_reads():
-    space = OrderWorkflow.action_space()
+    space = _od_space()
     wf = OrderWorkflow("ship_cheapest")
     wf.reset("ship it")
     compiled = space.compile(wf.observe().candidates)

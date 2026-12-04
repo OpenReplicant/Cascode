@@ -1,7 +1,7 @@
 """Host bindings of the order desk for contract tests: raw samples and first observations."""
 from __future__ import annotations
 
-from systemone_harness import ActionSpace
+from ..core import ActionSpace
 
 from ..envs.seeded_order_desk import SPLITS, SeededOrderDesk, make_scenario
 from ..evaluator.oracle import plan

@@ -24,8 +24,8 @@ import string
 import time
 
 import httpx
-from systemone_harness import ProviderError
-from systemone_harness.provider import Decision
+from ..core import DeciderError as ProviderError
+from ..core import Decision
 
 LETTERS = string.ascii_uppercase
 SYSTEM = ("You are the fast decision component of an agent. Read the state and answer the question by "

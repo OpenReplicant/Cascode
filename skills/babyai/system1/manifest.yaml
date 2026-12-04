@@ -1,0 +1,38 @@
+spec: 0-draft
+skill_md_sha256: 7bd5ed520608e877cade4b5e4c92251fbeadcf420ddcc352be872eb6bda6f076
+assets:
+  config.yaml:
+    sha256: 9640e5030d7301f27bece016e41719104c44de7615bf2c6aae9542f3864ca8a4
+    derived_from: 7bd5ed520608e877cade4b5e4c92251fbeadcf420ddcc352be872eb6bda6f076
+    author: llm
+  evals/cases.jsonl:
+    sha256: 304d13d3d152ffd6dd9921299368e24091c8fae4a20a69e9364399f9af0b2147
+    derived_from: 7bd5ed520608e877cade4b5e4c92251fbeadcf420ddcc352be872eb6bda6f076
+    author: llm
+  observer.py:
+    sha256: 8e8b250f22417e3c87fba7a5759c4670a434b198b58ae6f6fa8ff8ff135ec70b
+    derived_from: 7bd5ed520608e877cade4b5e4c92251fbeadcf420ddcc352be872eb6bda6f076
+    author: llm
+    language: python
+    entry: observe
+  triggers.yaml:
+    sha256: b7752915bd04317f005ec5bd3d456ef25d038bcb5cda1ce9d7b13d43dbeab671
+    derived_from: 7bd5ed520608e877cade4b5e4c92251fbeadcf420ddcc352be872eb6bda6f076
+    author: llm
+environments:
+- id: babyai
+  kind: harness-builtin
+  ref: s1pair.envs.babyai.BabyAIEnv
+risk:
+  turn_left: read
+  turn_right: read
+  go_forward: read
+  pick_up: read
+  drop: read
+  toggle: read
+decision:
+  question_types:
+  - choice
+  - noul
+  bindings_tested:
+  - B2

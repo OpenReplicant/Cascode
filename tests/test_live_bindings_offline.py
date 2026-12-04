@@ -4,8 +4,9 @@ import json
 
 import httpx
 import pytest
-from systemone_harness import Gate, ProviderError
-from systemone_harness.envs import OrderWorkflow
+from s1pair.core import DeciderError as ProviderError, Gate
+from s1pair.envs.order_desk_world import FixedOrderDesk as OrderWorkflow  # noqa: E402
+from s1pair.envs.order_desk_world import action_space as _od_space  # noqa: E402
 
 from s1pair.bindings.chat_decision import ChatDecisionProvider, normalise
 from s1pair.contracts import HandoffPacket, Run, find_forbidden
@@ -18,7 +19,7 @@ from s1pair.s2.client import OpenRouterSystem2, ScriptedSystem2
 from s1pair.sandbox import SandboxedObserver
 from s1pair.skill.loader import load
 
-SPACE = OrderWorkflow.action_space()
+SPACE = _od_space()
 
 
 def _chat_reply(content, cost=0.0):

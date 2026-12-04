@@ -3,13 +3,14 @@
 Design: `s1-specs/` (extracted from `s1-specs-bundle.zip`; amended where the build found the spec
 wrong, see the "Changes" sections at the end of each file, latest "M3").
 
-Depends on SystemOneHarness pinned at `e45a20d` (not forked or edited), used as a library: action-space
-compiler, gate, encoder, decision-wire provider, trace types. `s1pair/loop/controller.py` is the loop.
+Own module contracts in `s1pair/core/` (`s1-specs/modules.md`): environment, action-space compiler, gate,
+encoder, decision wire, trace. They replaced SystemOneHarness (`e45a20d`), which is now only the optional
+`reference` extra for parity tests. `s1pair/loop/controller.py` is the loop.
 
 ## Offline (no keys, sockets blocked in tests)
 
 ```sh
-uv venv .venv -p 3.12 && uv pip install -p .venv -e ".[dev,claude]"
+uv venv .venv -p 3.12 && uv pip install -p .venv -e ".[dev,claude,babyai]"   # add ,reference for the parity tests
 .venv/bin/pytest -q
 .venv/bin/s1pair run --arm s1_only   --seeds 0-99 --policy perfect  --out runs/perfect
 .venv/bin/s1pair run --arm pair_step --seeds 0-99 --host-policy sealed/host-policy.yaml --out runs/pair
@@ -96,3 +97,9 @@ MODEL=~/user_data/models/pplx-decider-flash-v1.3-v4-noncausal-Q8_0.gguf scripts/
 | Flash v1.3 (local), calibrated at ε 0.01, 50 seeds | Haiku, `pair_step` | 50/50, 0.40 Haiku calls per episode (`s2_only`: 50/50, 3.06), 0 confident errors |
 | none | Nemotron 3.5 Super VL (free) | 76 (24 failures were rate limits) |
 | Gemma 4 26B-A4B letter logprobs (local), 12 seeds | Haiku via Claude plan | 12/12 (System 2 took most steps) |
+
+## Results so far (BabyAI from BALROG, test seeds 0-49, 10 per sub-task)
+
+| System 1 | System 2 | Success |
+|---|---|---|
+| none | Haiku (`claude-code/haiku`) | 46/50, mean reward 0.83, 5.7 s per call |

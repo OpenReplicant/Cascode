@@ -1,0 +1,224 @@
+# The big picture: composable environments, a dual-process core, and a manager loop [P]
+
+Status: proposal, written 2026-12-03 after M9 step 1. Nothing in M0-M9 depends on it. The user wants
+to build this next, alongside an environment with realtime speech in and out. Tags as in the other
+specs: [P] proposal, [U] unverified, [R] research.
+
+## 1. One idea: everything is an environment
+
+The upstream contract is small: an environment can be observed (`observe() -> Observation` with
+text, fields, candidates, terminal, realtime) and acted on (`execute(action, params) -> Result`).
+The harness already treats the order desk and BabyAI this way. The proposal is to apply the same
+contract at every level:
+
+- A **world** (a game, a warehouse, a running software system, a conversation) is an environment.
+- A **port** that connects to a world (a gym wrapper, an MCP server, a browser, a microphone and a
+  speaker) is an environment too: it observes raw events and executes payloads.
+- **The agent itself is an environment for the level above it.** Observing an agent means reading its
+  traces, handoffs, confidence and outcomes. Acting on it means changing its skill, observer,
+  thresholds or knowledge. This is the user's framing ("the agent is an environment interfacing with
+  external environments"), and it is what lets one loop manage another.
+
+With one contract, modules can be moved around: a small test environment isolates one capability,
+and larger environments are built by wiring the same modules together.
+
+## 2. The modules
+
+| Module | Contract | What it is | Exists today |
+|---|---|---|---|
+| **Port** | raw events in, payloads out | a connection to a world: sensors and actuators | `BabyAIEnv`, `SeededOrderDesk` (built in); upstream MCP and browser environments |
+| **Observer** | `observe(raw, goal, prev) -> Observation` | perception: raw events into fields and candidates; pure, sandboxed | `skills/*/system1/observer.py` |
+| **Actuator** | `(action, params) -> payload` | turns a chosen action into what the port accepts | spec only (contract test 4) |
+| **Skill** | SKILL.md + `system1/` assets + manifest | procedural memory: how to act in a kind of world, portable between hosts | `skills/order-desk`, `skills/babyai` |
+| **System 1** | `decide(state, questions) -> probabilities` | a fast decision model choosing among offered options | Decider Flash v1.3 local, letter-logprob GGUFs |
+| **Gate** | probabilities + risk level -> run / refuse / hand off | trust: calibrated thresholds per risk level, error bounds | `s1pair/calibration/`, host policy |
+| **System 2** | `respond(packet, skill_md) -> step / hint / stop` | slow deliberation on handoffs, hints and audits | Haiku through the Agent SDK, OpenRouter models |
+| **Evaluator** | sealed: outcomes and labels the agent never reads | the grader | `s1pair/evaluator/` |
+| **Knowledge** | query / assert / retract, with provenance | what the agent knows about this world | missing (the user's graph agent) |
+| **Manager** | a loop over the agent as an environment | monitor, analyze, plan and execute changes to the agent | designed upstream as the **dual loop** (SystemOneHarness `docs/dual-loop.md`; run once end to end on Super Mario, 1 of 3 passes to 2 of 3 with one instruction change); its platform half lives in HarnessRouter, not in the library we pin; not wired here |
+
+## 3. How it fits together: two loops
+
+```
+                 ┌──────────── Manager (MAPE-K over the agent) ─────────────┐
+                 │  Monitor: traces, handoffs, refusals, outcomes (dev only) │
+                 │  Analyze: failure clusters, novelty, stale assets         │
+                 │  Plan:    System 2 or a coding agent drafts a change      │
+                 │  Execute: contract tests -> shadow runs -> promote        │
+                 └───────────────▲───────────────────────────┬──────────────┘
+                                 │ observe the agent         │ change skill / observer /
+                                 │                           │ thresholds / knowledge
+  ┌──────────────────────────────┴───────────────────────────▼──────────────────────┐
+  │ Agent                                                                           │
+  │  Port ─raw─► Observer ─state─► System 1 ─p─► Gate ─run─► Actuator ─► Port       │
+  │                 ▲                             │ refuse / hand off               │
+  │                 │ query                       ▼                                 │
+  │             Knowledge ◄──assert (gated)── System 2                              │
+  └─────────────────────────────────────────────────────────────────────────────────┘
+                                 ▲
+         Evaluator (sealed): reads the world and the traces, writes outcomes and labels.
+         Neither loop can read or change it.
+```
+
+**The inner loop** is what the harness is today: perceive, decide fast, gate on calibrated
+confidence and risk, hand hard steps to System 2.
+
+**The outer loop is a MAPE-K manager** (Monitor, Analyze, Plan, Execute over Knowledge), the
+architecture of autonomic computing. Its managed system is the inner agent: its skill, observer,
+actuator, thresholds and knowledge. The specs already contain its parts without the loop: distill
+(harness-spec §8.1) is Plan, contract tests (§8.2) and shadow runs are the safety check on Execute,
+and the ladder is promotion. What turns them into a loop is a trigger. An `observer_error`, a cluster
+of handoffs with the same reason, or failing dev episodes starts a repair job, rather than only
+handing a single step to System 2.
+
+**The same manager can manage an external software system.** That is the user's planned MAPE-K agent
+over a mapped software system. With the graph agent as its Knowledge, the software system is just
+another port. The harness supplies what such managers usually lack: trust in Execute (calibrated,
+risk-gated actions, deferral to a slower decider, audits) and a grader the agent cannot touch (the
+system's tests and service-level checks, sealed).
+
+**The one fixed rule across both loops:** whatever grades the agent stays outside its reach. The
+agent may write its own observer, skill and knowledge; it may never write or read its evaluator, its
+labels or its held-out seeds. Off-the-shelf benchmarks matter for this reason: they bring their own
+grader.
+
+### Two different "duals"
+
+**Dual loop** (upstream) is about *improvement over time*: an outer reasoning harness tunes an inner
+harness's configuration (what the model is told and shown, what it may do, its pace), one change per
+version, validated with the inner model's own runs, recorded in a ledger. **Dual process** (this
+repo) is about *each step*: a fast decision model acts when its calibrated confidence clears the gate
+for that risk level, and hands the step to a slower model otherwise. Upstream has only a stub of the
+second (a refused step ends the run `incomplete` with a `handoff` record). The two are orthogonal and
+compose: the manager in the diagram above *is* the dual loop, and its inner harness is the dual-process
+agent. Upstream's three boundaries match ours: the world's truth is not configuration; nothing in
+configuration chooses for the model; every version is reversible and attributed.
+
+## 4. Memory, by kind
+
+"There are many ways to do memory." Each kind has a home in the module table. The design questions
+are the same for all of them: who writes, when it is read, how a write is checked, and how it goes stale.
+
+| Kind | Home | Writer | Read when | Status |
+|---|---|---|---|---|
+| Working | encoder history (last N steps) | the loop | every decision | exists |
+| Episodic | traces (files) | the loop | never, so far | written, not read back |
+| Semantic | Knowledge graph | System 2 / manager, gated | observer queries; System 2 packets | missing |
+| Procedural | skills | manager (distill), gated by contract tests | every episode | exists, hand-written |
+| Meta (knowing what it knows) | calibration records, bound to the model | manager, from labelled dev runs | every gate decision | exists |
+
+Rules carried over from the skill design: System 1 never writes memory. A write is an action with a
+risk level (assert a fact = write; change the ontology = destructive). Every fact records its source
+and when it was checked (the "catalogs" idea in research-world-modeler.md), so stale facts get low
+confidence and trigger a re-check rather than an answer. Consolidation (traces into facts, facts
+into skill patches) is distillation on a slower timescale.
+
+First test [P]: BabyAI's spatial memory. The agent sees a 7x7 window, and "open the yellow door"
+needs it to remember where the key was. A small graph (objects, positions updated from its own
+moves, "key opens door") is measurable as success with and without it on the same seeds. The graph
+can also predict the next observation, scored by a sealed evaluator (research-world-modeler.md, hard
+problem 2).
+
+## 5. Realtime speech in and out [P]
+
+Speech is a port, not a separate system. Upstream already has the flag: `Observation.realtime`, "the
+world moves whether or not a decision is made". The controller treats a refused decision as a tick,
+not a stop, and keeps history short.
+
+- **Sensors:** streaming speech recognition gives events: partial transcript, end of utterance,
+  the user starting to speak while the agent talks (barge-in), silence length.
+- **Actions:** `speak(text)`, `stop_speaking`, `backchannel` ("mm-hm"), `wait`, plus the task's own
+  actions. Speaking to a person is outward-facing, so `speak` gets a risk level above read.
+- **The division of labour fits dual-process well.** System 1 does turn-taking: whether to speak now,
+  wait, back off when interrupted, or backchannel. These are small choices among offered options,
+  made often. System 2 writes what to say. This is **propose-then-select** (harness-spec "Note on
+  scope (2026-12-03)"): System 2 or a generator drafts k utterances, and System 1 chooses and gates.
+  Free text never comes from System 1.
+- **Latency is the hard constraint.** Turn-taking needs responses well under a second. Local Flash
+  v1.3 takes about 1.4-1.5 s per decision on the GTX 1070, so it is too slow as is. Options: a smaller
+  or distilled System 1 for turn-taking only, decisions on partial transcripts before the utterance
+  ends, or precomputed choices that wait for a trigger. [U: measure before choosing.]
+- **Grader:** a scripted simulated user with sealed expectations (when a reply is due, when an
+  interruption must stop speech, what the task outcome should be). Speech recognition and speech
+  synthesis can be replaced by text in tests, so the decision part is testable offline and the
+  audio part separately.
+
+## 6. Small environments, then composition [P]
+
+Each small environment isolates one capability, with its own grader:
+
+| Environment | Tests | Grader | Status |
+|---|---|---|---|
+| Order desk | refusals, irreversible actions, risk gating | goal check + must-refuse rule | done (saturated for Flash v1.3) |
+| BabyAI (BALROG) | partial observability, spatial memory, long horizons | reward > 0, BFS oracle labels | M9, in progress |
+| TextWorld (BALROG) | carrying a distilled skill to a new world | game score | next rung |
+| Turn-taking toy | realtime decisions, interruption, timing | simulated user with sealed expectations | proposed |
+| Browser task | open action spaces, propose-then-select | task success | later rung |
+| Mapped software system | MAPE-K, graph knowledge, safe Execute | tests and service-level checks | the user's target |
+
+Then compose: **the order desk by voice** = the order-desk world + the speech port + both skills.
+It tests whether modules move without rewrites: the same order-desk skill should work when its goal
+arrives as speech instead of text, and the turn-taking skill should work whatever the task behind it.
+
+For this, a skill must bind to **port capabilities**, not to one environment id. Today the manifest
+says `environments: [{id: babyai}]`. A composable manifest would say what it needs ("text
+descriptions of a grid view"; "speech events in, speak out"; "an order-state record"). A host would
+then wire any port that provides those capabilities.
+
+## 7. What M9 says so far about the System 1 skills standard
+
+Porting the standard to a second environment (BabyAI) was the first real test of the skill format.
+
+**Held up without changes:** SKILL.md plus `system1/` assets with manifest hashes and staleness;
+the sandboxed, pure observer; the sealed action map; risk levels; contract tests as a gate before
+any episode. The BabyAI skill uses the same format, passes `agentskills validate`, and ran end to end
+offline on the first try.
+
+**Order-desk assumptions were baked in**, and each surfaced on day one:
+1. Contract test 3 required the observer text to contain "Shipped:" and "Cancelled:".
+2. Contract test 6 required at least 4 must-refuse cases. Every BabyAI mission is solvable.
+3. The controller ends an episode when the same action repeats on the same observation. That's right
+   for a workflow, wrong for a game, where it's a wasted step and the environment's own budget ends
+   the episode.
+4. In the System-2-only arm every step counts as a handoff, and the handoff budget (10) silently capped
+   episodes at 10 steps.
+5. The System 2 prompt assumed every action has parameters. Haiku put `next_action` into the params
+   of parameterless moves and 3 of 4 smoke episodes ended invalid.
+6. System 2 can declare "finish". In a workflow that is a real decision; in a game the environment
+   decides when the episode is over.
+
+These are now per-environment settings (`s1pair/experiment/envkit.py`, and the sealed map's `evals`).
+The lesson for the standard: **a skill needs a host-side environment profile** that declares the
+episode shape: workflow, game or realtime; whether refusal is ever correct; what ends an episode; and
+which predicates the observer must state.
+
+**Gaps the bigger picture exposes:**
+- **The reflex's instructions reach System 2.** `config.yaml: instructions` goes into the encoded
+  state, which System 2's packet carries. So "short text for the reflex" and "full text for System 2"
+  are not separated. Found while keeping the BabyAI prompt equal to BALROG's.
+- **No memory slot.** The observer gets `prev` (one step back). The standard has no place to declare a
+  dependency on knowledge or persistent memory, and nothing to bind it to (as calibration is bound to
+  a model).
+- **No timing budget per decision.** Realtime skills need one (turn-taking under a second); the
+  standard only limits the observer's call time.
+- **Binding to environment ids, not capabilities** (section 6).
+- **Authorship.** The manifest already allows `author: llm | gepa`, and every asset records which
+  SKILL.md it was derived from. So the standard anticipates machine-written skills, but nothing in the
+  harness writes one yet. Distill is the standard's real test: if System 2 can produce a skill that
+  passes the gate for a world it has not seen, the format is doing its job.
+
+## 8. A build order [P]
+
+1. Finish the M9 measurements on BabyAI (Haiku alone, then the pairs) with the hand-written skill, as
+   the baseline everything else is compared to.
+2. **Module contracts (c1):** port, observer, actuator and environment profile as written contracts,
+   with the order desk and BabyAI as the two reference implementations.
+3. **Turn-taking toy environment** with text standing in for audio, then the audio port.
+4. **Distill as the first manager job:** System 2 writes `skills/babyai` from scratch; compare it with
+   the hand-written one.
+5. **Knowledge module:** the graph agent as BabyAI's spatial memory, measured with and without.
+6. **Compose:** the order desk by voice.
+7. TextWorld, to check that 4 and 5 carry over unchanged. Then the mapped software system.
+
+Scope note: items 2-6 touch things CLAUDE.md lists as frozen ("the ladder", "GEPA") only in their
+smallest form (one repair loop, dev seeds only, no GEPA library). The user decides when to unfreeze them.

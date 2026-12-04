@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Callable
 
 import yaml
-from systemone_harness import ActionSpace
+from ..core import ActionSpace
 
 RISK_ORDER = {"read": 0, "write": 1, "destructive": 2}
 KEYS = {"risk_floor", "require_approval", "approval_source", "thresholds", "budgets", "realtime_read_override",

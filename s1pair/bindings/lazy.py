@@ -4,7 +4,7 @@ next_action first, then the chosen action's `<action>__*` questions, and goal_re
 the choice is `finish`. Skipped keys are listed in raw["skipped"]."""
 from __future__ import annotations
 
-from systemone_harness.provider import Decision
+from ..core import Decision
 
 
 class LazyQuestions:

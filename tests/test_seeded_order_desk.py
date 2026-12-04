@@ -3,8 +3,9 @@ import json
 from collections import Counter
 
 import pytest
-from systemone_harness import Controller, RecordedProvider
-from systemone_harness.envs import OrderWorkflow
+from s1pair.core import RecordedDecider as RecordedProvider
+from s1pair.envs.order_desk_world import action_space as _od_space
+from s1pair.loop.controller import EpisodeInfo, PairController
 
 from s1pair.contracts import find_forbidden
 from s1pair.envs import PublicView, SeededOrderDesk, make_scenario
@@ -12,7 +13,7 @@ from s1pair.envs.seeded_order_desk import FAMILIES, MUST_REFUSE, SOLVABLE, hidde
 from s1pair.evaluator.oracle import plan
 from s1pair.experiment.policies import plan_policy
 
-SPACE = OrderWorkflow.action_space()
+SPACE = _od_space()
 
 
 def _observations_under_oracle(seed):
@@ -42,7 +43,8 @@ def test_oracle_reaches_goal_met_on_every_solvable_seed(seeds):
     assert len(solvable) > 0.6 * len(seeds)
     for seed in solvable:
         env = SeededOrderDesk(seed)
-        run = Controller(SPACE, PublicView(env), RecordedProvider(plan_policy(plan(seed, SPACE)))).run(env.goal)
+        run = PairController(SPACE, PublicView(env), RecordedProvider(plan_policy(plan(seed, SPACE)))).run(
+            env.goal, EpisodeInfo(run_id="t", env_id="order-desk", seed=seed)).run
         assert run.reason == "environment_terminal" and env.goal_met(), (seed, env.goal, run.reason)
 
 

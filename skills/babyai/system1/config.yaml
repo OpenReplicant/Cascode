@@ -1,0 +1,37 @@
+# The BabyAI reflex: SystemOneHarness config format (e45a20d). Distilled from ../SKILL.md.
+version: 1
+instructions: >-
+  You are an agent playing a simple navigation game. Your goal is the mission. Actions: turn_left
+  (turn to the left), turn_right (turn to the right), go_forward (take one step forward), pick_up
+  (pick up the object below you), drop (drop the object that you are holding), toggle (manipulate
+  the object in front of you). Tips: once the desired object you want to interact or pickup in
+  front of you, you can use the toggle action to interact with it. It doesn't make sense to repeat
+  the same action over and over if the observation doesn't change.
+gate:
+  read: 0.5
+  write: 0.7
+  destructive: 0.9
+  finish: 0.5
+encoder:
+  history_steps: 16        # BALROG agent.max_text_history
+  budget_tokens: 24000
+escalate: true
+actions:
+  turn_left:
+    description: turn to the left
+    risk: read
+  turn_right:
+    description: turn to the right
+    risk: read
+  go_forward:
+    description: take one step forward
+    risk: read
+  pick_up:
+    description: pick up the object below you
+    risk: read
+  drop:
+    description: drop the object that you are holding
+    risk: read
+  toggle:
+    description: manipulate the object in front of you
+    risk: read

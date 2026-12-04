@@ -27,8 +27,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from systemone_harness import ActionSpace
-from systemone_harness.actions import ESCALATE, FINISH
+from ..core import ActionSpace
+from ..core import ESCALATE, FINISH
 
 from ..contracts.models import StepLabel
 from ..envs.seeded_order_desk import SeededOrderDesk

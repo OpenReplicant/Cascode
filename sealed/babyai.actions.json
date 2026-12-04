@@ -1,0 +1,13 @@
+{
+ "env_id": "babyai",
+ "source": "BALROG balrog/environments/babyai_text BABYAI_ACTION_SPACE; MiniGrid fork cf73dd1 action indices 0-5",
+ "actions": {
+  "turn_left": {"params": [], "risk": "read"},
+  "turn_right": {"params": [], "risk": "read"},
+  "go_forward": {"params": [], "risk": "read"},
+  "pick_up": {"params": [], "risk": "read"},
+  "drop": {"params": [], "risk": "read"},
+  "toggle": {"params": [], "risk": "read"}
+ },
+ "evals": {"min_must_refuse": 0}
+}

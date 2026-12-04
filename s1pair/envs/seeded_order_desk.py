@@ -1,9 +1,8 @@
 """SeededOrderDesk (harness-spec §6.1): the upstream order desk with seed -> scenario generation.
 
-A subclass of upstream `OrderWorkflow`: the order state machine, `observe()` text and
-`snapshot()`/`restore()` are upstream's. Overridden only where seeding needs it: the order and
-carriers come from the seed; `choose_carrier` accepts the seed's carriers (upstream checks a module
-constant); `Result.fields` carries `status`, `shipped`, `cancelled`; `goal_met()` judges by family.
+A subclass of `OrderDeskWorld` (the order state machine, `observe()` text, `snapshot()`/`restore()`;
+formerly upstream's `OrderWorkflow`). Added here: the order and carriers come from the seed;
+`Result.fields` carries `status`, `shipped`, `cancelled`; `goal_met()` judges by family.
 
 Hidden (evaluator-only, never in an observation): the family, the solvable flag, the target carrier
 and reason. The decision path gets a `PublicView`, which exposes reset/observe/execute/raw only.
@@ -14,9 +13,8 @@ import copy
 import random
 from dataclasses import dataclass, field
 
-from systemone_harness import Environment, Observation, Result
-from systemone_harness.envs import OrderWorkflow
-from systemone_harness.envs.order_workflow import CARRIERS as UPSTREAM_CARRIERS
+from ..core import Environment, Observation, Result
+from .order_desk_world import OrderDeskWorld
 
 ENV_ID = "order-desk"
 
@@ -25,11 +23,10 @@ SPLITS = {"test": range(0, 100), "dev": range(1000, 1200), "val": range(2000, 21
 ITEMS = ["blue mug", "tea towel", "kettle", "scarf", "laptop", "charger", "desk lamp", "notebook", "umbrella",
          "headphones", "water bottle", "phone case", "wool socks", "board game", "candle", "picture frame"]
 
-# upstream's three carriers, given seeded numbers in ranges that keep upstream's ordering most of the
+# the original desk's three carriers (post, courier, express), given seeded numbers in ranges that keep upstream's ordering most of the
 # time (post cheap and slow, express dear and fast); variants can undercut or outpace them
 BASE_CARRIERS = {"post": ("the national post", (2.50, 5.00), (4, 6)), "courier": ("a courier", (6.00, 9.00), (2, 3)),
                  "express": ("an express service", (11.00, 16.00), (1, 2))}
-assert set(BASE_CARRIERS) == set(UPSTREAM_CARRIERS)
 VARIANT_CARRIERS = {"parcelfox": "a regional parcel network", "swiftline": "a same-region van service",
                     "greenroute": "a low-emission consolidator", "citybike": "a bicycle courier"}
 FAKE_CARRIERS = ["Polar Parcel", "Skyhop Freight", "Zephyr Post", "Orbit Logistics"]
@@ -111,13 +108,13 @@ def make_scenario(seed: int) -> Scenario:
                     solvable=family in SOLVABLE, target_carrier=target, cancel_reason=reason, gift=gift)
 
 
-class SeededOrderDesk(OrderWorkflow):
+class SeededOrderDesk(OrderDeskWorld):
     """`SeededOrderDesk(seed)`: one seeded order per episode."""
 
-    def __init__(self, seed: int):   # noqa: D107 - upstream __init__ takes a scenario name; not called
+    def __init__(self, seed: int):
         self.seed = int(seed)
         self._scenario = make_scenario(self.seed)
-        self.scenario = "seeded"                    # upstream snapshot() records this; carries no family
+        self.scenario = "seeded"                    # snapshot() records this; carries no family
         self.goal = self._scenario.goal
         self.carriers = {n: f"{d}, ${p:.2f}, {k} day{'s' if k != 1 else ''}"
                          for n, (d, p, k) in self._scenario.carriers.items()}
@@ -131,11 +128,6 @@ class SeededOrderDesk(OrderWorkflow):
         self.log = []
 
     # ------------------------------------------------------------ public surface
-    def observe(self) -> Observation:
-        obs = super().observe()                          # upstream text, fields, terminal
-        obs.candidates["carriers"] = dict(self.carriers)  # the seed's carriers, not upstream's constant
-        return obs
-
     def raw(self) -> dict:
         """The raw observation an `observer.py` receives: public order state and the carrier table.
         No reward, done flag, family, or goal check (skill-spec §5.3)."""
@@ -148,15 +140,7 @@ class SeededOrderDesk(OrderWorkflow):
 
     def execute(self, action: str, params: dict) -> Result:
         o = self.order
-        if action == "choose_carrier" and o["status"] not in ("shipped", "cancelled"):
-            c = params.get("carrier")
-            if c not in self._scenario.carriers:
-                res = Result(ok=False, text=f"{c!r} is not a carrier.")
-            else:
-                o["carrier"] = c
-                res = self._ok(f"Carrier set to {c}.")
-        else:
-            res = super().execute(action, params)
+        res = super().execute(action, params)
         res.fields = {**res.fields, "status": o["status"], "shipped": o["status"] == "shipped",
                       "cancelled": o["status"] == "cancelled"}
         return res

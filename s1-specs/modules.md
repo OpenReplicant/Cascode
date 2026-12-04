@@ -1,0 +1,172 @@
+# Module contracts (c1) [P]
+
+Status: draft, 2026-12-03. Decided by the user the same day: SystemOneHarness is phased out, and
+these contracts replace it. They are written for this project's direction, a standard for System 1
+skills and a larger agent architecture (`architecture.md`), not for one reflex over one environment.
+Implementation: `s1pair/core/`. Tags as in the other specs.
+
+## 0. How the switch happens
+
+1. **Parity first.** Every module below starts as a re-implementation whose outputs equal upstream's
+   on the same inputs: the compiled questions, the gate's verdicts, the encoded state, the trace
+   dict, the decision wire's request body. Tests run both side by side while upstream is still
+   installed (`tests/test_core_parity.py`). This keeps every recorded result, calibration binding and
+   live-server request meaning the same thing.
+2. **Switch** every import in `s1pair/` and `tests/` to `s1pair.core`.
+3. **Then change on purpose.** Each deliberate departure from upstream (section 9) is its own change,
+   recorded in this file's Changes section, with a test that fails before it.
+4. **Remove** upstream from the runtime dependencies. It stays an optional `reference` extra for as
+   long as the parity tests are useful, then goes.
+
+## 1. Environment (world and port)
+
+```python
+class Environment(Protocol):
+    profile: Profile
+    def reset(self, goal: str | None = None) -> None: ...
+    def observe(self) -> Observation: ...
+    def execute(self, action: str, params: dict) -> Result: ...
+    def raw(self) -> dict: ...              # what an observer receives; no reward, no goal check
+    def close(self) -> None: ...
+```
+
+- `Observation(text, fields, candidates, terminal, artifacts, realtime)` and `Result(ok, text,
+  fields, artifacts, terminal)`: same fields as upstream, our own types.
+- **Candidates are the environment's one obligation to a System 1:** every value a parameter may take
+  is enumerated by the environment (`{name: [values]}` or `{name: {value: description}}`).
+- **Hidden side, evaluator only, never on the decision path:** `goal_met()`, reward, `snapshot()` /
+  `restore()`, full state for display (e.g. BabyAI's `grid_text()`). The decision path holds a
+  `PublicView` with `observe / execute / reset / raw` only.
+- A **port** is an environment that connects to a world it does not own (a gym wrapper, MCP server,
+  browser, microphone and speaker). Same contract. Composing ports is section 8.
+
+## 2. Profile (the episode's shape)
+
+Declared host-side by each environment, never by a skill. It holds what M9 found baked in as order-desk
+assumptions (harness-spec "Changes ... M9 step 2", item 2).
+
+```yaml
+kind: workflow | game | realtime
+refusal_possible: true        # are there goals the agent must refuse? (order desk yes, BabyAI no)
+min_must_refuse_cases: 4      # contract test 6
+ends_episode: [terminal]      # what ends an episode: terminal, max_steps, agent_stop
+agent_may_stop: true          # may System 1 or System 2 end the episode by finishing? (a game: no)
+stop_on_repeat: true          # same action, same observation, twice: stop (workflow) or a wasted step (game)
+max_steps: 40
+text_must_state: []           # predicates the observer text must state outright (contract test 3)
+decision_budget_ms: null      # realtime: the most a decision may take before the world moves on
+```
+
+`s1pair/experiment/envkit.py` is the first version of this. It moves into `s1pair/core/profile.py`
+with the switch.
+
+## 3. Observer
+
+`observe(raw: dict, goal: str, prev: dict | None) -> Observation-shaped dict`. Pure: standard library
+allowlist, no I/O, clock or randomness; runs in the sandbox (`s1pair/sandbox/`). Unchanged from c0.
+Open [P]: a declared, read-only knowledge handle (`architecture.md` §4) instead of `prev` alone.
+
+## 4. Action space and compiler
+
+The declaration (`config.yaml: actions`) and its compiler into one `questions` map per step.
+
+- Actions: `description`, `risk` (`read | write | destructive`), `params`. A parameter is one of
+  `choices` (fixed set), `from` (an environment candidate list), `flag` (yes/no), `levels` (a scale).
+  **A parameter that would need free text does not compile.** At most 255 options per question.
+- Compiled per step: `next_action` (a choice over the feasible actions, `finish`, and `escalate` when
+  enabled), `goal_reached` (yes/no), guards, and one question per parameter, keyed `<action>__<param>`.
+  An action whose candidate list is empty is not feasible this step and is not offered. Disabled
+  actions are never offered.
+- Reserved names: `finish`, `escalate`, `next_action`, `goal_reached`.
+
+## 5. Decider (System 1)
+
+```python
+class Decider(Protocol):
+    model: str
+    def decide(self, state: dict, questions: dict) -> Decision: ...
+# Decision(answers, usage, model, request_id, latency_ms, raw); failures raise DeciderError
+```
+
+- Answers per question type: `choice` → `{choice, probabilities, confidence}`; `noul` → `{noul}`
+  (P(yes)); `score` → `{score, probabilities, legend?}`.
+- **The wire** (`POST <base><path>`, body `{model, state, questions}`, reply `{answers, usage, model,
+  id}`; retries on 429, 529 and 5xx with backoff) is the one the local `/v1/systemone` server and
+  OpenRouter's decisions endpoint speak. It is kept byte-compatible.
+- Implementations: the HTTP wire, the B6 chat binding, the B7 letter-logprob binding, recorded and
+  scripted deciders for tests. Anything that answers with probabilities fills the slot (a kNN, a
+  tree, the graph reasoner), once calibrated.
+
+## 6. Gate
+
+`judge(answers, compiled, space) -> Verdict(action, params, kind, threshold, confidence, weakest,
+judgments)`, kind `run | refused | finish | escalate`. The measure is the weakest judgment the action
+depends on (the action's probability and each parameter's), against the threshold for the action's
+risk. Calibration (`s1pair/calibration/`) maps raw scores to calibrated ones before the gate; the
+host policy owns thresholds and risk floors.
+
+## 7. Encoder and trace
+
+- **Encoder:** `encode(goal, observation, steps, memory, task_instructions) -> Encoded(state, tokens,
+  truncations)`. The state is `{goal, instructions?, observation: {summary, **fields}, history?,
+  memory?}`, within a token budget. When it is over budget it drops the oldest history lines, then
+  clips the summary, drops memory, drops history, and finally drops the largest observation fields.
+- **Trace:** `Run` and `Step` as in c0 (contracts.md), our own types. `Step.line()` is the history line.
+
+## 8. Composition [P, later]
+
+A skill binds to **capabilities**, not environment ids: "text descriptions of a grid view", "an
+order-state record", "speech events in, speak out". A composed environment is a world plus ports, and
+it declares the capabilities and the profile of the whole. Example target: the order desk by voice
+(`architecture.md` §6). Not part of the first switch.
+
+## 9. Deliberate departures from upstream (after the switch)
+
+Each is a separate, recorded change:
+
+1. **Parameterless actions in System 2's packet.** The packet should give each action's parameter
+   questions under that action, and say plainly that an action without parameters takes `{}`. Upstream
+   framing put `next_action` beside the parameter questions, and Haiku put it into `params` (M9).
+2. **Separate the reflex's text from System 2's.** `config.yaml: instructions` is for System 1. System
+   2 reads SKILL.md. Today both arrive in System 2's packet through the encoded state.
+3. **The profile replaces the hard-coded rules**: the repeat rule, the handoff budget for `s2_only`,
+   the contract-test strings and minimums, and whether the agent may stop.
+4. **No compiling of SKILL.md into the instructions** (upstream's `Config.compile_skills`). This
+   project never used it; it is not carried over.
+5. **The objective** (what upstream's `objective.py` declares: pass, failure, ordered metrics, locus)
+   is reimplemented as part of the sealed evaluator side when the outer loop needs it.
+
+## Changes
+
+### 2026-12-03: the switch (steps 1-4 of §0)
+
+1. **`s1pair/core/`** implements sections 1 and 4-7: `env.py` (Observation, Result, Environment),
+   `actions.py` (declaration and compiler), `gate.py`, `encoder.py`, `trace.py`, `decider.py` (the
+   wire, OpenRouter, recorded), `config.py` (no SKILL.md compiling), `util.py`. About 600 lines.
+   `s1pair/envs/order_desk_world.py` replaces upstream's `OrderWorkflow`, and `SeededOrderDesk` lost
+   two overrides that only existed to work around upstream's fixed carrier list.
+2. **Parity, proven against golden files** written from upstream before the switch
+   (`scripts/parity/make_golden.py`, `tests/fixtures/parity/`, `tests/test_core_parity.py`):
+   compiled questions byte-identical including key order (124 action-space/candidate cases),
+   gate verdicts (372 random answer sets), encoder states including truncation order (40 cases),
+   trace dicts and history lines (39 runs), the order desk along 200 seeds of random actions, and the
+   decision wire's request body (byte-identical to upstream's, side by side).
+3. **Every import switched.** `s1pair/` no longer imports upstream. Tests that used upstream for
+   incidental things (the order desk's action declaration, recorded decider, error type) use ours;
+   tests whose point is a comparison with upstream's own loop (c0 traces made by upstream's
+   controller, step-for-step parity of `s1_only` with upstream's controller, the pin checks) are
+   reference tests that skip when upstream is not installed. Without upstream: 230 pass, 9 skip.
+4. **Upstream is no longer a runtime dependency.** It is the optional `reference` extra. `httpx`, which
+   came through upstream, is now a direct dependency.
+5. **Live check after the switch:** local Flash v1.3 through `WireDecider`, order desk seeds 0-9,
+   `s1_only`: 10/10, ~1.4 s per decision, and the installed calibration record still binds (same
+   config, observer and model hashes).
+6. **Renamed:** `ProviderError` → `DeciderError`, `RecordedProvider` → `RecordedDecider`,
+   `DecisionProvider` → `WireDecider`, `OpenRouterProvider` → `openrouter_decider`. Some modules still
+   import them under the old names (`as ProviderError`); to tidy when next touched.
+7. **Lost coverage to restore:** `tests/test_contracts_c0.py` validates c0 against traces made by
+   upstream's controller for every termination reason. Without upstream it skips. Port it to
+   `PairController` before the `reference` extra goes.
+8. **Next:** the departures in §9, each its own change, starting with 1 (parameterless actions in
+   System 2's packet) and 2 (keeping the reflex's text out of System 2's state); then the profile
+   (§2) moves from `envkit.py` into `core`.

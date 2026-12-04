@@ -10,7 +10,7 @@ import itertools
 import json
 from collections import deque
 
-from systemone_harness import ActionSpace
+from ..core import ActionSpace
 
 from ..envs.seeded_order_desk import SeededOrderDesk
 
