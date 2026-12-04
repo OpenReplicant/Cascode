@@ -1128,3 +1128,29 @@ System 1.
    where a `pick_up` silently did nothing and Haiku reasoned around the unchanged "carrying" line.
    Not yet compared with the leaderboard [U: Haiku's BALROG BabyAI score, and BALROG's random seeds
    vs our fixed ones].
+8. **BALROG-faithful baseline** (`s1pair/experiment/balrog_naive.py`, `scripts/m9/balrog_faithful.py`):
+   BALROG's naive agent rebuilt outside the harness; prompt and history checked equal to BALROG's own
+   code (`tests/test_balrog_naive.py`). Differences, all from using the plan: messages sent as one
+   role-labelled transcript, Claude Code's sampling settings, our seeds. **Checked afterwards (should
+   have been first):** BALROG has no Claude Code or subscription support, but takes a local endpoint
+   without code changes (`client_name: vllm` + `base_url`; or `client_name: claude`, whose bare
+   `Anthropic()` reads `ANTHROPIC_BASE_URL` [U: confirm in an installed anthropic SDK]). A localhost
+   proxy serving Claude Code on either API would run BALROG's evaluator unmodified; it would still
+   flatten the conversation. Deferred by the user (2026-12-03).
+9. **BALROG-faithful Haiku 5.5, stopped by the user after 33 minutes** (`runs/m9-balrog-faithful-haiku`).
+   The runner kept episodes in memory, so they were rebuilt from Claude Code's session logs by replaying
+   each logged reply and requiring every logged prompt to equal the replayed one (1,387 of 1,397 calls
+   matched; the rest were outside this run). 36 complete episodes (seeds 0-35 order, 2 partial):
+   **30/36 = 83.3% (SE 6.2)**; goto 8/8, open 7/7, sequence 6/7, pickup 6/8, putnext 3/6; 7 invalid
+   replies; wins took 22.8 steps on average, losses 106.7. Same 36 seeds in the harness (item 7): 32/36;
+   5 seeds only the harness won, 3 only the faithful agent. For reference, BALROG lists Haiku 4.5 at
+   66.0% (SE 6.7, 50 episodes). Lesson: write each episode as it finishes.
+10. **Claude Code adds context that `setting_sources=[]` does not remove** (found in the session logs):
+    a default system line when `system_prompt=None` ("You are a Claude agent, built on Anthropic's
+    Claude Agent SDK."), an environment block (working directory, OS, model name, date), the
+    project's auto-memory index, and the user's email address as "context" reminders. Every
+    `claude-code/*` System 2 call so far carried them (1,544 sessions: the M4 pilot and the BabyAI runs),
+    and so did the faithful baseline. None of it is about the tasks, but it is text the prompts were not
+    meant to contain, and the email should not be in benchmark prompts. Fix before the next live run [U:
+    which SDK/CLI options or environment settings turn each part off]: run the session from an empty
+    working directory outside the project, and find the switches for auto-memory and account context.

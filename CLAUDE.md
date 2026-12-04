@@ -24,6 +24,11 @@ decided ...)". Build in this order:
 Module contracts (`s1-specs/modules.md`): `s1pair/core/` replaces SystemOneHarness, parity proven;
 upstream is only the `reference` extra now. Next there: modules.md §9 departures, then the profile.
 
+Later (noted 2026-12-03, not now): a localhost proxy that serves Claude Code (Agent SDK, the user's plan)
+as an Anthropic `/v1/messages` or OpenAI chat endpoint, so BALROG's own evaluator runs unmodified
+(`client_name: claude` + `ANTHROPIC_BASE_URL`, or `vllm` + `base_url`). Still flattens messages to one
+prompt. See harness-spec "Changes ... M9 step 2" item 8.
+
 Later rungs: BALROG TextWorld, then a browser task that tests propose-then-select (the
 discrete-action limit, harness-spec "Note on scope (2026-12-03)"). The user wants a write-up of what this
 harness implies and enables, after there is a second environment to compare with.
@@ -54,4 +59,6 @@ Open: ε per risk level stays at the defaults for now; `p_choice` on uncalibrate
   `~/llama.cpp/.venv-convert`. GTX 1070: ~1.4 s per decision with lazy questions.
 - Stop a server by PID: `kill $(pgrep -x llama-server)`. Do not use `pkill -f` with a pattern that
   appears in the same command line (it kills its own shell).
-- System 2 on the user's Claude plan: `--s2-model claude-code/haiku`.
+- System 2 on the user's Claude plan: `--s2-model claude-code/haiku`. **Before the next live run:** Claude Code
+  adds auto-memory, the user's email and an environment block to every call even with `setting_sources=[]`
+  (harness-spec "Changes ... M9 step 2" item 10); remove them first.
