@@ -76,3 +76,18 @@ def test_oracle_replies_win_and_garbage_defaults_with_feedback():
     assert ep.invalid == ep.steps and set(ep.actions) == {"go forward"}
     assert "Defaulted to action: go forward" in prompts[1] and prompts[0].startswith("[user]\nYou are an agent")
     assert ep.steps <= 64
+
+
+def test_episodes_are_written_as_they_finish(tmp_path):
+    out = tmp_path / "run"
+    seen = []
+
+    def generate(prompt):           # by the second episode's first call, the first episode is on disk
+        if len(seen) == 1 and "[user]\nYou are an agent" in prompt and prompt.count("Observation") == 1:
+            seen.append((out / "episodes.jsonl").read_text().count("\n"))
+        elif not seen:
+            seen.append(None)
+        return "turn left", {}, 1
+    s = bn.run([0, 1], out, generate, workers=1)
+    assert seen[1] == 1 and s["episodes"] == 2
+    assert (out / "episodes.jsonl").read_text().count("\n") == 2

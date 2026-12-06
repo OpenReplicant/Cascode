@@ -163,15 +163,14 @@ def run_episode(seed: int, generate) -> Episode:
 
 
 def claude_code_generate(model: str = "haiku", timeout_s: float = 300.0):
-    """A `generate` on the user's Claude plan (Agent SDK): no tools, one turn, empty system prompt."""
+    """A `generate` on the user's Claude plan (Agent SDK): no tools, one turn, empty system prompt, none of the
+    user's context (`bare_options`)."""
     import asyncio
-    import os
 
-    from claude_agent_sdk import ClaudeAgentOptions, query
+    from claude_agent_sdk import query
 
-    env = {k: "" for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN") if os.environ.get(k)}
-    opts = ClaudeAgentOptions(system_prompt=None, tools=[], allowed_tools=[], max_turns=1, model=model,
-                              setting_sources=[], env=env)
+    from ..s2.claude_code import bare_options
+    opts = bare_options("", model)       # BALROG sends no system prompt; "" is what the SDK sends for None
 
     async def ask(prompt):
         text, usage, served = "", {}, model
@@ -204,11 +203,18 @@ def run(seeds: list[int], out, generate, workers: int = 1) -> dict:
     from pathlib import Path
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
-    with ThreadPoolExecutor(max_workers=max(workers, 1)) as pool:
-        eps = list(pool.map(lambda s: run_episode(s, generate), seeds))
+    import threading
+    lock, eps = threading.Lock(), []
     with (out / "episodes.jsonl").open("w") as f:
-        for e in eps:
-            f.write(json.dumps(e.__dict__) + "\n")
+        def one(seed):                  # each episode is written as it finishes, so a stopped run keeps them
+            e = run_episode(seed, generate)
+            with lock:
+                eps.append(e)
+                f.write(json.dumps(e.__dict__) + "\n")
+                f.flush()
+        with ThreadPoolExecutor(max_workers=max(workers, 1)) as pool:
+            list(pool.map(one, seeds))
+    eps.sort(key=lambda e: seeds.index(e.seed))
     n = len(eps)
     p = sum(e.success for e in eps) / n if n else 0.0
     by: dict = {}

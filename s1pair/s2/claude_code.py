@@ -6,7 +6,10 @@ uses it instead of the plan, so this client removes it from the child's environm
 
 The session is configured to be a bare model call, not an agent:
 - `system_prompt` = the System 2 text (replaces Claude Code's own system prompt),
-- `tools=[]` (no built-in tools), `max_turns=1`, `setting_sources=[]` (no CLAUDE.md, no user settings).
+- `tools=[]` (no built-in tools), `max_turns=1`, `setting_sources=[]` (no CLAUDE.md, no user settings),
+- an empty config dir, an empty working dir and the switches in QUIET_ENV (`bare_options`), because
+  `setting_sources=[]` alone still sent the auto-memory index, the user's email, connector tools and the
+  project path.
 Each call starts a fresh `claude` process, which adds start-up time to the measured latency.
 """
 from __future__ import annotations
@@ -18,6 +21,50 @@ import time
 
 from ..bindings.chat_decision import _extract_json
 from .client import SYSTEM, finish_response
+
+
+TOKEN_VAR = "CLAUDE_CODE_OAUTH_TOKEN"
+# Switches that keep Claude Code's own context out of the request (verified on CLI 2.1.332 by recording the
+# requests at a local ANTHROPIC_BASE_URL; harness-spec "Changes ... M9 step 2" item 10).
+QUIET_ENV = {
+    "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",          # the auto-memory index
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",           # CLAUDE.md files
+    "ENABLE_CLAUDEAI_MCP_SERVERS": "false",          # claude.ai connectors: their tools and instructions
+    "CLAUDE_CODE_DISABLE_THINKING": "1",             # adaptive thinking
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",  # the extra session-naming call, telemetry
+}
+_isolated: dict = {}
+
+
+def _isolated_dirs() -> tuple[str, str]:
+    """An empty config dir (no account profile, so no email; no memory, settings or session logs in ~/.claude)
+    and an empty working dir (the environment block names it instead of the project). One pair per process."""
+    if not _isolated:
+        import atexit
+        import tempfile
+        for name in ("config", "cwd"):
+            d = tempfile.TemporaryDirectory(prefix=f"s1pair-claude-{name}-")
+            atexit.register(d.cleanup)
+            _isolated[name] = d
+    return _isolated["config"].name, _isolated["cwd"].name
+
+
+def bare_options(system_prompt: str, model: str):
+    """Agent SDK options for a bare model call on the user's plan: no tools, one turn, none of the user's context.
+
+    Auth is a long-lived plan token (`claude setup-token`) in CLAUDE_CODE_OAUTH_TOKEN: the user's own config
+    cannot be used, because its account profile is what puts the email into every request. What stays (no switch
+    found that keeps plan login): the SDK identity line before the system prompt, and an environment block
+    (the empty working dir, OS, model name, date)."""
+    from claude_agent_sdk import ClaudeAgentOptions
+    if not os.environ.get(TOKEN_VAR):
+        raise RuntimeError(f"{TOKEN_VAR} is not set: run `claude setup-token` and put the token in .env "
+                           "(then pass --env-file .env)")
+    config_dir, cwd = _isolated_dirs()
+    env = {k: "" for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN") if os.environ.get(k)}
+    env.update(QUIET_ENV, CLAUDE_CONFIG_DIR=config_dir)
+    return ClaudeAgentOptions(system_prompt=system_prompt, tools=[], allowed_tools=[], max_turns=1, model=model,
+                              setting_sources=[], env=env, cwd=cwd, extra_args={"strict-mcp-config": None})
 
 
 class ClaudeCodeSystem2:
@@ -32,10 +79,7 @@ class ClaudeCodeSystem2:
         return ("SKILL.md:\n\n" + skill_md + "\n\nHandoff packet:\n\n" + json.dumps(packet, ensure_ascii=False, default=str))
 
     def _options(self):
-        from claude_agent_sdk import ClaudeAgentOptions
-        env = {k: "" for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN") if os.environ.get(k)}
-        return ClaudeAgentOptions(system_prompt=SYSTEM, tools=[], allowed_tools=[], max_turns=1, model=self.model,
-                                  setting_sources=[], env=env)
+        return bare_options(SYSTEM, self.model)
 
     async def _ask(self, prompt: str) -> tuple[str, dict, str, int]:
         if self._query is None:

@@ -1,6 +1,8 @@
 """ClaudeCodeSystem2 offline: a fake query stream stands in for the claude CLI."""
 from types import SimpleNamespace as NS
 
+import pytest
+
 from s1pair.s2.claude_code import ClaudeCodeSystem2
 
 PACKET = {"handoff_id": "r-h3", "feasible": ["pack"], "questions": {}}
@@ -41,8 +43,33 @@ def test_session_error_is_a_provider_error():
 
 def test_options_strip_api_keys_and_disable_tools(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "t")
     o = ClaudeCodeSystem2("sonnet")._options()
     assert o.tools == [] and o.max_turns == 1 and o.setting_sources == [] and o.env["ANTHROPIC_API_KEY"] == ""
+
+
+def test_options_keep_the_users_context_out(monkeypatch):
+    """Item 10: with setting_sources=[] alone, requests still carried memory, email, connectors, project path."""
+    import os
+    from pathlib import Path
+
+    from s1pair.s2.claude_code import QUIET_ENV, bare_options
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "t")
+    o = bare_options("", "haiku")
+    assert all(o.env[k] == v for k, v in QUIET_ENV.items())
+    assert o.extra_args == {"strict-mcp-config": None}
+    project, home_cfg = Path(__file__).resolve().parents[1], Path.home() / ".claude"
+    for d in (Path(o.cwd), Path(o.env["CLAUDE_CONFIG_DIR"])):
+        assert d.is_dir()
+        assert project not in d.parents and d != project and home_cfg not in d.parents and d != home_cfg
+    assert o.cwd != o.env["CLAUDE_CONFIG_DIR"] and not os.listdir(o.cwd)
+
+
+def test_options_need_a_plan_token(monkeypatch):
+    from s1pair.s2.claude_code import bare_options
+    monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
+    with pytest.raises(RuntimeError, match="claude setup-token"):
+        bare_options("", "haiku")
 
 
 def test_hint_reply_and_the_prompt_says_how():

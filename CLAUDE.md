@@ -59,6 +59,6 @@ Open: ε per risk level stays at the defaults for now; `p_choice` on uncalibrate
   `~/llama.cpp/.venv-convert`. GTX 1070: ~1.4 s per decision with lazy questions.
 - Stop a server by PID: `kill $(pgrep -x llama-server)`. Do not use `pkill -f` with a pattern that
   appears in the same command line (it kills its own shell).
-- System 2 on the user's Claude plan: `--s2-model claude-code/haiku`. **Before the next live run:** Claude Code
-  adds auto-memory, the user's email and an environment block to every call even with `setting_sources=[]`
-  (harness-spec "Changes ... M9 step 2" item 10); remove them first.
+- System 2 on the user's Claude plan: `--s2-model claude-code/haiku`. Needs `CLAUDE_CODE_OAUTH_TOKEN` (from
+  `claude setup-token`) in `.env` and `--env-file .env`: calls run with an empty config dir and working dir so
+  no memory, email, connectors or project path reach the prompt (harness-spec "Changes ... M9 step 2" items 10-11).

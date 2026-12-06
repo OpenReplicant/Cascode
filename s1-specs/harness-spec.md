@@ -1154,3 +1154,19 @@ System 1.
     meant to contain, and the email should not be in benchmark prompts. Fix before the next live run [U:
     which SDK/CLI options or environment settings turn each part off]: run the session from an empty
     working directory outside the project, and find the switches for auto-memory and account context.
+11. **Item 10 measured and fixed** (`bare_options` in `s1pair/s2/claude_code.py`, used by System 2 and the
+    faithful baseline). Method: `ANTHROPIC_BASE_URL` pointed at a local server that recorded each request
+    body and answered 400 (CLI 2.1.332, SDK 0.2.189). Before, with `setting_sources=[]`, each call carried
+    more than item 10 listed: 9 claude.ai connector tools (Claude Docs) despite `tools=[]`, the connectors'
+    MCP instructions, adaptive thinking, and a second request per session (a Haiku call to name the
+    session). Each part and what removes it:
+    auto-memory index: `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`; connector tools and MCP text:
+    `ENABLE_CLAUDEAI_MCP_SERVERS=false` + `--strict-mcp-config`; thinking: `CLAUDE_CODE_DISABLE_THINKING=1`;
+    the naming call: gone with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and the rest; project path: an
+    empty temporary working directory; **the email**: it comes from the account profile in the user's
+    config (`~/.claude.json`), so the call uses an empty `CLAUDE_CONFIG_DIR` and a plan token from
+    `claude setup-token` in `CLAUDE_CODE_OAUTH_TOKEN` (`.env`). Not removable while keeping plan login
+    (`--bare` and `CLAUDE_CODE_SIMPLE=1` refuse OAuth: "Not logged in"): the SDK identity line before the
+    system prompt, and an environment block (the empty dir, "not a git repository", OS, model name, date,
+    a remaining-tokens line, a note on untrusted downloads). Also Claude Code's, not BALROG's:
+    `max_tokens` 128000 and effort medium. The faithful baseline now writes each episode as it finishes.
