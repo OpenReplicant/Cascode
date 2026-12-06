@@ -21,6 +21,12 @@ decided ...)". Build in this order:
 4. `s1pair watch`: the grid as text per step with actor (System 1 or System 2), confidence, hint. The user wants to watch it play.
 5. Arms: local Flash v1.3 alone, Haiku alone, the pairs; BALROG leaderboard (balrogai.com) as reference.
 
+**The plan (2026-12-06): `s1-specs/plan.md`.** This harness is the measured test bed for System 1 skills
+among the neighbours in `../` (system1-skills standard, MetaSoar, Morphogen as judge, Substrate). Headline:
+System 2 call rate over episodes as a skill compiles itself (cascade: cache, rules, kNN, decision model,
+System 2). Build order and the user's open decisions are in its sections 7-8; it overrides the list above
+where they differ.
+
 Module contracts (`s1-specs/modules.md`): `s1pair/core/` replaces SystemOneHarness, parity proven;
 upstream is only the `reference` extra now. Next there: modules.md §9 departures, then the profile.
 
@@ -48,8 +54,11 @@ Open: ε per risk level stays at the defaults for now; `p_choice` on uncalibrate
 - Verify at the source (Hugging Face API, the code, vendor docs) before saying something is
   unavailable or unsupported.
 - Never print the values in `.env` (only key names). Git is local only (no remote); commit when asked.
-- Scope frozen until prerequisites exist: OpenEnv (dropped), c0 duplication, manifest staleness,
-  trigger layer 3, the ladder, GEPA.
+- Scope frozen until prerequisites exist: OpenEnv (dropped; plan.md decision 2 proposes it at the edge only),
+  c0 duplication, manifest staleness (plan.md decision 3), trigger layer 3, the ladder. GEPA is no longer
+  frozen on its own: it is one generator behind the judge (plan.md section 5).
+- Generate and judge are separate procedures (the user, 2026-12-06): Morphogen is the judge only; this
+  harness and any coding agent generate; the objective is a person's. Nothing here may grade its own output.
 
 ## Local models
 

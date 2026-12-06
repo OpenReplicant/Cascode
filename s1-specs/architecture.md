@@ -222,3 +222,11 @@ which predicates the observer must state.
 
 Scope note: items 2-6 touch things CLAUDE.md lists as frozen ("the ladder", "GEPA") only in their
 smallest form (one repair loop, dev seeds only, no GEPA library). The user decides when to unfreeze them.
+
+## 9. Superseded by plan.md (2026-12-06)
+
+A first draft of this section (System 1 as a cascade shipped in the skill, the build graph, who writes
+the edge) was written on 2026-12-06 and replaced the same day by `s1-specs/plan.md`, after reading the
+neighbouring projects: the system1-skills standard already defines the skill folder (observers, policies,
+cases), MetaSoar already has the cascade by cost and the evidence on decision backends, and Morphogen is the
+judge (the builder is ordinary Claude Code). The plan places this harness among them. Git keeps the draft.
