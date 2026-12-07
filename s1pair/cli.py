@@ -75,6 +75,18 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--calibrate-from", default=None,
                    help="comma-separated labelled dev run dirs: the grid becomes target errors ε, calibrated per point")
     e.add_argument("--min-labels", type=int, default=200)
+    v = sub.add_parser("serve", help="the harness as a service: POST /v1/s1/decide, /v1/s1/outcome (plan §7c)")
+    v.add_argument("--skill", default=DEFAULT_SKILL)
+    v.add_argument("--arm", default="pair_step", choices=["s1_only", "pair_step"])
+    v.add_argument("--s1-wire", default="systemone", choices=["decisions", "chat", "local", "systemone"])
+    v.add_argument("--s1-model", default="http://127.0.0.1:8092")
+    v.add_argument("--s2-model", default=DEFAULT_S2_MODEL)
+    v.add_argument("--calibration", default="auto", help="auto, none, or a path")
+    v.add_argument("--host-policy", default=None)
+    v.add_argument("--out", default="runs/serve")
+    v.add_argument("--host", default="127.0.0.1")
+    v.add_argument("--port", type=int, default=8095)
+    v.add_argument("--env-file", default=None)
     s = sub.add_parser("schemas", help="write the c0 JSON Schemas")
     s.add_argument("--out", default="schemas/c0")
     a = ap.parse_args(argv)
@@ -89,6 +101,8 @@ def main(argv: list[str] | None = None) -> int:
         return _calibrate(a)
     if a.cmd == "experiment":
         return _experiment(a)
+    if a.cmd == "serve":
+        return _serve(a)
     if a.live and a.env_file:
         print(f"loaded from {a.env_file}: {', '.join(load_env_file(a.env_file)) or '(nothing new)'}", file=sys.stderr)
     try:
@@ -187,3 +201,24 @@ def _calibrate_decisions(a, record) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def _serve(a) -> int:
+    import uvicorn
+    from .experiment.runner import make_s1, make_s2, s1_model_id
+    from .loop.host import HostPolicy
+    from .serve import DecisionService, app
+    if a.env_file:
+        print(f"loaded from {a.env_file}: {', '.join(load_env_file(a.env_file)) or '(nothing new)'}", file=sys.stderr)
+    provider, binding = make_s1(a.s1_wire, a.s1_model)
+    system2 = make_s2(a.s2_model) if a.arm == "pair_step" else None
+    svc = DecisionService(a.skill, a.out, provider=provider, system2=system2, arm=a.arm, binding=binding,
+                          model_id=s1_model_id(True, a.s1_wire, a.s1_model, "", provider),
+                          calibration=None if a.calibration == "none" else a.calibration,
+                          host=HostPolicy.load(a.host_policy) if a.host_policy else None)
+    print(json.dumps(svc.health()), file=sys.stderr)
+    try:
+        uvicorn.run(app(svc), host=a.host, port=a.port, log_level="warning")
+    finally:
+        svc.close()
+    return 0

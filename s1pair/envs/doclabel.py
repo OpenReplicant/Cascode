@@ -133,6 +133,41 @@ def data_sha256() -> dict[str, str]:
     return {k: hashlib.sha256(p.read_bytes()).hexdigest() for k, p in paths().items()}
 
 
+def options_of(types: dict[str, str]) -> dict[str, str]:
+    """The choices a span is offered: the ontology's types and not_an_entity."""
+    return {**types, NONE: NONE_DESCRIPTION}
+
+
+def span_raw(it: dict, options: dict[str, str]) -> dict:
+    """What the skill's observer reads for one span. Shared by the environment and the decision service, so both
+    show System 1 the same thing (no gold either way)."""
+    return {"doc_id": it["doc_id"], "line_no": it["line_no"], "line": it["line"],
+            "previous_line": it.get("previous_line", ""), "span": it["span"], "start": it["start"], "end": it["end"],
+            "proposed": copy.deepcopy(it.get("proposed")), "types": dict(options)}
+
+
+def span_observation(it: dict, options: dict[str, str], terminal: bool = False) -> Observation:
+    text = f"Line: {it['line']}\nSpan: {it['span']}"
+    return Observation(text=text, fields={"doc_id": it["doc_id"], "span": it["span"], "line": it["line"]},
+                       candidates={"types": dict(options)}, terminal=terminal)
+
+
+def request_item(req: dict) -> dict:
+    """A span from a service request: {doc_id, line_no, line, start, end, previous_line?, proposed?}. The span is cut
+    from the line, so a request cannot claim a span the line does not hold."""
+    try:
+        line, s, e = str(req["line"]), int(req["start"]), int(req["end"])
+        doc_id, ln = str(req["doc_id"]), int(req.get("line_no", 0))
+    except (KeyError, TypeError, ValueError) as exc:
+        raise FormatError(f"span request: {exc!r}") from exc
+    if not 0 <= s < e <= len(line):
+        raise FormatError(f"span request: offsets {s}-{e} outside the line")
+    if req.get("span") is not None and req["span"] != line[s:e]:
+        raise FormatError(f"span request: span {req['span']!r} != line[{s}:{e}] {line[s:e]!r}")
+    return {"doc_id": doc_id, "line_no": ln, "line": line, "previous_line": str(req.get("previous_line") or ""),
+            "span": line[s:e], "start": s, "end": e, "proposed": req.get("proposed")}
+
+
 class DocLabelEnv(Environment):
     """`DocLabelEnv(seed)`: one candidate span. One action, `set_type(type)`; `type` is an ontology type or
     `not_an_entity`, offered beside the types so the whole decision is one question (2026-12-06: asked as a
@@ -145,7 +180,7 @@ class DocLabelEnv(Environment):
         self.seed = int(seed)
         self.item = items[self.seed]
         self.types = ontology()
-        self.options = {**self.types, NONE: NONE_DESCRIPTION}
+        self.options = options_of(self.types)
         self.goal = GOAL
         self.reset()
 
@@ -157,16 +192,10 @@ class DocLabelEnv(Environment):
         return self._answer is not None
 
     def raw(self) -> dict:
-        it = self.item
-        return {"doc_id": it["doc_id"], "line_no": it["line_no"], "line": it["line"],
-                "previous_line": it["previous_line"], "span": it["span"], "start": it["start"], "end": it["end"],
-                "proposed": copy.deepcopy(it["proposed"]), "types": dict(self.options)}
+        return span_raw(self.item, self.options)
 
     def observe(self) -> Observation:
-        it = self.item
-        text = f"Line: {it['line']}\nSpan: {it['span']}"
-        return Observation(text=text, fields={"doc_id": it["doc_id"], "span": it["span"], "line": it["line"]},
-                           candidates={"types": dict(self.options)}, terminal=self.terminal)
+        return span_observation(self.item, self.options, terminal=self.terminal)
 
     def execute(self, action: str, params: dict) -> Result:
         if self.terminal:

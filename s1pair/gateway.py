@@ -57,7 +57,7 @@ def claude_env() -> dict[str, str]:
     return env
 
 
-GATEWAY_PROVIDERS = ("openrouter/", "groq/", "gemini/", "nvidia/nim/", "cloudflare/")
+GATEWAY_PROVIDERS = ("openrouter/", "groq/", "gemini/", "nim/", "cloudflare/")
 
 
 def chat_target(model: str, direct_url: str) -> tuple[str, str]:

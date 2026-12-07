@@ -1433,3 +1433,53 @@ System 1.
     - **On this task, System 2 is not an oracle.** It needs the annotation guide, worked examples or retrieval of
       similar labelled spans, and its answers need admission like any backend (plan §2b).
     - Partial runs: `runs/pet-spacy-test-s2-{nemotron-a,groq-spot}`.
+25. **NVIDIA NIM is the only testing endpoint** (the owner, 2026-12-06), to use its free compute.
+    - `--s2-model nim/<model>` calls `integrate.api.nvidia.com` directly with `NVIDIA_API_KEY` from `.env`. It is the
+      default System 2 now: `nim/nvidia/nemotron-3.5-super-vl-120b-a12b`, about 2.5 s a call.
+    - NIM sends no rate-limit headers; about 40 requests a minute is the reported figure.
+    - Not used for tests: Haiku, the OpenRouter and Groq daily budgets, and Gemma via Google. The Gemma run was stopped
+      at 83 spans (`runs/pet-spacy-test-s2-gemma4-26b`, partial).
+    - NIM also serves embedding models (`nvidia/nemotron-3.5-embed-1b`, `-8b`) and larger chat models
+      (`nemotron-3-ultra-550b-a55b`). Those are candidates for the embedder search (item 21) and for a stronger System 2.
+26. **Progress sensors against the oracle on BabyAI** (plan §2d; `scripts/progress_proxy_eval.py`,
+    `runs/progress-proxy-babyai/report.json`).
+    - **Data:** recorded traces only, no model calls: 250 episodes and 6,295 steps from Flash alone, Haiku alone
+      ×2 and the step pairs ×2. Embedder: EmbeddingGemma-300m (local). The oracle distance comes from replaying with
+      breadth-first search.
+
+    | Sensor | Spearman with d, pooled | within episode | AUROC, optimal vs wrong steps |
+    |---|---|---|---|
+    | embedding distance, state to mission | 0.43 | 0.63 | 0.68 |
+    | learned steps-to-go (hindsight, successful episodes, cross-fit by seed) | 0.02 | 0.66 | **0.75** |
+    | structured grid distance to the mission's object | 0.49 | 0.49 | 0.67 |
+    | oracle (ceiling) | 1.00 | 1.00 | 1.00 |
+
+    - **All three sensors carry real signal about progress.** For comparison, Flash's own move choice has AUROC 0.41.
+    - **The learned steps-to-go is the best per step,** but its scale does not carry across episodes (pooled
+      Spearman 0.02). It ranks states within an episode, not between episodes.
+    - **Stall monitor** (no decrease over k = 4 executed steps, against the oracle's own stall):
+      - **all runs:** F1 0.91-0.92, precision 0.86-0.88, recall 0.96-0.98. The base rate is high: 3,215 of 4,754
+        windows are stalls, so flagging everything scores precision 0.68 and F1 0.81. That is a real gain over
+        flag-everything, but a modest one. Stalls are this common partly because the label rule calls exploring moves
+        wrong (partial observability, item 13);
+      - **Flash alone:** trivial. 284 of 298 windows are stalls, so flag-everything already scores precision 0.95.
+    - **Next sensors to test on the same harness:** Flash asked progress questions (`score` or `noul`), NIM embedders
+      (item 25), and an ensemble of the three sensors above.
+27. **I1 step 1: the harness as a service and an image** (plan §7c).
+    - **`s1pair serve`** (`s1pair/serve.py`):
+      - `POST /v1/s1/decide` takes a doclabel `span` or any skill's `raw` plus `observation`. Each request is a
+        one-step environment whose `execute` only records the action. The harness decides and never acts.
+      - `POST /v1/s1/outcome` turns a person's correction, or a label, into a labelled-decision line about System 1's
+        own answer, in the format `calibrate --decisions` reads.
+      - `GET /health`.
+    - **Shared construction:** `make_s1` and `make_s2` are pulled out of `run_arm`, so the CLI and the service build
+      the same System 1 and System 2.
+    - **doclabel's raw data and observation** come from shared helpers, so the service and the environment show System 1
+      the same thing.
+    - **Image:** `Containerfile` → `localhost/s1pair:dev`. Python 3.12 slim, a non-root user, no models and no
+      secrets inside (checked), `/data` as a volume. The package data (the doclabel sample) is now declared in
+      `pyproject.toml`; it was missing from installs. New extra: `serve` (starlette, uvicorn, numpy).
+    - **Verified live:**
+      - on the host: the local decider decided 4 spans, and one outcome was recorded;
+      - in the container on the host network: 2 spans decided, traces written to the volume.
+    - 6 offline tests in `tests/test_serve.py`.

@@ -57,7 +57,8 @@ class CostRecordingProvider:
         cost = ((d.raw or {}).get("usage") or {}).get("cost")
         d.usage = {**d.usage, "cost_usd": float(cost) if cost is not None else None}
         return d
-DEFAULT_S2_MODEL = "nvidia/nemotron-3.5-super-vl:free"
+DEFAULT_S2_MODEL = "nim/nvidia/nemotron-3.5-super-vl-120b-a12b"   # NVIDIA NIM: the testing endpoint (the owner, 2026-12-06)
+NIM_CHAT = "https://integrate.api.nvidia.com/v1/chat/completions"
 
 
 class ContractTestFailure(RuntimeError):
@@ -136,32 +137,9 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
     binding = "B2"
     host = HostPolicy.load(host_policy) if host_policy else None
     if live and arm != "s2_only":
-        if s1_wire == "local":         # a local GGUF on llama-server, letter logprobs (B7); s1_model = server URL
-            from ..bindings.local_logprob import LocalLogprobProvider
-            url = s1_model if s1_model.startswith("http") else "http://127.0.0.1:8091"
-            s1_provider, binding = LocalLogprobProvider(url, model=_served_model(url)), "B7"
-        elif s1_wire == "systemone":   # a local decision server (llama.cpp /v1/systemone, B1); s1_model = base URL
-            from ..core import WireDecider as DecisionProvider
-            from ..bindings.lazy import LazyQuestions
-            from .. import gateway
-            url = s1_model if s1_model.startswith("http") else "http://127.0.0.1:8092"
-            if gateway.url() and not gateway.decider_model():
-                raise ValueError("through a gateway the decision model cannot be discovered: set S1PAIR_DECIDER_MODEL "
-                                 "(the id the server reports, e.g. local/<gguf name>)")
-            model = gateway.decider_model() or _served_model(url)
-            s1_provider, binding = LazyQuestions(DecisionProvider(gateway.decider_base(url), "/v1/systemone", "none",
-                                                                  model, headers=gateway.headers())), "B1"
-        elif s1_wire == "decisions":   # the Jev wire, any decision model OpenRouter serves on it
-            s1_provider, binding = CostRecordingProvider(OpenRouterProvider(_key(), s1_model)), "B1"
-        else:                          # a chat LLM prompted into the decision contract
-            s1_provider, binding = ChatDecisionProvider(s1_model, _key()), "B6"
+        s1_provider, binding = make_s1(s1_wire, s1_model)
     if live and arm != "s1_only":
-        if s2_model.startswith("claude-code/"):    # a Claude Code session on the user's plan (personal use)
-            from ..s2.claude_code import ClaudeCodeSystem2
-            system2 = ClaudeCodeSystem2(s2_model.split("/", 1)[1])
-        else:
-            from .. import gateway as _gw
-            system2 = OpenRouterSystem2(s2_model, "via-gateway" if (_gw.url() or os.environ.get("S1PAIR_S2_GATEWAY_URL")) else _key())
+        system2 = make_s2(s2_model)
         system2.agent_stops = kit.agent_stops
 
     with SandboxedObserver(skill.observer_path) as probe:
@@ -259,6 +237,48 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
     summary["observer"] = {"max_call_ms": round(max_ms, 2), "isolation": isolation}
     (out / "summary.json").write_text(json.dumps(summary, indent=1))
     return summary
+
+
+def make_s1(s1_wire: str, s1_model: str):
+    """(provider, binding) for a live System 1: shared by `run_arm` and the decision service (`s1pair serve`)."""
+    if s1_wire == "local":         # a local GGUF on llama-server, letter logprobs (B7); s1_model = server URL
+        from ..bindings.local_logprob import LocalLogprobProvider
+        url = s1_model if s1_model.startswith("http") else "http://127.0.0.1:8091"
+        return LocalLogprobProvider(url, model=_served_model(url)), "B7"
+    if s1_wire == "systemone":     # a local decision server (llama.cpp /v1/systemone, B1); s1_model = base URL
+        from ..core import WireDecider as DecisionProvider
+        from ..bindings.lazy import LazyQuestions
+        from .. import gateway
+        url = s1_model if s1_model.startswith("http") else "http://127.0.0.1:8092"
+        if gateway.url() and not gateway.decider_model():
+            raise ValueError("through a gateway the decision model cannot be discovered: set S1PAIR_DECIDER_MODEL "
+                             "(the id the server reports, e.g. local/<gguf name>)")
+        model = gateway.decider_model() or _served_model(url)
+        return LazyQuestions(DecisionProvider(gateway.decider_base(url), "/v1/systemone", "none",
+                                              model, headers=gateway.headers())), "B1"
+    if s1_wire == "decisions":     # the Jev wire, any decision model OpenRouter serves on it
+        return CostRecordingProvider(OpenRouterProvider(_key(), s1_model)), "B1"
+    return ChatDecisionProvider(s1_model, _key()), "B6"      # a chat LLM prompted into the decision contract
+
+
+def make_s2(s2_model: str):
+    """A live System 2 by model prefix: `nim/` (NVIDIA NIM), `claude-code/`, else OpenRouter or a gateway."""
+    if s2_model.startswith("claude-code/"):    # a Claude Code session on the user's plan (personal use)
+        from ..s2.claude_code import ClaudeCodeSystem2
+        return ClaudeCodeSystem2(s2_model.split("/", 1)[1])
+    if s2_model.startswith("nim/"):            # NVIDIA NIM directly (build.nvidia.com), key NVIDIA_API_KEY
+        from .. import gateway as _gw
+        if _gw.url() or os.environ.get("S1PAIR_S2_GATEWAY_URL"):     # through the operator's gateway: its nim provider
+            system2 = OpenRouterSystem2(s2_model, "via-gateway")
+        else:
+            key = os.environ.get("NVIDIA_API_KEY")
+            if not key:
+                raise ValueError("NVIDIA_API_KEY is not set: put it in .env and pass --env-file .env")
+            system2 = OpenRouterSystem2(s2_model.split("/", 1)[1], key, url=NIM_CHAT)
+        system2.model = s2_model
+        return system2
+    from .. import gateway as _gw
+    return OpenRouterSystem2(s2_model, "via-gateway" if (_gw.url() or os.environ.get("S1PAIR_S2_GATEWAY_URL")) else _key())
 
 
 def s1_model_id(live: bool, s1_wire: str, s1_model: str, policy: str, provider=None) -> str:

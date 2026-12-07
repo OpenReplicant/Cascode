@@ -632,6 +632,43 @@ Three outputs, each with its own home:
 The paper needs the second environment (step 6) before it is written; the standard proposals need the
 measurement behind each one.
 
+## 7c. Integration milestone I1: doclabel live in a Substrate stack (decided 2026-12-06)
+
+**The owner:** "get a Substrate stack stood up integrating everything and using free models to run/improve".
+Decided:
+- this session edits `../Substrate` on a branch, under that repository's rules, committing only when asked;
+- the first loop is doclabel on PET.
+
+**The loop:**
+1. mapkit's candidate spans come in as files.
+2. The harness decides each span, served as `POST /v1/s1/decide`. The span classifier or the decider goes first;
+   NIM (Nemotron VL) is System 2 for what the gate holds.
+3. Held items become Substrate proposals at a `propose` gate, decided by a person.
+4. Outcomes come back as labelled decisions (`POST /v1/s1/outcome`, source `human` or `s2_audit`).
+5. Periodically a refit or a skill change is proposed. The generator is separate from the judge.
+6. Morphogen judges the change in Podman on held-out documents, and it is promoted only on a pass.
+
+**Models:** all free.
+- NIM for System 2 and the large models;
+- the local decider on the GPU, one GPU model at a time;
+- embeddings locally on the CPU (the GTX 1070 is the shared bottleneck);
+- every call through Substrate's bifrost gateway, under a key per caller.
+
+**Build order:**
+1. **Here:** the harness as a service (`s1pair serve`: decide, outcome, health) and a container image. The same
+   image serves Morphogen's Podman runs.
+2. **In Substrate, on a branch:**
+   - compose services for the harness and the decider;
+   - NIM as a gateway provider;
+   - keys for the harness, mapkit and Morphogen;
+   - the decider behind the gateway (`openai_passthrough`).
+3. **The doclabel loop wired through Substrate's environment:** a topic for candidates, a `propose` queue for held
+   spans, outcomes back.
+4. **The improve step:** a refit from outcomes, and a Morphogen verdict in Podman on held-out PET documents.
+
+**Done when:** a PET document goes in, its spans are decided or held, a person's decisions come back as labels, and
+a refit is proposed and judged. The whole loop runs on free models, with every call counted by the gateway.
+
 ## 8. Decisions for the user
 
 1. Convert our skills to the system1-skills standard (section 3)? Recommended: yes, during the
