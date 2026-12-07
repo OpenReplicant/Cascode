@@ -231,3 +231,42 @@ the edge) was written on 2026-12-06 and replaced the same day by `s1-specs/plan.
 neighbouring projects: the system1-skills standard already defines the skill folder (observers, policies,
 cases), MetaSoar already has the cascade by cost and the evidence on decision backends, and Morphogen is the
 judge (the builder is ordinary Claude Code). The plan places this harness among them. Git keeps the draft.
+
+## 10. Self-expansion: two routes, and who manages (the user, 2026-12-07) [P]
+
+**The split.** The harness is one agent's inner loop. With an observer, an actuator and skills over a port, it
+is an agent. **Substrate is the MAPE-K loop over many such agents.** Self-expansion requests (a new skill, a better
+observer, a different decider) leave the agent and go to a separate manager. An agent asks for help, but it never
+rebuilds itself.
+
+**Two routes, handled differently:**
+
+| | Learned policy | Component swap |
+|---|---|---|
+| What changes | calibration curves, artifact trust, question and option sets, situation thresholds | the decider model or backend, an observer or vision pipeline, a harness component, the System 2 model, an executor |
+| How often | continuously, per outcome | rarely, per proposal |
+| Who decides | the agent itself, inside its declared bounds (A6, B4) | the manager proposes, Morphogen judges, a person approves high-risk swaps |
+| Evidence | posteriors on outcomes, held back by group | a per-case verdict on cases the author never saw, plus a shadow run |
+| Undo | trust decays; a bad artifact loses on P(right) | an explicit rollback to the pinned previous component |
+| Blast radius | one decision kind in one skill | everything downstream of the component |
+
+A component swap also resets every policy bound to it: calibration is bound to model and observer hashes, so a new
+decider starts at gate NEVER until it has been recalibrated. That reset is part of the cost of the swap, and the
+judge must count it.
+
+**System 2's roles, beyond answering a held step** (Morphogen's three roles: improver, adversary, judge):
+1. **Tier:** answers a step held below the gate (B1).
+2. **Generator:** writes artifacts for tasks, each with its executor (B3a). Feeds learned policy, or proposes a swap.
+3. **Adversary:** writes fresh held-out cases, intent tests and attempted cheats against a proposed change.
+   A different model or user from the generator.
+4. **Never the judge.** Morphogen's judge is deterministic and runs under its own user.
+
+**Who runs the manager.** Recommended: **a Claude Code agent, not another instance of the harness.** Its decisions
+are rare, varied and high-impact: which agent needs what, policy or swap, which executor, when to ask a person.
+That is System 2 work with no recurring volume to compile. Where its own decisions do recur (triaging incoming
+requests: route to policy or swap, pick an executor), it uses the harness **as a tool** (`s1pair mcp`), like any
+other agent. That is one level of recursion, not a tower: the manager can make some decisions fast, but it does not
+run itself inside the harness. Above the manager there is only the person. The judge stays outside both.
+
+Open: whether the manager is Substrate's own process or a Claude Code session started by `scripts/start.sh` (today
+it is the latter: mapkit's agent).
