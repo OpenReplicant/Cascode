@@ -130,6 +130,28 @@ skill** (skill-spec), and its **status**: [built], [measured], [P] proposed.
   - questions that add information did (A5).
 - **Status:** [measured] (plan §2e).
 
+### B3a. Generator tasks, each with its own executor [P]
+- **Idea (the user, 2026-12-07):** "write a question for System 1" is one task among many. Each kind of
+  improvement is a declared **task** with an input (the evidence it may see), an output kind, and a check. Each task
+  is bound to the **executor** competent for it, instead of assuming one LLM does everything.
+- **Tasks, by what they produce:**
+
+  | Task | Output | Executor that fits |
+  |---|---|---|
+  | write questions | `questions.yaml` entries | an LLM |
+  | resolve options | an option set (A2) | an LLM, or retrieval over labelled cases (AdaMenu) |
+  | write an observer | `observer.py` feeding the fast loop: parsing, OCR, a vision or audio pipeline, sensors | a coding agent; a vision model behind it |
+  | write a harness component | a rule, a guard, a state or world-model program (JevRSI's kinds), a binding | a coding agent, run in the sandbox |
+  | clarify instructions | a `config.yaml` diff | an LLM |
+  | train | a small head, or a fine-tuned decider | a training job |
+  | label | outcomes | a person (the same "ask an adult") |
+- **Same contract for all:** the output is an artifact with trust (B4). Morphogen judges it on cases its executor
+  never saw (B5). An executor's record per task kind becomes its trust, so the choice of executor is learned the same
+  way as everything else.
+- **In a skill:** `system1/tasks.yaml` [P]: `{task, output_kind, evidence, executor, check}`. The executor is named
+  by role (`llm`, `coder`, `vision`, `trainer`, `person`) and resolved by the host, so the skill stays portable.
+- **Status:** [P]. Questions (A5) are the one task measured so far.
+
 ### B4. Graded trust, not admission
 - **How:**
   - Each artifact keeps a posterior over its outcomes where it applies.
@@ -155,6 +177,13 @@ skill** (skill-spec), and its **status**: [built], [measured], [P] proposed.
     the person when the decision is held, records their answers (B2) and refits (A6).
   - Later it asks System 2 for artifacts (B3) and submits changes to the judge (B5).
 - **Status:** [built] (`s1pair mcp`, the `system1-skills` Agent Skill, Substrate `scripts/start.sh`).
+
+## Relation to the Hitchhiker's Guide (arXiv 2610.33775, §17)
+Its checklist covers **deploying** a fixed decision: calibration, monitoring, shift, IIA, adversarial input,
+throughput. This document covers **designing and improving** one: framing, option resolution, question generation,
+situations, the person, graded trust, generator tasks and judging. The two overlap on calibration and IIA (A2, A3,
+A6). Read both. Two of its findings apply to A2: options affect each other (IIA, §9.8), so a resolved option set
+must be pinned once compiled, or scored with independent noul questions.
 
 ## Anti-patterns we hit
 - **Prompting a decision model like a chat model.** It answers questions, not prompts. The craft is in framing

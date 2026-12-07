@@ -1,4 +1,4 @@
-# Prior art (searched 2026-12-07; abstracts and listings only unless marked)
+# Prior art (searched 2026-12-07; abstracts and listings only, except the two read in full below)
 
 A literature on decision models ("System One models") formed between September and November 2026. Several papers
 overlap with this harness. **Read the full text of the starred ones before claiming novelty for anything.**
@@ -19,6 +19,57 @@ overlap with this harness. **Read the full text of the starred ones before claim
 | **The Hitchhiker's Guide to System 1 Models** (Roitman, arXiv 2610.33775) | A practitioner survey: five model families, more than 70 reproductions, a checklist, System 1 + System 2 cascades | **A methods guide already exists**; check its checklist against methodology.md |
 | SOMA (arXiv 2610.26793), System Switch (2610.09683), Loop-Triggered Routing (2611.25363), Thinking Fast Anywhere (2611.23751), SO-Arena (2611.15777), System1-Arena (2610.21244) | Monitoring, when to switch to System 2, routing, benchmarks | Gate and handoff design (B1) |
 
+## Read in full (2026-12-07)
+
+**JevRSI**, "Think Once, Act Fast" (Lai, Li, Liu; arXiv 2611.22432 v3, HTML read through Appendix D; code
+github.com/usail-hkust/JevRSI, not read):
+- **What System 2 writes:** three module kinds in a shared library: `proc` (text: state → recommended action),
+  `state` (Python: a state-memory update program), `wm` (Python: a one-step world model). Each has metadata
+  (applicability, goals, usage and success counts). **It does not write the decision model's questions:** System 1
+  always gets a framework-built choice question over candidate actions (App. D.1). No option sets, no training data;
+  weights stay fixed.
+- **Acceptance:** programmatic pass/fail. A state program must compile and replay; a world model needs at least 50%
+  checkable predictions at 60% accuracy, and a revision may lose at most 2 points on replay. Per-module utility
+  (success fraction) ranks retrieval only. A module that fails 3 episodes in a row is benched until revised. **No
+  held-out gate**, and the LLM judge is not shown to be separate from the developer.
+- **Gate:** none at run time. System 1 always acts (argmax). η = 0.5 only queues low-confidence steps for
+  asynchronous review by System 2. **No calibration, no risk levels, no person.**
+- **Results:** ALFWorld, BabyAI, TextCraft. StartLux-27B on BabyAI 36% → 65% (ID), against GPT-6.1 Sol at 100%.
+  System 2 triggers fall between training halves (ALFWorld 22 → 3, BabyAI 126 → 75). On TextCraft about $0.36
+  against $5.38. Section 4.3 and Table 2 disagree on one TextCraft number.
+- **No portable skill format.**
+- **For us:** the falling-call-rate claim is theirs, so cite it. BabyAI is shared ground: our M9 runs make a direct
+  comparison possible. Our differences: calibrated, risk-gated System 1 with handoff; a person as a tier; questions
+  as an artifact; graded trust instead of pass/fail; a judge kept apart from the generator; a portable standard.
+
+**The Hitchhiker's Guide to System 1 Models** (Roitman, arXiv 2610.33775 v2; PDF pages read: contents, §9.3-9.8,
+§10.3-10.6, §12, §13, §16, §17, §18; the rest only through the HTML up to §8):
+- **Question form:** Choice, Score, Noul. "Frame it as one of the three before reaching for an LLM" (§6.1.2).
+  Open-ended values go to extraction models (§8). **No LLM-written questions anywhere I read.** System 2 → System 1
+  transfer appears only as distillation into a classifier's weights (§10.5).
+- **Calibration:** temperature, Platt, isotonic; few-shot recalibration with about 50 to 200 labels (§9.6); a
+  rolling ECE monitor (§17.2); label-shift correction (§16.2, Eq. 70). **No binomial bounds, no per-risk error
+  budgets.**
+- **Probability contracts** (§9.7, citing Chen and Li [175]): a machine-readable statement of the calibration a model
+  guarantees, over which population, how often it is verified, and the fallback when violated. **This is close to our
+  `calibration.json` bound to hashes. Cite it and compare.**
+- **IIA violations** (§9.8, Rajput et al. [177]): adding a decoy option shifts other options' scores by 3 to 12%. This
+  matters directly for option resolution (methodology A2). The guide's fix is to pin the option set, or score each
+  option with an independent Noul. That is our A3 finding from the other side.
+- **Cascades** (§13): confidence routing with three zones, the lowest being "ESCALATE_TO_HUMAN" (Listing 15). The
+  warnings: below 60% System 1 accuracy a cascade won't help, and correlated errors ("96% of LLM verdicts repeated
+  Jev's confident wrong answers", [112]) cap the gain, so use a different family or a person. **Supports B1:
+  System 2 is not an oracle.**
+- **Agent loops** (§12): System 1 at route, safety and verify points. Skills appear as a CoALA component, and System
+  1 does skill selection; there is no skill format. §16.3 calls for a formal **standardized decision interface**: the
+  community "lacks a formal specification" beyond Choice/Score/Noul and `/v1/systemone`.
+- **Checklist** (§17): 10 pitfalls (System 1 for reasoning; uncalibrated confidence; shift; correlated errors;
+  adversarial input; over-engineering; IIA; extraction against decision; local-first; not training your own) and 9
+  deployment items (quantize, batch, parallel sampler, truncate, cache, export, monitor, test IIA, local-first).
+  **Methodology.md does not duplicate it.** The guide is about deploying a fixed decision; ours is about designing and
+  improving it (option resolution, question generation, situations, graded trust, the person, judging). It overlaps
+  on calibration, IIA and cascades, where we cite it.
+
 ## Earlier work the harness rests on
 
 | Work | Overlap |
@@ -32,18 +83,25 @@ overlap with this harness. **Read the full text of the starred ones before claim
 | Dual-process theory (Evans and Stanovich, default-interventionist; Thompson, feeling of rightness; De Neys, conflict detection) | What the gate implements, and where it departs (no conflict detection) |
 | Skill acquisition (Fitts and Posner; ACT-R production compilation; Soar chunking) | Compiling deliberate work into fast skills |
 
-## What looks new, pending full reads
+## What looks new (after the two full reads; the others are still abstracts)
 
 1. **System 2 writes the decision model's questions, kept by held-out information.** QA-Emb generates questions for
    features with an LLM answering them; Narrow Decision Models suggests hand-written atomic questions. We found no
    paper where System 2 writes typed questions *for a decision model*, measured per question on held-back outcomes
-   and revised with feedback. Our evidence: harness-spec item 32.
+   and revised with feedback. JevRSI's System 2 writes procedures and programs, never questions; the Guide has none.
+   Our evidence: harness-spec item 32.
 2. **Graded trust over System 2's artifacts** in one currency with System 1's calibrated confidence, instead of
    admission. Weak supervision's label models are related; the per-decision competition is not something we found.
-3. **A portable skill standard** carrying the decision's framing, questions, calibration (bound to model and
+3. **A portable skill standard** (the Guide's §16.3 asks for a formal decision interface; probability contracts
+   [175] are the nearest piece) carrying the decision's framing, questions, calibration (bound to model and
    observer hashes), options and trust, plus **generate and judge kept apart** (Morphogen).
 4. **The person as a declared last tier inside the skill.** Fanconi and van der Schaar have the three tiers; the
    skill-level declaration and outcome loop are ours.
 
-Not new, and to be cited: the cascade with a calibrated gate, the falling System 2 call rate (JevRSI), option menus
+5. **Generator tasks with executors** (methodology B3): System 2's work as typed tasks (write questions, an option
+   set, an observer, a harness component), each bound to an executor that can do it (an LLM, a coding agent, a
+   vision pipeline, a person), all judged the same way. JevRSI has one LLM and three module kinds.
+
+Not new, and to be cited: the cascade with a calibrated gate, probability contracts (§9.7 of the Guide), IIA and the
+pinned option set, the falling System 2 call rate (JevRSI), option menus
 by retrieval (AdaMenu), human-in-the-loop deferral (Fanconi), questions as features (QA-Emb).
