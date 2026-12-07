@@ -1,0 +1,82 @@
+"""The harness as an MCP server (s1pair/mcp_server.py), offline: a skill grown from nothing, decided, corrected, refit."""
+import asyncio
+import json
+
+import pytest
+
+from s1pair.core import RecordedDecider
+from s1pair.mcp_server import Harness, _write_skill, build_server
+from s1pair.s2.client import ScriptedSystem2
+
+
+def policy(pick, p):
+    def f(state, questions):
+        out = {}
+        for k, q in questions.items():
+            crit = list(q.get("criteria") or {})
+            choice = pick if pick in crit else crit[0]
+            n = len(crit)
+            out[k] = {"type": "choice", "choice": choice,
+                      "probabilities": {c: (p if c == choice else (1 - p) / max(n - 1, 1)) for c in crit},
+                      "confidence": max(0.0, (p - 1 / n) / (1 - 1 / n)) if n > 1 else 1.0}
+        return out
+    return f
+
+
+ACTIONS = [{"name": "route", "description": "send the ticket to a team", "risk": "write", "options": True}]
+
+
+@pytest.fixture
+def harness(tmp_path):
+    made = []
+
+    def make(pick, p, s2=None):
+        h = Harness(tmp_path / "skills", tmp_path / "state")
+        h._models = (RecordedDecider(policy(pick, p)), "B1", s2, "recorded/test")
+        made.append(h)
+        return h
+    yield make
+    for h in made:
+        h.close()
+
+
+def test_a_skill_grown_from_a_conversation_loads_and_is_listed(harness):
+    h = harness("billing", 0.95)
+    _write_skill(h.skills, "ticket-routing", "Route a support ticket to the team that handles it.",
+                 "Read the ticket and pick the team whose work it is.", ACTIONS, source="notes/2026-12-07-support.md")
+    assert "source: notes/2026-12-07-support.md" in (h.skills / "ticket-routing" / "SKILL.md").read_text()
+    (row,) = h.list_skills()
+    assert row["name"] == "ticket-routing" and row["actions"] == ["route"] and not row["stale"]
+    with pytest.raises(ValueError, match="already exists"):
+        _write_skill(h.skills, "ticket-routing", "x", "y", ACTIONS)
+    with pytest.raises(ValueError, match="name"):
+        _write_skill(h.skills, "Bad Name", "x", "y", ACTIONS)
+
+
+def test_decide_record_outcome_refit(harness):
+    h = harness("billing", 0.95)
+    _write_skill(h.skills, "ticket-routing", "Route a support ticket.", "Pick the team.", ACTIONS)
+    r = h.decide("ticket-routing", "Ticket: I was charged twice this month.", options=["billing", "tech"],
+                 episode_id="t1")
+    assert r["status"] == "decided" and r["actor"] == "s1" and r["params"] == {"choice": "billing"}
+    line = h.outcome("ticket-routing", "t1", action="route", choice="billing")
+    assert line["label"] == "optimal" and line["label_source"] == "human"
+    for i in range(3):
+        h.decide("ticket-routing", f"Ticket {i}: refund please", options=["billing", "tech"], episode_id=f"u{i}")
+        h.outcome("ticket-routing", f"u{i}", action="route", choice="tech")
+    out = h.refit("ticket-routing", min_labels=2)
+    assert out["refit"] and out["outcomes"]["lines"] == 4
+    assert h.show("ticket-routing")["system1_right_on_outcomes"] == "1/4"
+
+
+def test_held_says_ask_the_person(harness):
+    h = harness("billing", 0.40, s2=ScriptedSystem2(lambda packet, md: {"mode": "nonsense"}))
+    _write_skill(h.skills, "ticket-routing", "Route a support ticket.", "Pick the team.", ACTIONS)
+    r = h.decide("ticket-routing", "Ticket: ???", options=["billing", "tech"], episode_id="h1")
+    assert r["status"] == "held" and "Ask the person" in r["next"]
+
+
+def test_server_lists_its_tools(harness):
+    h = harness("billing", 0.95)
+    names = {t.name for t in asyncio.run(build_server(h).list_tools())}
+    assert names == {"skills", "skill", "new_skill", "decide", "record_outcome", "refit"}

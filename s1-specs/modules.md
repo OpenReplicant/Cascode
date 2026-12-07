@@ -170,3 +170,39 @@ Each is a separate, recorded change:
 8. **Next:** the departures in §9, each its own change, starting with 1 (parameterless actions in
    System 2's packet) and 2 (keeping the reflex's text out of System 2's state); then the profile
    (§2) moves from `envkit.py` into `core`.
+
+## 10. The line: the module and its edges (2026-12-07)
+
+The user: keep this "scoped down ... so it can drop into other projects". The module is small; everything else is an
+edge or a test bed. `tests/test_core_boundary.py` enforces the line: the core imports no edge.
+
+**The module (core)**
+- `core/`: actions, gate, encoder, decider wire, trace.
+- `skill/`: the skills standard: load, validate, manifest.
+- `calibration/`: fit, record, held-back bound.
+- `loop/`: the pair controller, handoff, host policy.
+- `sandbox/`: the untrusted observer.
+- `contracts/`: c0.
+- `s2/`: System 2 clients, with the repair turn.
+- `bindings/`: System 1 wires.
+- `models.py`: building System 1 and System 2 from a model name.
+- `gateway.py`.
+- Two ways in: `serve.py` (HTTP) and `mcp_server.py` (MCP).
+
+Install: `pip install s1pair` (httpx, pydantic, pyyaml, skills-ref), plus `[serve]` or `[mcp]` for a way in.
+
+**Edges** (import the core, never imported by it):
+- `envs/`: environment adapters: BabyAI, doclabel, order desk; OpenEnv when added.
+- `evaluator/`: oracles, labellers, the sealed evaluator.
+- `backends/`: optional System 1 backends such as the span classifier; extra `[backends]`.
+- `experiment/`: the runner, arms and grids.
+
+An edge request format reaches `serve` by name only: `serve.REQUEST_ADAPTERS`, for example
+`"span": "s1pair.envs.doclabel:request_parts"`.
+
+**Test bed** (not shipped as the module): `scripts/`, `runs/`, the PET and BabyAI studies.
+
+**OpenEnv at the edge only** (plan decision 2, decided 2026-12-07):
+- Episodes are to be written in OpenEnv's `EpisodeRecord` fields, so the standard's tools read them (not built yet).
+- An OpenEnv adapter goes under `envs/` as an extra when a public OpenEnv environment is used to train or test.
+- The core never imports `openenv`.

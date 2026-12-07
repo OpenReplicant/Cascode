@@ -249,3 +249,12 @@ def oracle_answer(seed: int) -> tuple[str, dict]:
 def group_of(seed: int) -> str:
     """Reporting group: the gold type (evaluator-side, never in a decision state)."""
     return DocLabelEnv(seed).gold()
+
+
+def request_parts(span: dict, cache: dict):
+    """The decision service's "span" request (s1pair/serve.py REQUEST_ADAPTERS): (Observation, raw, goal, env_id).
+    Raises ValueError (FormatError) on a malformed span."""
+    if "options" not in cache:
+        cache["options"] = options_of(ontology())
+    item = request_item(span)
+    return span_observation(item, cache["options"]), span_raw(item, cache["options"]), GOAL, ENV_ID

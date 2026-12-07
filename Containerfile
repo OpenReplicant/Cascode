@@ -7,7 +7,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_
 WORKDIR /app
 COPY pyproject.toml README.md ./
 COPY s1pair ./s1pair
-RUN pip install ".[serve]"
+RUN pip install ".[serve,mcp]"
 COPY skills ./skills
 COPY sealed ./sealed
 COPY schemas ./schemas

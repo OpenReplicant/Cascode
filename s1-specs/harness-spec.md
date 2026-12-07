@@ -1543,3 +1543,27 @@ System 1.
     - **Reading:** a small gain, and the right direction. 20 spans is within noise. Rejected artifacts still carried
       usable evidence, which a pass/fail gate threw away. Graded trust is now the default reading of an artifact
       (plan §2e); "admission" becomes the special case of trust above a risk threshold.
+32. **System 2 writes questions; System 1 answers them** (plan §2e, skill-spec §10.1; `scripts/s2_questions_eval.py`,
+    `runs/s2-questions-pet`).
+    - **Setup:**
+      - generator: NIM `nemotron-3.5-super-vl-120b-a12b`. Ultra was dropped after repeated disconnects; the user
+        reports VL beating Ultra;
+      - it wrote 10 yes/no questions from the classifier's mistakes on dev fold A, then revised once to 9 after
+        seeing each question's AUROC on fold A;
+      - the local decider (through Substrate's gateway) answered all 9 on all 3,029 spans;
+      - the span classifier was fitted with and without the answers (same embeddings and folds) and judged once on
+        test.
+    - **Result:**
+      - test accuracy 0.718 → **0.766**;
+      - **77 spans fixed against 32 broken**, a paired sign test with z ≈ 4.3;
+      - dev out of fold 0.780 → 0.818.
+    - **The person's share at equal accuracy falls by about a third:**
+      - at threshold 0.7: 27% to a person at 0.833 accuracy, against 40% at 0.829;
+      - at 0.9: 54% at 0.896, against 69% at 0.889.
+    - **Questions carry over to unseen documents:** AUROC on fold B tracks fold A, for example "is the span a person,
+      role or organisation" 0.97 → 0.98, and "is the data exchanged between steps" 0.89 → 0.92. One question
+      carries nothing ("generic or indefinite reference", 0.52 → 0.47); graded trust would retire it.
+    - **Reading:** the first artifact kind that pays. It works because it adds information the classifier did not
+      have: the decision model reads the sentence for meaning, at 0.5 s per span, locally. System 2's cost is two
+      calls in total, not one per span. This is the self-compiling pattern of plan §2: System 2's reasoning becomes
+      a reusable asset (`system1/questions.yaml`), and outcomes decide what it is worth.

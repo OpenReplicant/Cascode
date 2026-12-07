@@ -17,6 +17,10 @@ from .skill.loader import StaleSkillError
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["mcp"]:                     # the harness as an MCP server (s1pair/mcp_server.py)
+        from .mcp_server import main as mcp_main
+        return mcp_main(argv[1:])
     ap = argparse.ArgumentParser(prog="s1pair")
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run", help="run an experiment arm over seeds")

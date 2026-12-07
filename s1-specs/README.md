@@ -7,6 +7,7 @@ Two separate projects that share four contracts.
 | What | An extension of the Agent Skills standard: an ordinary skill (SKILL.md) plus an optional `system1/` folder that says what a **reflex** is | An LLM (System 2) paired with a fast decision loop (System 1), built on SystemOneHarness; environments as workspaces (OpenEnv dropped 2026-12-02) |
 | Decides | the format of reflex assets: config, observer, triggers, evals, calibration, ledger, model card | **when** a reflex runs, **how far** to trust it, **how** it improves |
 | Spec | [skill-spec.md](skill-spec.md), **draft v0, provisional** | [harness-spec.md](harness-spec.md) |
+| Methods | [methodology.md](methodology.md): how to work with decision models (framing, options, questions, situations, calibration), and what the harness adds | |
 | Built | after the harness has run 2-3 skills (v0.1) | first |
 
 **The boundary** is [contracts.md](contracts.md): Observation, Decision, Handoff, Trace (plus the

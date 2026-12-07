@@ -750,7 +750,8 @@ a refit is proposed and judged. The whole loop runs on free models, with every c
 
 1. Convert our skills to the system1-skills standard (section 3)? Recommended: yes, during the
    SystemOneHarness phase-out.
-2. Write episodes in OpenEnv's record format and keep an OpenEnv adapter as optional (section 6)?
+2. Write episodes in OpenEnv's record format and keep an OpenEnv adapter as optional (section 6)? **Decided
+   2026-12-07 (the user): yes, OpenEnv at the edge only.** Public OpenEnv environments may be used to train and test.
    Recommended: yes; it revisits the 2026-12-02 decision only at the edge.
 3. Unfreeze manifest staleness now, since the build graph depends on it? Recommended: yes, in its smallest
    form (hashes recorded, stale flagged, nothing automatic).

@@ -44,6 +44,11 @@ LABELS = ("optimal", "acceptable", "wrong")
 SOURCES = ("human", "s2_audit", "oracle", "replay")
 
 
+# Request formats from the edge: request key -> "module:function(value, cache) -> (Observation, raw, goal, env_id)".
+# The core never imports an environment; an adapter is loaded by name when a request uses its key.
+REQUEST_ADAPTERS = {"span": "s1pair.envs.doclabel:request_parts"}
+
+
 class RequestError(ValueError):
     """The request is malformed: 400, nothing decided."""
 
@@ -85,22 +90,19 @@ class DecisionService:
         (self.out / "traces").mkdir(parents=True, exist_ok=True)
         self.space = copy.deepcopy(self.skill.space)
         self.space.finish = False                 # one decision per request: there is nothing to finish
-        try:
-            from .experiment import envkit
-            self.env_id = envkit.for_skill(self.skill).env_id
-        except Exception:  # noqa: BLE001 - a skill with no bundled environment: name it by its folder
-            self.env_id = self.skill.dir.name
+        envs = (self.skill.manifest or {}).get("environments") or []       # the skill names its environment
+        self.env_id = str(envs[0].get("id")) if envs and envs[0].get("id") else self.skill.dir.name
         self._observer = SandboxedObserver(self.skill.observer_path)
         self._lock = threading.Lock()             # one decision at a time: the observer and the decider are serial
         self.cal, self.cal_why = None, "not requested"
         if calibration is not None:
             from .calibration import record as calrec
-            from .experiment.runner import bound_to
+            from .models import bound_to
             path = self.skill.dir / "system1" / "calibration.json" if calibration == "auto" else Path(calibration)
             self.cal, self.cal_why = calrec.load(path, bound_to(self.skill, binding, model_id, self._observer.sha256))
             if self.cal is None and calibration != "auto":
                 raise ValueError(f"calibration {path} not used: {self.cal_why}")
-        self._options = None
+        self._cache: dict = {}                      # request adapters keep their parsed setup here (e.g. an ontology)
         self.counts = {"decided": 0, "held": 0}
 
     def close(self) -> None:
@@ -109,16 +111,15 @@ class DecisionService:
     # ---------------------------------------------------------------------------------------------- decide
     def _env_for(self, req: dict) -> RequestEnv:
         goal = str(req.get("goal") or "")
-        if "span" in req:
-            from .envs import doclabel
-            if self._options is None:
-                self._options = doclabel.options_of(doclabel.ontology())
-            try:
-                item = doclabel.request_item(req["span"])
-            except doclabel.FormatError as exc:
-                raise RequestError(str(exc)) from exc
-            return RequestEnv(doclabel.span_observation(item, self._options), doclabel.span_raw(item, self._options),
-                              goal or doclabel.GOAL, doclabel.ENV_ID)
+        for key, ref in REQUEST_ADAPTERS.items():  # an edge format (e.g. doclabel's "span"), loaded by name
+            if key in req:
+                import importlib
+                mod, fn = ref.split(":")
+                try:
+                    obs, raw, adapter_goal, env_id = getattr(importlib.import_module(mod), fn)(req[key], self._cache)
+                except ValueError as exc:
+                    raise RequestError(str(exc)) from exc
+                return RequestEnv(obs, raw, goal or adapter_goal, env_id)
         if not isinstance(req.get("raw"), dict) or not isinstance(req.get("observation"), dict):
             raise RequestError('a request needs "span", or both "raw" and "observation" objects')
         o = req["observation"]
