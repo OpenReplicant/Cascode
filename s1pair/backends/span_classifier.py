@@ -80,8 +80,10 @@ def mark(item: dict) -> str:
 @dataclass
 class Featurizer:
     """One-hot parser fields, a head-word vocabulary from the fitting set (min count 2), the decision model's scores
-    (zeros plus a missing flag when absent), and two embeddings (span, marked line)."""
+    (zeros plus a missing flag when absent), the decision model's answers to the skill's own questions (`questions`:
+    {id: P(yes)}, plan §2e; none: no columns), and two embeddings (span, marked line)."""
     vocab: dict[str, list[str]] = field(default_factory=dict)
+    questions: list[str] = field(default_factory=list)   # ids of skill questions answered by the decision model
 
     CATS = ("kind", "pos", "dep", "situation", "head")
 
@@ -96,6 +98,7 @@ class Featurizer:
                 v = self._cat(it, k)
                 counts[v] = counts.get(v, 0) + 1
             self.vocab[k] = sorted(v for v, n in counts.items() if n >= (2 if k == "head" else 1))
+        self.questions = sorted({q for it in items for q in (it.get("questions") or {})})
         return self
 
     def transform(self, items: list[dict], emb_span: np.ndarray, emb_line: np.ndarray) -> np.ndarray:
@@ -113,7 +116,15 @@ class Featurizer:
                 sc[r] = (float(s.get("confidence", 0.0)), float(s.get("p_choice", s.get("confidence", 0.0))), 0.0)
             else:
                 sc[r, 2] = 1.0
-        return np.hstack(blocks + [sc, emb_span, emb_line]).astype(np.float32)
+        qa = np.zeros((len(items), 2 * len(self.questions)), dtype=np.float32)   # P(yes), and a missing flag
+        for r, it in enumerate(items):
+            got = it.get("questions") or {}
+            for j, q in enumerate(self.questions):
+                if q in got:
+                    qa[r, 2 * j] = float(got[q])
+                else:
+                    qa[r, 2 * j + 1] = 1.0
+        return np.hstack(blocks + [sc, qa, emb_span, emb_line]).astype(np.float32)
 
 
 # ---- softmax regression -------------------------------------------------------------------------------------------

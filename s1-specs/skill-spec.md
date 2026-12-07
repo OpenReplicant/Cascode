@@ -351,3 +351,27 @@ the higher layer-3 probability wins if it leads by at least 0.1; otherwise hand 
 6. **`author`** values in the order-desk manifest are `llm`: the assets were written by the coding
    model from SKILL.md, not by the distiller of harness-spec §8.1 and not by a human.
 7. **Observer time limit**: 50 ms proposed; measured under 1 ms per call in the sandbox process.
+
+## 10. Proposed extensions from System 2 as a generator (2026-12-07) [P]
+
+These come from plan §2e and harness-spec items 30-32. Each one is a skill asset, so the standard can adopt it on its
+own.
+
+1. **`system1/questions.yaml`: the skill's own questions for its decision model.**
+   - Entries: `{id, question, yes_means, author: llm|human, derived_from, evidence}`.
+   - System 2, or a person, writes them between episodes. The decision model answers them at run time, and a backend
+     (a classifier head, a rule) uses the answers.
+   - Like every other asset, they are listed in `manifest.yaml` with a hash. They are kept by measured information on
+     held-back outcomes (AUROC per question, lift for the backend), never by their author's claim.
+2. **`system1/artifacts.jsonl`: generated rules, guards and lexicons, each carrying its trust.**
+   - Trust is a posterior from outcomes, for example Beta counts where the artifact fires, with the outcome source
+     and the period it covers.
+   - There is no separate admit flag. An artifact acts where its trust beats every other applicable source and clears
+     the risk threshold. `ledger.jsonl` (§5.6) records each change of trust.
+3. **Handing off to a person is a first-class outcome, not a failure.**
+   - Today the declared handoff target is System 2. A skill should be able to declare both targets, `system2` and
+     `person`, per risk level, with the person as the last tier (the user, 2026-12-07: "like a kid asking an adult for
+     help").
+   - A person's answer is an outcome with `label_source: human`, the feedback every trust estimate learns from.
+   - Conformance reports should state the share of decisions sent to a person next to accuracy, as a curve, not hide
+     it.

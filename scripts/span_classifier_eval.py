@@ -176,6 +176,10 @@ def main(argv=None) -> int:
         for it, p, s in zip(test, t_pred, t_s):
             f.write(json.dumps({"id": f"{it['doc_id']}#{it['cand_id']}", "situation": it["situation"],
                                 "type": p, "score": round(s, 6), "embedder": emb.name}) + "\n")
+    with open(out / "dev_oof_predictions.jsonl", "w") as f:      # evidence for a generator (plan §2e); out of fold
+        for it, p, s in zip(dev, oof_pred, oof_s):
+            f.write(json.dumps({"id": f"{it['doc_id']}#{it['cand_id']}", "situation": it["situation"],
+                                "type": p, "score": round(s, 6), "embedder": emb.name}) + "\n")
     print(json.dumps({k: report[k] for k in ("embedder", "n", "classifier")}, indent=1))
     for g in report["gates"]:
         print(f"{g['name']:22s} target {g['target']:.2f} per_situation={g['per_situation']!s:5s} "

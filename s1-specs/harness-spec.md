@@ -1483,3 +1483,63 @@ System 1.
       - on the host: the local decider decided 4 spans, and one outcome was recorded;
       - in the container on the host network: 2 spans decided, traces written to the volume.
     - 6 offline tests in `tests/test_serve.py`.
+28. **I1 step 2: the stack in Substrate** (branch `s1pair-integration` in `../Substrate`, its decision S-219; not committed).
+    - **Compose services:** `decider` (llama.cpp b12627, which has `/v1/systemone` upstream since b11361) and `s1pair`
+      (this image).
+    - **Gateway:** the decider is bifrost's `openai` provider, and NIM is a provider. The caller `s1pair:decide` is
+      held to those two, under a fixed key from `.env`.
+    - **Inputs:** the container mounts only an ontology, never gold.
+    - **Checked live:**
+      - 5 PET dev spans decided through the gateway, about 0.6 s each, with 10 decider calls counted under the
+        harness's key;
+      - NIM reached through the gateway under that key;
+      - the key refused (403) for a model it may not use;
+      - an outcome written to the volume.
+    - **Not yet exercised:** a held span reaching NIM through `/v1/s1/decide`. With no fitted calibration the default
+      gate passed all 5.
+29. **System 2 alone on all of PET-spaCy test** (NIM `nvidia/nemotron-3.5-super-vl-120b-a12b`,
+    `runs/pet-spacy-test-s2-nim-nemotron-vl`): 626/951 right (0.658). 949 episodes ended normally; 2 ended `s2_invalid`.
+    That is below System 1 (0.676) and well below the span classifier (0.718). It confirms the partial result
+    (item 25): on PET, System 2 is no oracle. A handoff to it is not a correction, so the doclabel loop needs
+    human outcomes, or a stronger System 2, to learn from.
+30. **System 2 as a generator, first test (plan §2e; `scripts/s2_artifacts_eval.py`, `runs/s2-artifacts-pet`).**
+    - **Setup:** NIM `nemotron-3-ultra-550b-a55b`. Its evidence is the span classifier's out-of-fold mistakes on 14 dev
+      documents (fold A). Admission is on the other 14 (fold B), and test is judged once. Artifacts: rules, guards and
+      lexicons over parser fields, in a declarative language.
+    - **Round 0** (2 of 3 calls answered; NIM dropped the connection on about half its calls; each call took about 5
+      minutes, about 15k reasoning tokens):
+      - 38 artifacts, 0 admitted;
+      - rules claimed precision about 44 points above what they achieved;
+      - none reached 90% precision even on fold A. It generalised from a sample made mostly of mistakes.
+    - **With feedback on fold A** (scores and counterexamples per artifact): Ultra dropped almost everything. Round 1
+      kept one lexicon and one guard (rejected on fold B: it never fired there); round 2 returned an empty list.
+    - **Test accuracy is unchanged at 0.718.**
+    - **Reading:**
+      - The classifier is already trained on these parser fields plus embeddings, so rules over the same fields have
+        little left to say.
+      - Its remaining errors are not separable by parser fields at 90% precision.
+      - Feedback made System 2 honest (it withdrew claims that failed), not more productive.
+      - The artifacts worth trying next bring **information the classifier does not have**: questions the decision
+        model answers by reading the sentence; clarifications of PET's labelling conventions (many errors look like
+        convention, for example "the patient" as Actor or not); prototypes and contrastive training data judged by
+        held-out gain.
+      - The admission rule may also be too strict for a rule tier in front of a 22%-error classifier. "Net gain with a
+        lower bound above 0" would admit rules that raise accuracy without being trustworthy alone. That is a choice
+        of objective (§2d), not a fix.
+31. **Graded trust instead of admission** (the user, 2026-12-07: "rule being admitted or not sounds too rigid";
+    `soft_trust` in `scripts/s2_artifacts_eval.py`, `runs/s2-artifacts-pet-graded`). No new calls: the same 38 round-0
+    artifacts that binary admission rejected entirely.
+    - **Method:**
+      - each rule and guard keeps a Beta(1,1) posterior from its outcomes on fold B;
+      - the classifier's score is calibrated by isotonic regression on fold B;
+      - per span, the highest trust wins, and a guard that fires caps the classifier's trust at its measured accuracy
+        there;
+      - below the threshold, the span goes to a person.
+    - **Test:**
+      - at threshold 0: 0.7245 against the classifier alone at 0.7182. Rules answered 20 spans and 14 were right; the
+        classifier is right on about 9 of those 20;
+      - at 0.6: 13.5% to a person at 0.766 accuracy, against 14.5% at 0.763;
+      - from 0.7 up, the two curves meet, because rules rarely beat a confident classifier.
+    - **Reading:** a small gain, and the right direction. 20 spans is within noise. Rejected artifacts still carried
+      usable evidence, which a pass/fail gate threw away. Graded trust is now the default reading of an artifact
+      (plan §2e); "admission" becomes the special case of trust above a risk threshold.

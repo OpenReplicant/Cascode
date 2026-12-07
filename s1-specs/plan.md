@@ -371,6 +371,83 @@ with the System 2 call-rate curve as the headline. The verdict table of §2c gai
   calls for off-policy correction (inverse propensity weighting) or deliberate exploration, budgeted by risk.
 - **Multiple comparisons again:** searching four dimensions against one held-out set (§2c).
 
+## 2e. System 2 generates reusable artifacts; feedback admits them (the user, 2026-12-06) [P]
+
+**The correction.** The harness had been using System 2 as a bigger guesser: each handoff returned one answer, and
+arms compared its accuracy with System 1's, as though System 2 were calibrated the same way. That was never the
+intent. On PET, System 2 alone is *worse* than System 1: NIM Nemotron VL 0.658, the decider 0.676, the span
+classifier 0.718 (harness-spec item 29), so trusting its answers teaches the wrong thing. The user: "the larger model
+is there to reason and generate a reusable solution like a rule or something, not just give a best guess", and
+"it's not just rules".
+
+**System 2's job is to make future work cheaper, with claims that can be checked.** Its answer to the case in front
+of it matters least. Every output is an **artifact**:
+`{kind, scope (a precondition over observer fields), payload, claim, evidence (trace ids), rationale}`. The claim
+makes it falsifiable, for example "where this fires, Activity is right at least 95% of the time" or "this question
+separates Actor from not-Actor". **Feedback, not System 2's authority, admits it.** Outcomes are people's
+corrections (`/v1/s1/outcome`), the oracle where one exists, or delayed consequences (§2d). Admission is on cases the
+generator never saw, and Morphogen judges it. System 2 is judged as a generator, by how many of its artifacts are
+admitted and how far its own call rate falls. It is not judged as an answerer.
+
+**The kinds of artifact, cheapest to check first:**
+
+| | kind | what it is | how it is checked |
+|---|---|---|---|
+| answers directly (cascade tiers) | rule | precondition -> action | precision where it fires, on held-back outcomes |
+| | guard | precondition -> always hand off (or refuse) | the error rate it removes; what it costs in handoffs |
+| | lexicon / gazetteer | word lists (Activity verbs, Data nouns, role nouns) used by rules, kNN, the classifier | lift on held-back cases |
+| | prototype | a few curated cases per class with a one-line reason, for kNN | kNN accuracy against raw cases |
+| | small program | a regex, a parse-tree pattern, a scorer (sandboxed) | as a rule; contract tests |
+| makes cheaper tiers smarter | question | a new yes/no question for the decision model, answered locally from then on | AUROC of its score on held-back labels |
+| | feature / observer field | a new field every tier sees | admission lift (§2b) |
+| | situation | a split where System 1's errors cluster | per-situation calibration (§2a) |
+| | training data | contrastive pairs, counterfactuals, hard negatives for the head or a fine-tune | held-out gain only, never trusted as labels |
+| about the task | clarification | boundary definitions for SKILL.md, the ontology or the decider's instructions | held-back accuracy with and without |
+| | procedure / option | a multi-step controller (BabyAI "go to the red key") | success at a lower System 2 rate |
+| | world-model piece | action-effect rules, preconditions, a graph a planner searches (§2d) | prediction accuracy on held-back transitions |
+| | progress sensor / constraint | a subgoal checklist or potential function (§2d) | correlation with true progress; F1 for stalls |
+| steers learning | label request | which cases a person should label to settle the most candidate artifacts at once | artifacts settled per label |
+| | test case | regression and adversarial cases any future policy must pass | kept sealed by the judge |
+
+**The loop:**
+1. A handoff, or a batch of System 1's recent mistakes, goes to System 2 as evidence. This happens between episodes,
+   in the generator role (§5), never in a decision prompt.
+2. System 2 writes artifacts.
+3. The artifacts run in shadow until enough outcomes exist.
+4. The judge admits the artifacts whose claims hold on cases never shown to the generator.
+5. Admitted artifacts take their share of steps, or sharpen the tiers below.
+6. System 2's call rate falls (§2: the headline curve).
+
+Rejected artifacts and their failures go back to the generator as evidence.
+
+**Trust is graded, not admitted (the user, 2026-12-07).**
+- Every artifact carries a trust estimate that moves with outcomes, for example a Beta posterior over where it
+  fires. Trust is in the gate's currency, calibrated P(right).
+- Per decision, the most trusted applicable source wins: the classifier, the decider or a rule. Guards lower the trust
+  of what they cover.
+- Below the risk threshold, the decision goes to System 2 or a person.
+- A new artifact acts only where everything else is unsure, and earns a wider reach as its outcomes accumulate.
+  Drift lowers its trust again.
+- Lifecycle (shadow, advisory, gated, trusted) is a reading of trust, not a separate gate.
+- Open: a prior from System 2's own claim, discounted by how well its past claims held (harness-spec item 30: 44
+  points overconfident); trust per situation.
+- First result: harness-spec item 31.
+
+**Two rules:**
+- System 2 may see labels as evidence only in the generator role. Labels never reach a decision state (CLAUDE.md).
+- An artifact never grades itself. Admission is the judge's, on held-back outcomes (§5).
+
+**First test (PET, built 2026-12-06): `scripts/s2_artifacts_eval.py`.**
+- Kinds tested: rules, guards and lexicons over parser fields.
+- Evidence: the span classifier's out-of-fold mistakes on half the dev documents.
+- Admission: on the other half.
+- Judged once on test.
+- The cascade: admitted rules, then guards, then the classifier.
+- Report: coverage, the rules' error rate, accuracy against the classifier alone, and the share sent to a person.
+
+Questions, clarifications and training data come next. They need the decision model's or the classifier's own runs to
+be checked.
+
 ## 3. Skills: converge on the system1-skills standard
 
 - `skills/babyai` and `skills/order-desk` use the SystemOneHarness format (`system1/manifest.yaml`,
