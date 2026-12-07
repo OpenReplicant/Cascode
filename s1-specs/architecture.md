@@ -234,10 +234,19 @@ judge (the builder is ordinary Claude Code). The plan places this harness among 
 
 ## 10. Self-expansion: two routes, and who manages (the user, 2026-12-07) [P]
 
-**The split.** The harness is one agent's inner loop. With an observer, an actuator and skills over a port, it
-is an agent. **Substrate is the MAPE-K loop over many such agents.** Self-expansion requests (a new skill, a better
-observer, a different decider) leave the agent and go to a separate manager. An agent asks for help, but it never
-rebuilds itself.
+**The split (refined by the user, 2026-12-07).** **Substrate is MAPE-K over any software-controlled system**, a
+collection of agents being one case. What it manages are **environments**, each declared with its actors (agents,
+people, services), its observers, its actuators and its grader. Environments **nest**:
+- **An agent is an actor in one or more environments.** It is bound into each through that environment's observer
+  and its skills for it. That is how one agent adapts to several environments: its skills are its map of regimes
+  (plan §2c), and calibration is already bound per observer, so it never carries over between them unread.
+- **An agent is itself an environment to the level above.** Its skills, observer, thresholds and components are what
+  the manager observes and changes (§3).
+- **The manager is an actor in the top environment,** and the person is the actor above it.
+
+The harness is one actor's inner loop. Self-expansion requests (a new skill, a better observer, a different
+decider) leave the actor and go to the manager of the environment that contains it. An actor asks for help, but it
+never rebuilds itself.
 
 **Two routes, handled differently:**
 
