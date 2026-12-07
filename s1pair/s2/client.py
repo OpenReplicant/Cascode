@@ -38,6 +38,23 @@ If packet.reason is "audit", System 1 has already chosen packet.proposed; reply 
 yourself (or a stop form), judged independently."""
 
 
+# For environments where the agent may not end the episode (games: the environment ends it, as in BALROG):
+# the same prompt without the stop replies.
+_STOP_FORMS = ('  {"mode": "stop", "outcome": "finish", "why": "..."}    -- the goal is already achieved\n'
+               '  {"mode": "stop", "outcome": "abandon", "why": "..."}   -- the goal cannot or must not be done with these actions\n')
+_ESCALATE_LINE = '"escalate", "hand back" or "refuse" in SKILL.md is not an action here: to do that, reply with stop/abandon.'
+SYSTEM_NO_STOP = (SYSTEM.replace(_STOP_FORMS, "")
+                  .replace("in one of these forms:", "in this form:")
+                  .replace(_ESCALATE_LINE, "The environment ends the episode (when the goal is achieved or the steps "
+                                           "run out); you cannot end it: always reply with a step.")
+                  .replace("or a stop form. A step reply", "A step reply")
+                  .replace(" (or a stop form)", ""))
+
+
+def system_prompt(agent_stops: bool = True) -> str:
+    return SYSTEM if agent_stops else SYSTEM_NO_STOP
+
+
 class System2(Protocol):
     model: str
 
@@ -67,11 +84,16 @@ class OpenRouterSystem2:
 
     def __init__(self, model: str, api_key: str, **kw):
         self.model = model
-        self._chat = ChatDecisionProvider(model, api_key, **kw)
+        self.agent_stops = True         # set by the runner from the environment profile
+        from .. import gateway
+        from ..bindings.chat_decision import OPENROUTER_CHAT
+        url, routed = gateway.chat_target(model, kw.pop("url", OPENROUTER_CHAT))
+        self._chat = ChatDecisionProvider(routed, api_key, url=url, **kw)
+        self._chat.headers.update(gateway.headers())
         self.last_prompt: list[dict] | None = None
 
     def prompt(self, packet: dict, skill_md: str) -> list[dict]:
-        return [{"role": "system", "content": SYSTEM},
+        return [{"role": "system", "content": system_prompt(self.agent_stops)},
                 {"role": "user", "content": "SKILL.md:\n\n" + skill_md + "\n\nHandoff packet:\n\n"
                  + json.dumps(packet, ensure_ascii=False, default=str)}]
 

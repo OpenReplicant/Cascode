@@ -78,3 +78,33 @@ def test_hint_reply_and_the_prompt_says_how():
     s2 = ClaudeCodeSystem2("haiku", query_fn=_fake('{"mode":"hint","hint":"pack next","ttl_steps":2,"why":"items picked"}'))
     r = s2.respond({**PACKET, "mode_requested": "hint"}, "SKILL")
     assert r["mode"] == "hint" and r["hint"] == "pack next" and r["ttl_steps"] == 2
+
+
+def test_thinking_option_keeps_only_thinking(monkeypatch):
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "x")
+    from s1pair.s2.claude_code import QUIET_ENV, ClaudeCodeSystem2, bare_options
+    on = bare_options("", "haiku", thinking=True).env
+    off = bare_options("", "haiku").env
+    assert "CLAUDE_CODE_DISABLE_THINKING" not in on and off["CLAUDE_CODE_DISABLE_THINKING"] == "1"
+    assert all(on[k] == v for k, v in QUIET_ENV.items() if k != "CLAUDE_CODE_DISABLE_THINKING")
+    s2 = ClaudeCodeSystem2("haiku+thinking")
+    assert (s2.model, s2.thinking, s2.label) == ("haiku", True, "haiku+thinking")
+    with pytest.raises(ValueError):
+        ClaudeCodeSystem2("haiku+fast")
+
+
+def test_isolated_dirs_are_safe_across_worker_threads(monkeypatch):
+    import threading
+    from s1pair.s2 import claude_code as cc
+    monkeypatch.setattr(cc, "_isolated", {})
+    out, errs = [], []
+
+    def go():
+        try:
+            out.append(cc._isolated_dirs())
+        except Exception as exc:  # noqa: BLE001
+            errs.append(exc)
+    ts = [threading.Thread(target=go) for _ in range(16)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert not errs and len(set(out)) == 1

@@ -44,11 +44,16 @@ def main(argv: list[str] | None = None) -> int:
     lb = sub.add_parser("label", help="oracle step labels for run directories (writes <run>/evaluator/labels.jsonl)")
     lb.add_argument("runs", nargs="+")
     lb.add_argument("--skill", default=str(DEFAULT_SKILL))
-    c = sub.add_parser("calibrate", help="fit a calibration record from labelled run directories")
-    c.add_argument("runs", nargs="+")
+    c = sub.add_parser("calibrate", help="fit a calibration record from labelled run directories, or from a "
+                                         "labelled-decision file (--decisions with --bound-to)")
+    c.add_argument("runs", nargs="*")
+    c.add_argument("--decisions", default=None, help="JSONL of labelled decisions; no run directory needed")
+    c.add_argument("--bound-to", default=None, help="with --decisions: JSON {binding, model, config_version, "
+                   "config_sha256, observer_sha256, skill_md_sha256}")
     c.add_argument("--skill", default=str(DEFAULT_SKILL))
     c.add_argument("--host-policy", default=str(HOST_POLICY), help="risk floors decide each step's risk level")
-    c.add_argument("--source", default="oracle", choices=["oracle", "s2_audit"])
+    c.add_argument("--source", default=None, choices=["oracle", "replay", "human", "s2_audit"],
+                   help="label source to fit on (runs: default oracle; --decisions: the file's only source)")
     c.add_argument("--out", default=None, help="default: <skill>/system1/calibration.json")
     c.add_argument("--binding", default=None, help="default: from the runs' summary.json")
     c.add_argument("--model", default=None, help="default: s1_model_id from the runs' summary.json")
@@ -116,8 +121,9 @@ def _experiment(a) -> int:
 def _label(a) -> int:
     from .evaluator.labeler import label_run_dir
     from .skill.loader import load
+    from .experiment.envkit import for_skill
     skill = load(a.skill)
-    risk = {n: x["risk"] for n, x in json.loads(SEALED.read_text())["actions"].items()}
+    risk = {n: x["risk"] for n, x in json.loads(for_skill(skill).sealed_path.read_text())["actions"].items()}
     for d in a.runs:
         print(d, json.dumps(label_run_dir(d, skill.space, risk)))
     return 0
@@ -125,6 +131,12 @@ def _label(a) -> int:
 
 def _calibrate(a) -> int:
     from .calibration import record
+    if a.decisions:
+        return _calibrate_decisions(a, record)
+    if not a.runs:
+        print("refused: give run directories, or --decisions FILE --bound-to FILE", file=sys.stderr)
+        return 2
+    a.source = a.source or "oracle"
     from .experiment.runner import bound_to
     from .loop.host import HostPolicy
     from .skill.loader import load
@@ -151,6 +163,25 @@ def _calibrate(a) -> int:
                       "per_risk": {k: {"n": v.n_labels, "ece": v.ece} for k, v in cal.per_risk.items()},
                       "thresholds": {k: v.model_dump() for k, v in cal.thresholds.items()},
                       "bound_to": cal.bound_to.model_dump()}, indent=1))
+    return 0
+
+
+def _calibrate_decisions(a, record) -> int:
+    from .contracts.models import BoundTo
+    if a.runs or not a.bound_to or not a.out:
+        print("refused: --decisions takes no run directories and needs --bound-to and --out", file=sys.stderr)
+        return 2
+    try:
+        rows, counts = record.decisions_from_file(a.decisions, a.source)
+        bound = BoundTo.model_validate_json(Path(a.bound_to).read_text())
+    except (ValueError, OSError) as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 2
+    cal = record.build(rows, bound, source=counts["source"], min_labels=a.min_labels)
+    out = record.write(cal, a.out)
+    print(json.dumps({"out": str(out), "counts": counts, "score": cal.score, "score_ece": cal.score_ece,
+                      "per_risk": {k: {"n": v.n_labels, "ece": v.ece} for k, v in cal.per_risk.items()},
+                      "thresholds": {k: v.model_dump() for k, v in cal.thresholds.items()}}, indent=1))
     return 0
 
 

@@ -1,0 +1,8 @@
+{
+ "types": {
+  "actor": "a person, role or organisation that does something in the process",
+  "activity": "a task or step someone performs, usually a verb phrase",
+  "data": "an object the process reads, writes or passes on: a form, an order, an invoice, a record",
+  "system": "a software system or tool used in the process"
+ }
+}

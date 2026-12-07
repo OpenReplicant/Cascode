@@ -31,6 +31,10 @@ class EnvKit:
     # environment's own step budget ends the episode (BALROG plays to max_steps).
     stop_on_repeat: bool = True
     max_steps: int | None = None                  # None: the runner's --max-steps
+    # Episode profile: may the agent end the episode itself? True for workflows (finish is a real decision);
+    # False for games, where the environment ends it. Read by both systems: System 1 is not offered `finish`
+    # and System 2 is not offered stop replies (harness-spec M9 step 3 item 7).
+    agent_stops: bool = True
     hidden_keys: tuple[str, ...] = field(default_factory=tuple)
 
 
@@ -71,10 +75,32 @@ def babyai() -> EnvKit:
     return EnvKit(env_id=ENV_ID, sealed_path=REPO / "sealed" / "babyai.actions.json", make=BabyAIEnv,
                   view=PublicView, raw_samples=raw_samples, goal_for_seed=lambda s: BabyAIEnv(s).goal,
                   initial_fields_with=initial_fields_with, kind_of=subtask_of, oracle_plan=oracle_plan,
-                  sample_seeds=range(1000, 1010), stop_on_repeat=False, max_steps=128)
+                  sample_seeds=range(1000, 1010), stop_on_repeat=False, max_steps=128,
+                  agent_stops=False)
 
 
-KITS = {"order-desk": order_desk, "babyai": babyai}
+def doclabel() -> EnvKit:
+    from ..envs.doclabel import ENV_ID, GOAL, DocLabelEnv, PublicView, corpus_items, group_of, oracle_answer
+
+    def raw_samples(space, seeds):
+        n = len(corpus_items())
+        return [(DocLabelEnv(s).raw(), GOAL) for s in seeds if s < n]
+
+    def initial_fields_with(observer):
+        def initial_fields(case: dict) -> dict:
+            return observer(DocLabelEnv(case["seed"]).raw(), case["goal"], None)["fields"]
+        return initial_fields
+
+    # One episode = one span: a refusal holds that span for a person or System 2 and ends nothing else.
+    # The agent never ends an episode (deciding the span does), so finish is not offered.
+    return EnvKit(env_id=ENV_ID, sealed_path=REPO / "sealed" / "doclabel.actions.json", make=DocLabelEnv,
+                  view=PublicView, raw_samples=raw_samples, goal_for_seed=lambda s: GOAL,
+                  initial_fields_with=initial_fields_with, kind_of=group_of,
+                  oracle_plan=lambda seed, space: [oracle_answer(seed)], sample_seeds=range(0, 10),
+                  stop_on_repeat=False, max_steps=3, agent_stops=False)
+
+
+KITS = {"order-desk": order_desk, "babyai": babyai, "doclabel": doclabel}
 
 
 def for_skill(skill) -> EnvKit:

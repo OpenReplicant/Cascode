@@ -4,3 +4,4 @@ __pycache__/
 runs/
 .env
 .pytest_cache/
+morphogen.local.yaml

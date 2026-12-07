@@ -86,6 +86,22 @@
   "ThresholdChoice": {
    "additionalProperties": false,
    "properties": {
+    "bound_from": {
+     "anyOf": [
+      {
+       "enum": [
+        "in_sample",
+        "held_back"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Bound From"
+    },
     "coverage": {
      "title": "Coverage",
      "type": "number"
@@ -94,6 +110,30 @@
      "title": "Error Upper95",
      "type": "number"
     },
+    "error_upper95_in_sample": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Error Upper95 In Sample"
+    },
+    "held_back_n": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Held Back N"
+    },
     "target_error": {
      "title": "Target Error",
      "type": "number"
@@ -101,6 +141,18 @@
     "value": {
      "title": "Value",
      "type": "number"
+    },
+    "value_in_sample": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Value In Sample"
     }
    },
    "required": [

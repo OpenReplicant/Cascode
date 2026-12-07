@@ -20,7 +20,7 @@ import os
 import time
 
 from ..bindings.chat_decision import _extract_json
-from .client import SYSTEM, finish_response
+from .client import finish_response, system_prompt
 
 
 TOKEN_VAR = "CLAUDE_CODE_OAUTH_TOKEN"
@@ -34,28 +34,33 @@ QUIET_ENV = {
     "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",  # the extra session-naming call, telemetry
 }
 _isolated: dict = {}
+_isolated_lock = __import__("threading").Lock()
 
 
 def _isolated_dirs() -> tuple[str, str]:
     """An empty config dir (no account profile, so no email; no memory, settings or session logs in ~/.claude)
     and an empty working dir (the environment block names it instead of the project). One pair per process."""
-    if not _isolated:
-        import atexit
-        import tempfile
-        for name in ("config", "cwd"):
-            d = tempfile.TemporaryDirectory(prefix=f"s1pair-claude-{name}-")
-            atexit.register(d.cleanup)
-            _isolated[name] = d
-    return _isolated["config"].name, _isolated["cwd"].name
+    with _isolated_lock:            # episodes run in worker threads (--workers); one pair for all of them
+        if not _isolated:
+            import atexit
+            import tempfile
+            for name in ("config", "cwd"):
+                d = tempfile.TemporaryDirectory(prefix=f"s1pair-claude-{name}-")
+                atexit.register(d.cleanup)
+                _isolated[name] = d
+        return _isolated["config"].name, _isolated["cwd"].name
 
 
-def bare_options(system_prompt: str, model: str):
+def bare_options(system_prompt: str, model: str, *, thinking: bool = False):
     """Agent SDK options for a bare model call on the user's plan: no tools, one turn, none of the user's context.
 
     Auth is a long-lived plan token (`claude setup-token`) in CLAUDE_CODE_OAUTH_TOKEN: the user's own config
     cannot be used, because its account profile is what puts the email into every request. What stays (no switch
     found that keeps plan login): the SDK identity line before the system prompt, and an environment block
-    (the empty working dir, OS, model name, date)."""
+    (the empty working dir, OS, model name, date).
+
+    `thinking=True` keeps Claude Code's default adaptive thinking (everything else stays quiet). Haiku on BabyAI
+    test seeds 0-49: 39/50 without it, 46/50 in the earlier run that had it (harness-spec M9 step 3 item 6)."""
     from claude_agent_sdk import ClaudeAgentOptions
     if not os.environ.get(TOKEN_VAR):
         raise RuntimeError(f"{TOKEN_VAR} is not set: run `claude setup-token` and put the token in .env "
@@ -63,13 +68,24 @@ def bare_options(system_prompt: str, model: str):
     config_dir, cwd = _isolated_dirs()
     env = {k: "" for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN") if os.environ.get(k)}
     env.update(QUIET_ENV, CLAUDE_CONFIG_DIR=config_dir)
+    from .. import gateway
+    env.update(gateway.claude_env())        # through the operator's gateway, counted there, when one is named
+    if thinking:
+        env.pop("CLAUDE_CODE_DISABLE_THINKING")
     return ClaudeAgentOptions(system_prompt=system_prompt, tools=[], allowed_tools=[], max_turns=1, model=model,
                               setting_sources=[], env=env, cwd=cwd, extra_args={"strict-mcp-config": None})
 
 
 class ClaudeCodeSystem2:
     def __init__(self, model: str = "haiku", *, query_fn=None, timeout_s: float = 300.0):
-        self.model = model
+        # "haiku+thinking": the same model with Claude Code's adaptive thinking left on
+        self.model, _, flag = model.partition("+")
+        if flag not in ("", "thinking"):
+            raise ValueError(f"unknown Claude Code model option {flag!r} (known: +thinking)")
+        self.thinking = flag == "thinking"
+        self.label = model
+        self._suffix = "+thinking" if self.thinking else ""
+        self.agent_stops = True         # set by the runner from the environment profile
         self.timeout_s = timeout_s
         self._query = query_fn          # tests inject a fake; None -> claude_agent_sdk.query
         self.last_prompt: str | None = None
@@ -79,7 +95,7 @@ class ClaudeCodeSystem2:
         return ("SKILL.md:\n\n" + skill_md + "\n\nHandoff packet:\n\n" + json.dumps(packet, ensure_ascii=False, default=str))
 
     def _options(self):
-        return bare_options(SYSTEM, self.model)
+        return bare_options(system_prompt(self.agent_stops), self.model, thinking=self.thinking)
 
     async def _ask(self, prompt: str) -> tuple[str, dict, str, int]:
         if self._query is None:
@@ -123,7 +139,7 @@ class ClaudeCodeSystem2:
         except (ValueError, json.JSONDecodeError) as exc:
             decided = {"mode": "invalid", "why": f"unparseable: {exc}; {text[:200]!r}"}
         try:
-            return finish_response(decided, packet, usage=usage, model=f"claude-code/{model}", latency_ms=wall_ms)
+            return finish_response(decided, packet, usage=usage, model=f"claude-code/{model}{self._suffix}", latency_ms=wall_ms)
         except ValueError as exc:
-            return {"invalid": str(exc), "raw": decided, "usage": usage, "model": f"claude-code/{model}",
+            return {"invalid": str(exc), "raw": decided, "usage": usage, "model": f"claude-code/{model}{self._suffix}",
                     "latency_ms": wall_ms}

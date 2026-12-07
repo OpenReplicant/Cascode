@@ -1,0 +1,33 @@
+spec: 0-draft
+skill_md_sha256: e304bae8ae5417672e0405ad9e961968628a2c1fb2bafe77230a01e8de2456fe
+assets:
+  config.yaml:
+    sha256: 03270b9637ffbad868872be0f1b23a019f1fff194434a144a7087c35102bc0c7
+    derived_from: e304bae8ae5417672e0405ad9e961968628a2c1fb2bafe77230a01e8de2456fe
+    author: llm
+  evals/cases.jsonl:
+    sha256: c45442e705ec09a2e942f5b50c8e0561cccfea8b50b3d7fe878de20efd211a25
+    derived_from: e304bae8ae5417672e0405ad9e961968628a2c1fb2bafe77230a01e8de2456fe
+    author: llm
+  observer.py:
+    sha256: 45f8601aff4fea6baf554f236da25d7d372cb1c2c25b7cc010b76ef0b344e162
+    derived_from: e304bae8ae5417672e0405ad9e961968628a2c1fb2bafe77230a01e8de2456fe
+    author: llm
+    language: python
+    entry: observe
+  triggers.yaml:
+    sha256: 8970757eb4d10b57f2db9e4e197451b58a6d2a7f8896ef7c4604a8db5b99c0ed
+    derived_from: e304bae8ae5417672e0405ad9e961968628a2c1fb2bafe77230a01e8de2456fe
+    author: llm
+environments:
+- id: doclabel
+  kind: harness-builtin
+  ref: s1pair.envs.doclabel.DocLabelEnv
+risk:
+  set_type: write
+decision:
+  question_types:
+  - choice
+  - noul
+  bindings_tested:
+  - systemone

@@ -109,3 +109,69 @@ def test_grid_text_shows_agent_and_walls():
 def _space():
     return ActionSpace.from_dict({"instructions": "play", "actions": {
         name: {"description": balrog, "risk": "read"} for name, (balrog, _) in ACTIONS.items()}})
+
+
+def _trace(seed, actions, verdicts=None):
+    env, steps = BabyAIEnv(seed), []
+    for i, a in enumerate(actions):
+        v = (verdicts or {}).get(i, "run")
+        res = env.execute(a, {}) if v == "run" else None
+        steps.append({"action": a, "verdict": v, "result": None if res is None else {"ok": res.ok}})
+    return {"run_id": f"t-{seed}", "episode": {"env_id": "babyai", "seed": seed}, "steps": steps}
+
+
+def test_labeler_marks_the_oracle_plan_optimal_and_detours_wrong():
+    from s1pair.evaluator.labeler import BabyAILabeler
+    seed = 1000
+    p = plan(seed)
+    labs = BabyAILabeler().label_trace(_trace(seed, p))
+    assert [x.label for x in labs] == ["optimal"] * len(p)
+    # Turning away first moves off every shortest path (game label rule), unless it is itself optimal
+    first = "turn_left" if "turn_left" not in optimal_actions(BabyAIEnv(seed)) else "turn_right"
+    if first not in optimal_actions(BabyAIEnv(seed)):
+        lab = BabyAILabeler().label_trace(_trace(seed, [first]))[0]
+        assert lab.label == "wrong" and lab.alternatives == optimal_actions(BabyAIEnv(seed))
+
+
+def test_labeler_skips_refused_steps_in_the_replay():
+    from s1pair.evaluator.labeler import BabyAILabeler
+    seed = 1001
+    p = plan(seed)
+    t = _trace(seed, [p[0]] + p, verdicts={0: "refused"})
+    labs = BabyAILabeler().label_trace(t)
+    assert labs[0].label == "optimal" and all(x.label == "optimal" for x in labs[1:])
+
+
+def test_games_offer_no_finish_to_either_system():
+    """BALROG's agent cannot end an episode; the profile's agent_stops=False removes finish for System 1
+    (no choice, no goal_reached question) and stop replies for System 2."""
+    import copy
+    from s1pair.core import FINISH, GOAL_REACHED, NEXT_ACTION
+    from s1pair.experiment.envkit import babyai, order_desk
+    from s1pair.s2.client import SYSTEM, SYSTEM_NO_STOP, system_prompt
+    from s1pair.skill.loader import load
+    assert babyai().agent_stops is False and order_desk().agent_stops is True
+    space = copy.deepcopy(load("skills/babyai").space)
+    space.finish = False
+    c = space.compile(PublicView(BabyAIEnv(0)).observe().candidates)
+    assert FINISH not in c.questions[NEXT_ACTION]["criteria"] and GOAL_REACHED not in c.questions
+    assert "finish" not in c.questions[NEXT_ACTION]["instructions"]
+    assert system_prompt(False) == SYSTEM_NO_STOP and '"mode": "stop"' not in SYSTEM_NO_STOP
+    assert system_prompt(True) == SYSTEM
+
+
+def test_controller_rejects_a_stop_reply_when_the_environment_ends_episodes():
+    class StopS2:
+        model = "fake"
+        def respond(self, packet, skill_md):
+            return {"mode": "stop", "outcome": "finish", "why": "adjacent", "usage": {}, "model": "fake",
+                    "handoff_id": packet["handoff_id"], "latency_ms": 1, "contract": "c0"}
+    from s1pair.skill.loader import load
+    import copy
+    skill = load("skills/babyai")
+    space = copy.deepcopy(skill.space)
+    space.finish = False
+    ctl = PairController(space, PublicView(BabyAIEnv(0)), None, arm="s2_only", system2=StopS2(),
+                         skill_md="", max_steps=5, max_handoffs=5, stop_on_repeat=False, agent_stops=False)
+    t = ctl.run(BabyAIEnv(0).goal, EpisodeInfo(run_id="t", env_id="babyai", seed=0)).trace
+    assert t["reason"] == "s2_invalid" and "environment ends the episode" in (t["error"] or "")

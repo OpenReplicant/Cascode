@@ -25,7 +25,7 @@ from ..core import ESCALATE, FINISH, NEXT_ACTION, Compiled
 from ..core import Verdict
 
 from ..contracts.models import BoundTo, Calibration, RiskCurve, ThresholdChoice
-from .fit import IDENTITY, SCORES, Curve, choose_threshold, ece, isotonic, kfold_ece, step_scores
+from .fit import IDENTITY, NEVER, SCORES, Curve, choose_threshold, ece, isotonic, kfold_ece, step_scores, wilson_upper
 
 MIN_LABELS = 200
 DEFAULT_TARGETS = {"read": 0.10, "write": 0.03, "destructive": 0.005}
@@ -57,6 +57,85 @@ def labelled_decisions(run_dirs: list[str | Path], space: ActionSpace, source: s
     return rows
 
 
+DECISION_LABELS = ("optimal", "acceptable", "wrong", "unknown")
+LABEL_SOURCES = ("oracle", "replay", "human", "s2_audit")
+RISKS = ("read", "write", "destructive")
+
+
+def decisions_from_file(path: str | Path, source: str | None = None) -> tuple[list[dict], dict]:
+    """Rows for `build` from a labelled-decision file (JSONL, one decision per line; format in
+    s1-specs/mapkit-answers.md "Formats"), with no run directory. Returns (rows, counts).
+
+    Skipped, and counted: label `unknown`; split `heldout` (never fitted on); another label source than
+    `source`. Refused (ValueError): a malformed line, or more than one label source with no `source` given."""
+    rows, counts = [], {"lines": 0, "unknown": 0, "heldout": 0, "other_source": 0}
+    sources = set()
+    parsed = []
+    for n, line in enumerate(Path(path).read_text().splitlines(), 1):
+        if not line.strip():
+            continue
+        counts["lines"] += 1
+        try:
+            d = json.loads(line)
+            risk, label, src = d["risk"], d["label"], d["label_source"]
+            sc = d["scores"]
+            conf = float(sc["confidence"])
+            pch = float(sc.get("p_choice", conf))
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError(f"line {n}: {exc!r}") from exc
+        if risk not in RISKS or label not in DECISION_LABELS or src not in LABEL_SOURCES \
+                or not (0.0 <= conf <= 1.0 and 0.0 <= pch <= 1.0) or d.get("split") not in (None, "train", "dev", "heldout"):
+            raise ValueError(f"line {n}: risk, label, label_source, split or a score is out of range")
+        parsed.append((d, conf, pch))
+        sources.add(src)
+    if source is None:
+        if len(sources) > 1:
+            raise ValueError(f"more than one label_source {sorted(sources)}: choose one (one source per fit)")
+        source = next(iter(sources), "oracle")
+    for i, (d, conf, pch) in enumerate(parsed):
+        if d["label_source"] != source:
+            counts["other_source"] += 1
+        elif d.get("split") == "heldout":
+            counts["heldout"] += 1
+        elif d["label"] == "unknown":
+            counts["unknown"] += 1
+        else:
+            rows.append({"id": d.get("id"), "group": d.get("group"), "situation": d.get("situation"),
+                         "risk": d["risk"], "wrong": d["label"] == "wrong",
+                         "scores": {"confidence": conf, "p_choice": pch}})
+    counts["rows"], counts["source"] = len(rows), source
+    return rows, counts
+
+
+def fold_of(row: dict, i: int) -> int:
+    """0 or 1, stable, by the row's group (document, episode) so correlated decisions stay in one fold."""
+    g = row.get("group") or row.get("run_id") or row.get("id") or f"#{i}"
+    return hashlib.sha256(str(g).encode()).digest()[0] & 1
+
+
+def held_back_bound(rows: list[dict], score: str, target: float) -> dict:
+    """Two-fold cross-fit: on each fold fit the curve and choose the threshold; count the errors of the
+    other fold's decisions at or above it. The Wilson bound of the pooled count is the honest bound for the
+    procedure (the in-sample one is read off after scanning cut-offs, so it is optimistic)."""
+    folds = [[], []]
+    for i, r in enumerate(rows):
+        folds[fold_of(r, i)].append(r)
+    errors = n = 0
+    for k in (0, 1):
+        fit_on, test_on = folds[k], folds[1 - k]
+        if not fit_on or not test_on:
+            return {"upper95": 1.0, "n": 0, "errors": 0}
+        curve = isotonic([r["scores"][score] for r in fit_on], [0.0 if r["wrong"] else 1.0 for r in fit_on])
+        th = choose_threshold([curve(r["scores"][score]) for r in fit_on], [r["wrong"] for r in fit_on], target)
+        if th.value >= NEVER:
+            continue
+        for r in test_on:
+            if curve(r["scores"][score]) >= th.value:
+                n += 1
+                errors += int(r["wrong"])
+    return {"upper95": wilson_upper(errors, n), "n": n, "errors": errors}
+
+
 def build(rows: list[dict], bound_to: BoundTo, *, targets: dict[str, float] | None = None, source: str = "oracle",
           min_labels: int = MIN_LABELS, folds: int = 5, now: str | None = None) -> Calibration:
     targets = {**DEFAULT_TARGETS, **(targets or {})}
@@ -86,8 +165,14 @@ def build(rows: list[dict], bound_to: BoundTo, *, targets: dict[str, float] | No
             per_risk[risk] = RiskCurve(n_labels=len(v), knots=[(round(a, 9), round(b, 9)) for a, b in curve.knots],
                                        ece=round(held_out, 6))
             th = choose_threshold([curve(x) for x in xs], [r["wrong"] for r in v], targets[risk])
-            thresholds[risk] = ThresholdChoice(value=round(th.value, 9), target_error=th.target_error,
-                                               coverage=round(th.coverage, 6), error_upper95=round(th.error_upper95, 6))
+            hb = held_back_bound(v, score, targets[risk])
+            ok = th.value < NEVER and hb["upper95"] <= targets[risk]
+            thresholds[risk] = ThresholdChoice(
+                value=round(th.value, 9) if ok else NEVER, target_error=th.target_error,
+                coverage=round(th.coverage, 6) if ok else 0.0, error_upper95=round(hb["upper95"], 6),
+                bound_from="held_back", held_back_n=hb["n"],
+                value_in_sample=None if ok or th.value >= NEVER else round(th.value, 9),
+                error_upper95_in_sample=round(th.error_upper95, 6))
         else:
             per_risk[risk] = RiskCurve(n_labels=len(v), knots=list(IDENTITY.knots), ece=round(ece(xs, ys), 6))
     body = {"contract": "c0", "bound_to": bound_to.model_dump(), "method": "isotonic" if fitted else "identity",

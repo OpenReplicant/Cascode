@@ -397,6 +397,12 @@ class ThresholdChoice(_Model):
     target_error: float
     coverage: float
     error_upper95: float
+    # 2026-12-06 (harness-spec M9 step 3 item 9): error_upper95 is measured on rows the threshold was not chosen on
+    # (two-fold cross-fit by group). Records without bound_from predate this and hold the in-sample bound.
+    bound_from: Optional[Literal["in_sample", "held_back"]] = None
+    held_back_n: Optional[int] = None              # held-back decisions at or above their fold's threshold
+    value_in_sample: Optional[float] = None        # the in-sample choice, kept when the held-back bound refused it
+    error_upper95_in_sample: Optional[float] = None
 
 
 class Calibration(_Model):

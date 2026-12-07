@@ -11,6 +11,7 @@ binding B1); System 2 = a chat model over OpenRouter. Keys come from the environ
 """
 from __future__ import annotations
 
+import copy
 import json
 import os
 import statistics
@@ -142,8 +143,14 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
         elif s1_wire == "systemone":   # a local decision server (llama.cpp /v1/systemone, B1); s1_model = base URL
             from ..core import WireDecider as DecisionProvider
             from ..bindings.lazy import LazyQuestions
+            from .. import gateway
             url = s1_model if s1_model.startswith("http") else "http://127.0.0.1:8092"
-            s1_provider, binding = LazyQuestions(DecisionProvider(url, "/v1/systemone", "none", _served_model(url))), "B1"
+            if gateway.url() and not gateway.decider_model():
+                raise ValueError("through a gateway the decision model cannot be discovered: set S1PAIR_DECIDER_MODEL "
+                                 "(the id the server reports, e.g. local/<gguf name>)")
+            model = gateway.decider_model() or _served_model(url)
+            s1_provider, binding = LazyQuestions(DecisionProvider(gateway.decider_base(url), "/v1/systemone", "none",
+                                                                  model, headers=gateway.headers())), "B1"
         elif s1_wire == "decisions":   # the Jev wire, any decision model OpenRouter serves on it
             s1_provider, binding = CostRecordingProvider(OpenRouterProvider(_key(), s1_model)), "B1"
         else:                          # a chat LLM prompted into the decision contract
@@ -153,7 +160,9 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
             from ..s2.claude_code import ClaudeCodeSystem2
             system2 = ClaudeCodeSystem2(s2_model.split("/", 1)[1])
         else:
-            system2 = OpenRouterSystem2(s2_model, _key())
+            from .. import gateway as _gw
+            system2 = OpenRouterSystem2(s2_model, "via-gateway" if _gw.url() else _key())
+        system2.agent_stops = kit.agent_stops
 
     with SandboxedObserver(skill.observer_path) as probe:
         checks = gate_skill(skill, probe, sealed, kit=kit)
@@ -211,8 +220,12 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
                 else noisy_policy(env, skill.space) if policy == "noisy" else always("ship", 0.3)))
             if arm == "s2_only" and host is None:
                 kw["max_handoffs"] = max_steps     # every s2_only step is a handoff; the step budget governs
-            ctl = PairController(skill.space, view, provider, arm=arm, skill_md=skill.skill_md_text, system2=s2,
-                                 stop_on_repeat=kit.stop_on_repeat, **kw)
+            space = skill.space
+            if not kit.agent_stops:
+                space = copy.deepcopy(space)
+                space.finish = False
+            ctl = PairController(space, view, provider, arm=arm, skill_md=skill.skill_md_text, system2=s2,
+                                 stop_on_repeat=kit.stop_on_repeat, agent_stops=kit.agent_stops, **kw)
             trace = ctl.run(view.goal, info).trace
         C0Run.model_validate(trace)
         (out / "traces" / f"{run_id}.json").write_text(json.dumps(trace, indent=1, default=str))

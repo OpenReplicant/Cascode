@@ -1170,3 +1170,190 @@ System 1.
     system prompt, and an environment block (the empty dir, "not a git repository", OS, model name, date,
     a remaining-tokens line, a note on untrusted downloads). Also Claude Code's, not BALROG's:
     `max_tokens` 128000 and effort medium. The faithful baseline now writes each episode as it finishes.
+
+### Changes on 2026-12-06 (M9 step 3: BabyAI oracle labels; decider serving)
+
+1. **`BabyAILabeler`** (`s1pair/evaluator/labeler.py`): replays a trace's executed steps and labels each
+   proposed action by breadth-first search (`babyai_oracle`), with the game rule as decided: optimal when it
+   reaches the goal or the distance drops by one, otherwise wrong; escalate is acceptable; unreachable is
+   unknown. `s1pair label` now picks the labeller by the trace's `env_id` and the sealed action map from the
+   skill's environment. Known limit [U]: the oracle sees the whole grid, the agent a 7x7 window.
+2. **Noncausal decider and the micro-batch.** The v1.3 noncausal GGUF must take a whole prompt in one
+   micro-batch. Served with `-ub 1024` (mapkit's setting, to fit beside k2 on the GPU), any prompt over 1024
+   tokens fails with HTTP 500 ("input (2336 tokens) is too large to process. increase the physical batch
+   size"), and BabyAI prompts pass that as history grows: the first Flash dev run ended episodes with
+   `provider_error`. Set aside as `runs/m9-babyai-flash-dev-invalid-ub1024`.
+3. **Serving for M9 from 2026-12-06 (revised the same day, below):** first `-ngl 0 -c 8192 -ub 4096` (weights on the CPU; k2 keeps the GPU;
+   `-ub 4096` with `-ngl 4` ran out of GPU memory for a 738 MiB compute buffer). About 1.0 s per decision at
+   500 tokens, 3.1 s at 2300. Each run directory has `serving.txt`; dev and test runs must match, since
+   calibration is bound to the model as served. The runner should record this itself [P].
+4. **Haiku alone rerun clean** (`runs/m9-babyai-haiku-clean-test`): the 46/50 in `runs/m9-babyai-haiku-test`
+   predates the context fix (M9 step 2 item 11) and is not the baseline.
+5. **Revised serving (the user: "always run decision models as fast as possible"; k2 is the slower
+   fallback, and BALROG's full history stays even if slower):** decider all on the GPU, `-ngl 99 -c 8192
+   -ub 4096` (6.0 GB); k2 reloaded in LM Studio with `-c 8192 --parallel 1 --gpu 0.25` (`max`, 0.5 and 0.35
+   failed to allocate; was 16384 context, 4 slots, `max`). Total 7.7 of 8.2 GB. k2: 200 tokens in 18.5 s
+   (about 11 tokens/s; mapkit measured about 40 with it fully on the GPU). The decider is shared with
+   mapkit sessions (a `redocred_tiers.py` bench was calling it during the switch), so latencies measured
+   while another client runs are not the model's own.
+6. **Haiku alone, clean: 39/50** (test seeds 0-49, `runs/m9-babyai-haiku-clean-test`; 14.4 steps per episode;
+   labels 486 optimal, 107 wrong, 129 unknown). Against 46/50 in the leaky run. The context fix also turned
+   off adaptive thinking (`CLAUDE_CODE_DISABLE_THINKING`), the likeliest cause. Two baselines from here, by the
+   user's choice: `claude-code/haiku` (no thinking) and `claude-code/haiku+thinking` (Claude Code's adaptive
+   thinking left on, all else quiet; `runs/m9-babyai-haiku-thinking-test`). Each pair arm is run with both.
+7. **Games offer no "finish" to either system (the user: a harness issue; environments adapt their action
+   space).** architecture.md section 7 item 6 said finishing had become a per-environment setting; it had not,
+   for either system. System 1 was always offered `finish` and asked `goal_reached` (`ActionSpace.compile`);
+   System 2's prompt always offered stop/finish and stop/abandon. Effect measured: Haiku without thinking
+   failed 11 of 50, 9 by declaring "adjacent, so the go-to goal is achieved" (BabyAI pays only when the agent
+   faces the object); Flash chose `finish` 6 times on dev seeds. Now the environment profile carries
+   `agent_stops` (`EnvKit`; False for BabyAI): `ActionSpace.finish = False` drops the choice and the
+   question, System 2 gets `SYSTEM_NO_STOP` (no stop forms; "the environment ends the episode"), and a stop
+   reply anyway is invalid. The earlier runs are kept, renamed `*-agent-may-stop`, as the "may quit" result.
+8. **The fix in item 7 left one sentence behind.** BabyAI's `next_action` instructions still said "Choose `finish` only
+   when the goal is already achieved" with `finish` no longer offered. The text now depends on `ActionSpace.finish`, with
+   a test. The dev run made with the old text is kept as `runs/m9-babyai-flash-dev-finish-in-instructions`, and dev seeds
+   1000-1199 were rerun, because the calibration is bound to the question text. System 2's packet carries the same
+   questions, so `runs/m9-babyai-haiku-nothink-test` saw the sentence as well. It had no visible effect there: 0 rejected
+   stop replies in 50 episodes. That run is kept and so is the thinking run.
+9. **Our threshold bound is in-sample** (found while answering mapkit, `s1-specs/mapkit-answers.md` §1).
+   `choose_threshold` scans cut-offs and keeps the first whose Wilson bound passes, on the rows the curve was fitted on.
+   So `calibration.json`'s `error_upper95` is optimistic. The arms are scored on separate test seeds, so the reported
+   error rates are not affected. The stored bound is to be computed on held-back rows (not done yet).
+10. **Built for mapkit, approved by the owner** (`s1-specs/mapkit-answers.md`, formats in `s1-specs/doclabel-format.md`):
+    - **`s1pair calibrate --decisions FILE --bound-to FILE`** fits from a labelled-decision file, with no run directory
+      (`record.decisions_from_file`).
+    - **The threshold bound is now held back** (item 9 fixed). `held_back_bound` runs a two-fold cross-fit, split by
+      group (episode `run_id`, or the line's `group`). If the held-back bound misses the target, the threshold is NEVER
+      and the in-sample choice is kept as `value_in_sample`. `ThresholdChoice` gains `bound_from`, `held_back_n`,
+      `value_in_sample` and `error_upper95_in_sample`, all optional, so older records still load.
+    - On scores that carry no information, the in-sample scan found a passing cut-off and the held-back bound refused it
+      (`tests/test_calibrate_decisions.py`).
+    - **Third environment, `doclabel`** (`s1pair/envs/doclabel.py`, `skills/doclabel`, `sealed/doclabel.actions.json`).
+      One candidate span per episode, one action `set_type(type)` with `not_an_entity` among the options, gold readable
+      only by the evaluator. A made-up 23-span sample is bundled; outside corpora are chosen by environment variables. All
+      four arms pass with the scripted oracle.
+    - **`label` cannot be an action name.** It is one of the hidden channel's forbidden keys, and it appears as a
+      criteria key in System 2's packet: a `contract_violation` in `s2_only`. Action names are not checked against the
+      forbidden keys at load time [P: check in contract test 2].
+11. **Ask the whole decision in one question.** In doclabel's first version, `not_an_entity` was a separate action. The
+    `next_action` question asked "a type, or none?" without the types in view, and live Flash chose none for most
+    spans: 1/23 on the made-up sample (refused at around 0.3-0.65). With `not_an_entity` offered among the types (one
+    `choice`), it got 23/23, every answer at 0.74 or above. A general rule for action spaces, not just here: an option
+    whose meaning depends on another question's options belongs in that question.
+12. **PET split, fixed by mapkit before any model answer was seen.** The split is sha256(document name) parity, and
+    mapkit holds it in its `split.json`; copied here so we cannot drift from it. Test is used once, after the lines are
+    fitted on dev.
+    - dev (28): doc-1.3 doc-10.1 doc-10.11 doc-10.14 doc-10.4 doc-10.5 doc-10.7 doc-2.1 doc-2.2 doc-3.1 doc-3.3 doc-3.6
+      doc-3.7 doc-3.8 doc-4.1 doc-5.1 doc-5.3 doc-6.1 doc-6.2 doc-6.3 doc-7.1 doc-8.1 doc-8.2 doc-8.3 doc-9.1 doc-9.3
+      doc-9.4 doc-9.5.
+    - test (17): doc-1.1 doc-1.2 doc-1.4 doc-10.10 doc-10.12 doc-10.13 doc-10.2 doc-10.3 doc-10.6 doc-10.8 doc-10.9
+      doc-3.2 doc-3.5 doc-5.2 doc-5.4 doc-6.4 doc-9.2.
+    - Caveat sent back: candidates are GLiNER spans plus gold spans, and only GLiNER spans carry `proposed`. A
+      candidate without `proposed` is then almost surely a gold span, which leaks gold through the observation. And
+      adding gold spans lifts the proposer's recall cap, so that condition must be reported as "oracle candidates".
+    - mapkit accepted the caveat and will write two corpora, both in document order:
+      - **headline:** only GLiNER's spans, with `proposed` always set; GLiNER's recall is reported as the cap;
+      - **ceiling:** GLiNER's spans plus the gold spans, with `proposed` dropped from every candidate, labelled
+        "oracle candidates".
+13. **Flash v1.3 alone cannot play BabyAI, and its confidence does not separate good moves from bad.**
+    - **Dev seeds 1000-1199, no finish:** 12/200 successes. 1,889 of 2,553 labelled steps are wrong.
+    - **Not the label rule's blind spot.** With every mission target in view, 82% of moves are wrong; with targets out of
+      view, 70%. The labeller is sound on Haiku's test run: 506 optimal, 101 wrong.
+    - **Mostly loops.** Wrong is 10% in successful episodes and 74% in failed ones. 1,104 of 2,574 steps repeat the
+      previous action on an unchanged observation.
+    - **Confidence doesn't sort.** Wrong by p_choice quintile, lowest to highest: 0.57, 0.76, 0.78, 0.84, 0.75.
+    - **So the calibration refuses everything:** `runs/m9-babyai-flash-dev/calibration.json`, threshold 1.01, in-sample
+      and held-back alike.
+    - **Pairs therefore run with the uncalibrated default gate** (read 0.5, `--calibration none`). With the calibrated
+      gate, System 1 never acts, and a pair is System 2 alone at extra cost.
+    - **Idea, not built:** in games, a repeat (same action, same observation) could hand over to System 2 instead of
+      being a wasted step. It is a cheap "stuck" trigger and would fit the profile.
+14. **Haiku baselines with no finish** (test 0-49):
+    - **Without thinking: 47/50, against 39/50 when it could stop early.**
+    - **With thinking: 47/50.**
+    - **Unexplained:** the no-thinking run has 293 `unknown` labels. That means the oracle found no path from that
+      state, and this hasn't been examined yet.
+15. **Every model call through bifrost, and a meter for it** (verified 2026-12-06 on a throwaway `maximhq/bifrost:latest`,
+    port 8081, host network; mapkit's gateway left alone).
+    - **System 1:** bifrost's built-in `openai` provider, with `base_url` set to the decision server.
+      `/openai_passthrough/v1/systemone` reaches it and returns its answer unchanged. A custom provider's
+      `<name>_passthrough` does not exist ("Method Not Allowed"). The earlier 200 on `/v1/systemone` was bifrost's web
+      UI answering unknown paths.
+    - **System 2, Claude Code on the plan login:** `ANTHROPIC_BASE_URL=<gw>/anthropic_passthrough` works, as Substrate
+      found (S-144/145). The log row has the model (`claude-haiku-5-5`), the tokens and no message content.
+    - **Count by a key per run, not by a tag.** With `enforce_auth_on_inference`, a call with no key gets 401. A
+      virtual key created through the admin API (behind a password; 401 without it) is what each call is logged
+      under. Deleting the key kills it (401 afterwards). Tag-only counting misses calls: Claude Code made one untagged
+      call at start-up.
+    - **Two bifrost details:**
+      - `"*"` is not a wildcard in a virtual key's `allowed_models` (403 `model_blocked`); explicit names or
+        `regex:.*` work.
+      - Through a key, a passthrough request that names no allowed model is refused (403). So the decision model's
+        id cannot be discovered through the gateway: the operator pins it (`S1PAIR_DECIDER_MODEL`). The server's
+        other endpoints (`/props`, `GET /v1/models`) are not reachable that way, which is what Morphogen asked for.
+    - **Built:**
+      - `s1pair/gateway.py`, off unless `S1PAIR_GATEWAY_URL` or `MORPHOGEN_GATEWAY` is set. It routes the decision
+        client, Claude Code and OpenRouter through the gateway with `x-bf-vk`.
+      - `scripts/morphogen/bifrost_meter.py`, Morphogen's meter contract. `open` creates a key per run; `close`
+        counts that key's rows in the gateway's own log, waiting until the count is stable, then deletes the key.
+        `calls` means System 2; `s1_calls` is counted separately.
+      - Tests (offline) in `tests/test_gateway_meter.py`.
+    - **End to end:** a doclabel run through the gateway (System 1 alone on 3 spans, System 2 alone on 2 spans). The
+      meter read `s1_calls` 6 (3 spans × 2 lazy requests) and `calls` 2 (2 handoffs). That matches the traces exactly.
+    - **Still missing for judged container runs** (s1-specs/morphogen-cells.md):
+      - mapkit's gateway is on host networking, so Morphogen cannot join it to a run's network. A gateway for judged
+        runs must be on a bridge network, under the same engine as the sandbox (docker today), and reach the host's
+        decision server;
+      - an image with this harness's dependencies;
+      - `CLAUDE_CODE_OAUTH_TOKEN` passed to the run (Morphogen scans the run's output for it).
+16. **PET test, run once (2026-12-06), and agreement with mapkit's replay.** This is Flash alone with the default gate
+    0.7, using `runs/pet-test-{headline,ceiling}-flash`. The calibration fitted on dev (`runs/pet-calibration/`)
+    holds everything at ε 3%: confidence tops out near 0.99, and the top of the curve still has errors.
+    - **Accuracy:**
+      - headline (206 spans): 0.641; Actor 1.000, Activity Data 0.316, not_an_entity 0.200;
+      - ceiling (617 spans): 0.760; Activity 0.988, Actor 0.981, Activity Data 0.489, not_an_entity 0.167.
+    - **The proposer caps recall:** the headline candidates match 144 of the 471 test gold spans (0.306).
+    - **Activity Data shifts from dev to test** (ceiling 0.782 → 0.489). Anything fitted on dev for it must be bounded on
+      held-back documents.
+    - **mapkit's replay agrees once the question form is equal.** One `choice` with not_an_entity among the options,
+      argmax, gives 0.746 against our 0.760. Its earlier 0.835 had a threshold tuned on dev that never outputs none.
+    - **The question form matters.** Three separate yes/no questions (none = all below 0.5) beat the single choice by
+      about 5 points on non-none spans (0.853 against 0.806 on test, mapkit's measurement).
+    - **Non-entity detection is the weakness either way:** about 10 of 60 right.
+    - **A skill change to judge:** the question form is inside `skills/doclabel/**`, so it is a candidate for the
+      Morphogen cell. It is not adopted here without a verdict.
+17. **BabyAI arms, test seeds 0-49 (2026-12-06).**
+
+    | Arm | Success | System 2 calls per episode |
+    |---|---|---|
+    | Flash alone | 6/50 | n/a |
+    | Haiku alone, no thinking | 47/50 | 18.0 |
+    | Haiku alone, thinking | 47/50 | 18.7 |
+    | pair_step, Flash + Haiku, no thinking | 27/50 | 4.7 |
+    | pair_step, Flash + Haiku, thinking | 29/50 | 5.0 |
+    | pair_hint, Flash + Haiku, no thinking | 13/50 | 2.0 |
+    | pair_hint, Flash + Haiku, thinking | 11/50 | 2.0 |
+
+    - The pairs ran with `--calibration none`, so with the default gate. Flash is disqualified here (item 13).
+    - The pairs cut System 2 calls about 4×, but cost 18-20 successes. The gate lets Flash's confident wrong moves
+      through (AUROC 0.41).
+    - **The pair_hint numbers are not a measurement of hinting.** 33 and 37 of the 50 episodes ended `s2_invalid`
+      because Haiku's hint went over the c0 limit (`HandoffResponse.hint`, max 300 characters), although the prompt
+      states the limit. That is a contract-enforcement artefact. Rerun after a fix: one repair turn that tells System 2
+      the length, or a higher limit (a contract change).
+18. **mapkit's spaCy corpus, and whether per-situation calibration opens a gate (2026-12-06; analysis only, nothing
+    built).**
+    - **The data,** outside git at `../mapkit/bench/data/pet-spacy/`: 3,029 candidates (noun chunks and verbs), 2,078 dev
+      and 951 test. Each has `features` and a `situation`. Labelled decisions come from three yes/no questions,
+      binding `systemone:yes_no_per_type`.
+    - **Within every situation the decision model is wrong 23-42% of the time on dev** (verb 0.23, chunk/nsubj 0.24,
+      chunk/pobj 0.42), and about the same on test.
+    - **Held-back two-fold bound, per situation:** nothing passes 3%. At 10%, only `verb` passes (bound 0.185 on 73
+      held-back decisions), and that is still too high for 10%.
+    - **mapkit's cache measurement** (key situation + head lemma, gold standing in for a correct answer, so a ceiling):
+      about 72-76% agreement.
+    - **Conclusion: neither a cache, nor per-situation thresholds on this score, opens the write gate here.** The
+      weakness is telling a real item from a non-item, and about 45% of non-items are missed at 0.5. That needs a
+      backend that sees more than the decision model's score. Plan §2b candidates: a classifier on the features plus
+      an embedding, fitted on dev and judged on held-back documents.

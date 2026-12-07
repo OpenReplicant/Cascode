@@ -1,0 +1,8 @@
+layer1_events:
+  env_ids: ["doclabel"]
+  require_fields: [span]
+layer2_predicates:
+  - "has span"
+anti_triggers:
+  - goal_matches: "(?i)\\b(order|ship|carrier|mission|grid)\\b"
+priority: 10

@@ -15,8 +15,8 @@ MAX_OPTIONS = 255
 DEFAULT_GATE = {"read": 0.5, "write": 0.7, "destructive": 0.9, "finish": 0.5}
 FINISH_DESCRIPTION = "The goal is fully achieved as far as the observation shows; stop here."
 ESCALATE_DESCRIPTION = "No available action fits the situation; ask for help and stop."
-NEXT_ACTION_INSTRUCTIONS = ("Given the goal, the observation and the history, choose the single best next action. "
-                            "Choose `finish` only when the goal is already achieved.")
+NEXT_ACTION_INSTRUCTIONS_NO_FINISH = "Given the goal, the observation and the history, choose the single best next action."
+NEXT_ACTION_INSTRUCTIONS = NEXT_ACTION_INSTRUCTIONS_NO_FINISH + " Choose `finish` only when the goal is already achieved."
 GOAL_REACHED_INSTRUCTIONS = "Is the goal already fully achieved according to the observation?"
 
 
@@ -151,6 +151,10 @@ class ActionSpace:
     escalate: bool = True
     instructions: str = ""
     two_request: bool = False
+    # Whether the agent may end the episode (the environment profile's `agent_stops`). False for games, where
+    # the environment ends it (BALROG offers no "finish"): no `finish` choice and no `goal_reached` question.
+    # Last, keyword-only in practice: `from_dict` passes the fields above by position.
+    finish: bool = True
 
     @classmethod
     def from_dict(cls, d: dict) -> "ActionSpace":
@@ -202,11 +206,15 @@ class ActionSpace:
             param_qs.update(qs)
             param_keys[name], stated_keys[name] = keys, stated
         criteria = {n: self.actions[n].description for n in feasible}
-        criteria[FINISH] = FINISH_DESCRIPTION
+        if self.finish:
+            criteria[FINISH] = FINISH_DESCRIPTION
         if self.escalate:
             criteria[ESCALATE] = ESCALATE_DESCRIPTION
-        questions = {NEXT_ACTION: {"type": "choice", "instructions": NEXT_ACTION_INSTRUCTIONS, "criteria": criteria},
-                     GOAL_REACHED: {"type": "noul", "instructions": GOAL_REACHED_INSTRUCTIONS},
+        questions = {NEXT_ACTION: {"type": "choice",
+                                  "instructions": NEXT_ACTION_INSTRUCTIONS if self.finish
+                                  else NEXT_ACTION_INSTRUCTIONS_NO_FINISH, "criteria": criteria},
+                     **({GOAL_REACHED: {"type": "noul", "instructions": GOAL_REACHED_INSTRUCTIONS}}
+                        if self.finish else {}),
                      **{g.name: g.question() for g in self.guards}, **param_qs}
         return Compiled(questions, param_keys, stated_keys, feasible, omitted, truncated)
 

@@ -185,7 +185,8 @@ offline on the first try.
 5. The System 2 prompt assumed every action has parameters. Haiku put `next_action` into the params
    of parameterless moves and 3 of 4 smoke episodes ended invalid.
 6. System 2 can declare "finish". In a workflow that is a real decision; in a game the environment
-   decides when the episode is over.
+   decides when the episode is over. [Correction 2026-12-06: this one was not made per-environment, for either system, until
+   harness-spec M9 step 3 item 7 (`EnvKit.agent_stops`).]
 
 These are now per-environment settings (`s1pair/experiment/envkit.py`, and the sealed map's `evals`).
 The lesson for the standard: **a skill needs a host-side environment profile** that declares the

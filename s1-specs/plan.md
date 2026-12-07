@@ -17,7 +17,8 @@ about a neighbour says where it was read. Re-read the source before relying on a
 | **Morphogen** | **the judge only** (section 5): a cell (`change`, `run`, `better`, `tests`, `in`) in, one verdict and an evidence-log entry out | `../Morphogen/README.md`, `BRIEF.md` (first section); decided by the user 2026-12-06 |
 | **MetaSoar** | none at run time; its findings are priors (section 4) and our measurements go back to it | `../MetaSoar/docs/system1-skills.md` (opening, "A cascade, by cost"), `docs/decision-backends.md` |
 | **Substrate** | none yet; later the place a proven skill runs live (actuators behind gates `free` / `propose` / `deny`) | `../Substrate/docs/framework.md`, `docs/repos.md` (written 2026-11-24, older than the move above) |
-| **Kernel** | none yet; later the Knowledge module of architecture.md | not read; from Substrate's docs |
+| **mapkit** (the user's replacement for the Kernel as knowledge and agent memory) | none yet; candidates below (section 5b) | `../mapkit/README.md`, `HANDOFF.md` (read 2026-12-06) |
+| **Kernel** | none; mapkit is replacing it as the knowledge store | not read; from Substrate's docs and the user |
 | **OpenEnv** (the neighbours' environment contract) | the episode record format, if decision 2 says yes | `../MetaSoar/docs/openenv-agreement.md` (a draft marked "not approved") |
 
 Not read at all: Kernel, sysloop, wmk-harness, Morphogen's `PLAN.md`, the standard's sections 8-10, MetaSoar's
@@ -62,6 +63,150 @@ of arms.
 **System One models' job is the cold start**: with no cases, only they and System 2 can act. As cases
 accumulate, cheaper tiers take over the steps they can. Whether a decision model stays worth its cost
 once labels exist is an empirical question this harness answers per environment.
+
+## 2a. Hypothesis: situations remove the calibration middle man (the user, 2026-12-06) [P]
+
+**The question that led here:** does calibration turn into its own classification problem? A global curve
+from raw score to P(right) ignores the input, but System 1's errors cluster by situation (Flash may be
+calibrated when the goal is in view and overconfident when it is not). Conditioning on the input makes it a
+classifier: P(System 1 is right | state, score), which needs labels, held-out data and calibration of its own.
+
+**The proposal:** make the **situation** the unit of a skill. A situation is a recognised kind of state that
+carries its policy and its record. Confidence then factors into
+
+- **P(the situation is recognised correctly):** 1 for a rule on observer fields (nothing to calibrate);
+  calibrated only for fuzzy recognisers (kNN, or a decision model asked "which situation is this?", a
+  narrower and more stable question than "which action?");
+- **P(the policy is right | the situation):** a count from cases (e.g. 47 of 50) with a Wilson lower bound
+  against the risk threshold. No curve, no model.
+
+This is group-conditional (Mondrian) calibration with the groups set to the skill's own trigger vocabulary,
+and it fills the standard's "nothing calibrates it" gap with counts rather than a new component. **The
+decision model's role shifts toward recognising situations rather than choosing actions.**
+
+**Case graph.** Sparse situations need to back off to a parent ("door of unknown colour" -> "door"), which
+needs a typed hierarchy; matching a state to a stored case is mapkit's same-or-new question; transitions
+between cases are a world model. mapkit already has each piece (section 5b).
+
+**Packaged form.** A skill ships a situation ontology, recognisers, a policy and a reliability table per
+situation (pinned to observer and policy hashes), and optionally its case graph. Where recognition is
+rule-based the table is model-independent, so the skill moves between hosts without recalibration; fuzzy
+recognisers stay bound to their model. **The shipped counts are the author's claims:** a host checks them on
+its own traffic in shadow mode and promotes through the judge (section 5), never on the author's word.
+
+**The test (BabyAI dev labels, step 1b):** a few rule-based situations from observer fields (goal in view or
+not, object in front, carrying, subtask), then compare on held-out seeds: (a) one global calibration of
+Flash's raw score; (b) per-situation thresholds on that score; (c) per-situation policies with counted
+reliability and no decision model where rules recognise the situation. Report coverage (steps System 1 takes)
+at a fixed error rate, and whether calibration error differs by situation. The "goal not in view" group also
+measures the label rule's partial-observability problem (section 6).
+
+## 2b. Every backend earns its slot, and can be disqualified (the user, 2026-12-06)
+
+**The case that prompted this.** Flash v1.3 is pre-trained and frozen. On BabyAI it won 12/200 dev episodes, 74%
+of its moves were wrong, and its confidence ranked right moves below wrong ones (AUROC 0.41 on 2,574 labelled steps;
+harness-spec M9 step 3 item 13). Nothing
+at run time changes that, because it does not learn there. The calibration fit then disqualified it: no cut-off
+reaches the target error, held-back or in-sample, so it covers 0% of the steps. That is the procedure working, and it
+should be the same for every backend, not a special finding about one model.
+
+**Admission test, the same for any backend** in the System 1 slot (rule, kNN, decision model, learned policy):
+- Fit on dev seeds. Report coverage at the target error per risk, with the bound held back (section 2a's per-situation
+  version included).
+- **Disqualified:** coverage 0 at every risk, or calibration that ranks no better than chance (AUROC of its score
+  against the labels about 0.5 or below). It stays in the catalog with its verdict and evidence, so it is not retried
+  blindly.
+- Admission and promotion go through the judge (section 5) on held-out seeds, never on the dev fit's word.
+- **Floors** reported beside every backend:
+  - **uniform random** over the feasible actions: the success floor, which earns no coverage, since it has no
+    confidence;
+  - **System 2 alone**: the ceiling, at its call cost.
+
+**Candidates for games, where a frozen decision model fails** (generate side; each one is only a candidate until the
+judge says so):
+1. **Imitation from System 2 traces.** Learn only from System 2 runs on dev or train seeds, never the test split
+   (Haiku's 47/50 was on test). Observer fields map to an action through kNN or a small classifier. This is the skill compiling itself (§2).
+2. **Distillation from the privileged oracle.** The BFS oracle sees the whole grid. A policy trained on its labels sees
+   only the observation ("learning by cheating"). This is allowed only in training, on train seeds; the deployed
+   policy's state stays the observation.
+3. **Reinforcement learning** (for example PPO on the observer's fields, with random exploration). BabyAI's
+   one-room subtasks are classic RL tasks, cheap on the shared GPU. Reward is a *training* signal on train seeds only.
+   The run-time rule stands: reward never reaches a decision state. The policy's action probability is the score to
+   calibrate, like any other backend's.
+4. **Contextual bandits with exploration over the cascade's options.** Mainly for the order desk and doclabel, where
+   an episode is one decision.
+5. **Fine-tuning the decision model** (LoRA on Flash, with System 2 or oracle labels). It "cannot learn" only at run
+   time. This is the heaviest option and the last one to try.
+6. **Rules over a map the agent builds from what it has seen** (a planner on observed cells only, never the hidden
+   grid).
+7. **Variable-order Markov models: context trees, or prediction suffix trees, over recent (observation, action)
+   history.**
+   - Learned from the same traces as item 1. Each node is a situation with counts, so its reliability is counted,
+     not calibrated: §2a's idea in its purest form.
+   - The history depth handles partial observability. The observation alone is not Markov in BabyAI, and that is
+     where Flash loops.
+   - Monte Carlo tree search over a Markov decision process is a different candidate. It needs a model of the
+     environment: one learned from observations is allowed, the hidden simulator never. And it is slow, so it belongs
+     nearer System 2 than System 1.
+
+The slot's contract for any of these: input is the observer's state only; output is a choice per question with a score;
+the score must survive the admission test; one decision must fit the profile's time budget.
+
+Catalog: these are entries in MetaSoar's `catalog/` (`learning`, `decision-models`, `choosing`), with `basis` and
+`state`. A verdict here updates `basis: measured-here` there through a contract, without editing that repository
+(§1).
+
+## 2c. Searching over backends, like AutoML, and skills as the map of regimes (the user, 2026-12-06) [P]
+
+**The idea.** Do not hand-pick a System 1 backend. Search a catalog of them per skill, the way AutoML searches models
+and settings. The skills standard lets any backend ship in a skill folder, so an agent's collection of skills becomes
+its map of the regimes it can handle: which kind of situation, and which backend is admitted there.
+
+**The search space already exists.** MetaSoar's `catalog/` (read 2026-12-06):
+- **46 options** fill the `decision-backend` role. Several are `built` and `measured-here` (counting-rules,
+  decision-tree, nearest-cases, logistic-regression, tabicl). Each has `learns-from`, `strong-when`, `fails-when` and
+  `cost`.
+- A **`method-chooser` role** (track-record-chooser, contextual-bandit-chooser, combinators): that is the AutoML chooser.
+- **Missing, as far as a search showed:** context trees (§2b item 7), policy RL such as PPO (only Soar-RL appears, as an
+  escalation gate), and imitation policies. Additions go through MetaSoar's own process (§1), not from here.
+
+**Who does what** (§5, generate and judge):
+- **The chooser searches.** That is the generate side: it may use the catalog's priors and past verdicts.
+- **The admission test (§2b) is the objective's measurement, and Morphogen gives the verdict.** The chooser never
+  grades its own pick.
+- **What the harness adds to the catalog is evidence.** A verdict per (backend, environment profile) turns
+  `general-knowledge-unchecked` into `measured-here`.
+- **The verdict table is the meta-dataset.** The environment profile is its meta-features: kind, observability,
+  episode length, number of actions, which labels exist (oracle, System 2, none), and the decision time budget. Rows
+  = regimes, columns = backends. That table ranks what to try first in a new regime: AutoML's warm start, here learned
+  from our own verdicts.
+
+**Skills as the map of regimes: three levels, each one a classifier.**
+1. **Skill** (its triggers: is this my kind of task?).
+2. **Situation** inside the skill (§2a).
+3. **Backend admitted for that situation** (§2b), with counted reliability. Otherwise System 2.
+
+A regime no skill covers shows up as System 2 calls with no skill firing. Those traces seed a new skill, so the
+cascade grows at the skill level as well as within one.
+
+**What the standard needs for this** (proposals, through decision 5):
+- **A backend descriptor in the skill folder:**
+  - which catalog entry it is;
+  - its artifact by digest, with large files outside the repository, as Morphogen suggested (§5a gap 3);
+  - what it reads, meaning observer fields and history depth;
+  - its admission evidence: the calibration record (now proposed) and the judge's verdict id.
+- **A shipped verdict is the author's claim.** A host re-runs the admission test in shadow mode on its own traffic
+  (§2a).
+
+**Risks to design for:**
+- **Routing is itself a classifier.** Picking the wrong skill or situation costs as much as a wrong answer, so routing
+  needs its own admission. Overlapping skills need a rule: `trigger_conflict` is declared in the contracts and never
+  emitted.
+- **Searching many backends against one held-out set multiplies false admissions** (the multiple-comparisons problem).
+  Morphogen's per-set verdict budget (§5a gap 2), and fresh seeds where the environment can generate them, are
+  prerequisites, not refinements.
+- **The search must not slip into tuning backends on the test split.** Dev for search, held-out for the verdict, test
+  once.
 
 ## 3. Skills: converge on the system1-skills standard
 
@@ -137,6 +282,119 @@ not this. [P: propose to Morphogen if it has no such budget; check its docs firs
 calibration -> gate. Each records the hashes of what it was fitted against; a change upstream makes the
 rest stale and it goes back to the judge. (This is "manifest staleness", now on the critical path.)
 
+## 5a. Does Morphogen fit the judge role as it is? (read 2026-12-06, not yet tried)
+
+Read: `../Morphogen/morphogen/judge.py` (module doc), `project.py` (`CellDoc`, `parse_better`), `request.py`
+(module doc), at commit `9769a0b`. It fits more closely than expected; most of what section 5 asks for exists:
+
+| Section 5 needs | Morphogen has |
+|---|---|
+| rules the generator cannot edit | rules from the base commit; default deny on files outside `change` |
+| fresh held-out cases | **a fresh random seed every round** (`MORPHOGEN_SEED`), shared by base and candidate: the workload can draw new BabyAI or Mario seeds from it, so held-out data does not wear out for generated environments |
+| "System 2 call rate lower, success no worse" | `better` takes several metrics: a primary one and others with `max_regression` (e.g. `{s2_rate: {lower: true}, success: {higher: true, max_regression: 0.02}}`) |
+| a score the candidate cannot print | a `score` command from the base, in its own process, with private answers given only to it |
+| noisy, stochastic runs | paired rounds in alternating order, sign test p <= 0.01, more rounds on close calls |
+| behaviour may change | `same_output` is optional (needed off: a new policy changes what the agent does) |
+| model calls counted outside the candidate | `serve.py` gateway and meter (Bifrost) |
+| a cap on spend | `budget.probes_per_day` |
+| the system must not get worse | the system guard on the parent cell |
+
+So **no change to Morphogen is needed to start**: step 4 is the test. Expected gaps, to confirm by trying
+before proposing anything to Morphogen (by pull request there, its rule):
+
+1. **Cost per round.** Each round runs base and candidate, each a batch of episodes with System 2 calls.
+   System 2 on the Claude plan (`claude-code/haiku`) bypasses the gateway meter. Options: run judge rounds with
+   a free gateway model as System 2, or have the workload report its own usage (which can never decide a
+   verdict, by Morphogen's rule). [U]
+2. **Fixed held-out sets wear out.** Fresh seeds solve it for BabyAI and Mario, not for tau2-bench's fixed
+   tasks. Morphogen has a daily probe budget but, as far as read, no count of verdicts per held-out set. [U]
+3. **The workload is our harness at the base commit.** The cell's `change` must be only the skill's files
+   (`skills/babyai/**`), so the runner, evaluator and oracle always come from the base. Generated binary
+   artifacts (a kNN index) inside `change`: check they are allowed. [U]
+
+**Morphogen's answer (2026-12-06, from its session, checked in its code at 9769a0b, nothing run).** None of the three is
+fully handled, and there are two more gaps.
+- **Gap 1, cost: half there.**
+  - `metered.*` metrics are counted at the operator's gateway, and a judged run has no network except the gateway.
+    So a System 2 call made inside the run is counted, or it fails.
+  - What's missing is the route for Claude Code on the subscription through that gateway (unchecked).
+  - Calls made outside the run are invisible to the judge.
+  - Our option of a free gateway model as System 2 during judge rounds works today.
+- **Gap 2, wear-out: not handled.**
+  - There is no budget per held-out set.
+  - A fixed set scored the same way every round makes the sign test measure only rerun noise.
+  - Fresh BabyAI seeds work only if the episodes come from `MORPHOGEN_SEED`, and the environment and generator stay
+    outside `change`.
+  - The test then runs across rounds (4-12 pairs, coarse). Results per episode would add power; Morphogen sketched
+    this for mapkit, but it isn't built.
+- **Gap 3, binaries: allowed, not safe.**
+  - There is no content check and no size limit, and nothing handles Git LFS.
+  - A built artifact can hold memorised answers.
+  - Their suggestion, not built: a content-addressed store outside the repository, with only the digest in `change`,
+    verified by a loader that comes from the base.
+- **New gap 4, "at fixed success" is weaker than it sounds.** `max_regression` fails a change only when a regression is
+  shown (`_compare`, `judge.py:686-690`). That is "not shown worse", not "shown no worse", so with few rounds a real
+  drop can pass. Until a non-inferiority test exists: use more rounds, and check `gain: absolute` (the default is
+  relative).
+- **New gap 5, who picks the base.** The local judge accepts any ref as the base, so a generator could commit
+  weaker rules and name that commit. Verdicts that admit a change must use GitHub CI's pull-request base or the
+  intake path, where only the owner moves the base. Not the local MCP judge.
+- **Caveats for our first cell** (Morphogen's follow-up):
+  - With a free gateway model as System 2, a verdict is about System 1 paired with that model. Where System 2's
+    answers shape what System 1 does next, the call rate under Claude Code can differ. Say so in the cell's description
+    and set its `simulates` field.
+  - Until a "shown no worse" test exists, a pass means "no drop in success detected at N rounds". Record N with each
+    verdict here.
+- **Morphogen's correction later the same day.** Its earlier answers were read from a checkout 39 commits behind main.
+  The substance holds, but three things changed:
+  - **The cell format.** `morphogen.yaml` is gone. A cell is now `spec.morphogen` on a Backstage entity in
+    `catalog-info.yaml`, with project settings on one System entity; `morphogen.local.yaml` is unchanged. See its
+    README and `schemas/morphogen-spec.v1.json` before writing our cell.
+  - **Gap 5 (who picks the base) is closed** (#117, #119). A verdict is taken only against the trunk or a commit on it,
+    and only the operator's `morphogen.local.yaml` names the trunk. Admitting through CI or intake still stands, because
+    an agent that can commit to main gets past this.
+  - **Per-episode results are being built** (its PLAN 8b): `per_case` with a group per case in the scorer's JSON. Case
+    ids must be unique per round (seed plus episode index), and base and candidate are scored on the same ids. This is
+    for `scored.*` metrics only. Our primary metric, System 2 calls, is `metered.*`, so it keeps the coarse test across
+    rounds unless the meter reports per episode. Morphogen offered to build that; ask when the first cell is written.
+  - **Morphogen's plan now has three roles**, each under its own Unix user: an improver (MAPE-K), an adversary that
+    proposes cheats, intent tests and fresh held-out cases, and a deterministic judge. See its BRIEF.md "Three roles,
+    two boundaries".
+- **First cell tried on 2026-12-06, and it works** (`s1-specs/morphogen-cells.md`): `doclabel-skill` in
+  `catalog-info.yaml`. The base measured cleanly; a worse candidate failed per case; an edit to the scorer was
+  denied; the evidence log verifies. Two Morphogen bugs were found and reported. Metering waits on a way for
+  containerised runs to reach the decision model on the host GPU.
+- On thresholds: the scorer runs from the base and applies the candidate's fixed threshold to the private data. It
+  never chooses a threshold there.
+
+## 5b. mapkit (read 2026-12-06)
+
+The user is building mapkit as a better-designed replacement for the Kernel ("likely beating cognee/graphiti"),
+and has been making sure it is good agent memory, also for this harness. Where it could fit, none decided:
+
+- **The Knowledge / memory module** of architecture.md (BabyAI's spatial memory; facts with sources).
+- **A generator of world-model rules.** Its `experience` pack already reads **this harness's traces**
+  (`packs/experience/scripts/traces.py`: "Episode files from dual-process harness traces"; only what the agent
+  saw, nothing from an evaluator) and learns decision trees over observer features for what each action
+  changes, each rule with how often it held on held-back episodes. Tree branches are rule-based situations with
+  counts: the shape section 2a needs. That is a generate-side
+  procedure whose output (action-effect rules) could feed controllers and preconditions; Morphogen would judge it.
+- **A shared calibration record.** Its `calibrate.py` writes `decision/1` records ("shared in shape with anything
+  else that asks a decision model") and uses this harness's method, copied from `s1pair/calibration/fit.py`
+  (isotonic curve, widest region whose Wilson upper bound is within the target), plus one addition: the
+  accepted region never reaches where the curve says the other answer is as likely. Worth taking back here,
+  and agreeing one record format before either side grows.
+- **Same-or-new** (`same.py`): the decider asked whether a mention refers to a stored item, with calibrated
+  lines and user labels recorded. This is the case-matching question of section 2a.
+- **Mapping the harness itself.** Its design module (slots, options, catalogs, parameters) fits "the System 1
+  slot and its fillers".
+
+**Shared hardware.** mapkit runs k2 (LM Studio, about 6 GB on the GPU) beside the decider, so the decider now
+serves with `-ngl 4` (mapkit `HANDOFF.md`, 2026-12-05: decider on CPU vs GPU changed 2 of 96 verdicts there).
+Calibration is bound to the model *as served*, but `summary.json` records only the GGUF name, not how it was
+served. Until the runner records it, each M9 run directory gets a `serving.txt` (the server's command line),
+and dev and test runs must use the same serving.
+
 ## 6. Environments: a pluggable layer, aligned with benchmarks
 
 "The harness edge" is mostly the environment. Make it pluggable, but **only along the shapes that
@@ -172,8 +430,10 @@ seeds before trusting BabyAI calibration, or label against what the agent could 
 
 Each step ends in a measurement; later steps may change with what earlier ones show.
 
-1. **Finish M9 on BabyAI** with the current skill: local Flash v1.3 alone, Haiku alone, the pairs; BALROG as
-   reference. Measure the label rule's partial-observability error rate. `s1pair watch` with the actor per step.
+1. **Finish M9 on BabyAI** with the current skill: local Flash v1.3 alone; Haiku alone **twice**, with and
+   without thinking (39/50 without; the earlier 46/50 had it), and the pairs with each; BALROG as reference.
+   Measure the label rule's partial-observability error rate. `s1pair watch` with the actor per step.
+1b. **The situation test** of section 2a, on the dev labels from step 1.
 2. **Tier field in the trace and two cheap tiers:** an exact cache and a kNN, each a `Decider`, fed by System
    2's decisions on dev seeds only. Plot System 2 call rate and success over episodes. This is the first
    version of the headline curve.

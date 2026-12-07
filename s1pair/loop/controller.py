@@ -68,7 +68,7 @@ class PairController:
                  encoder: StateEncoder | None = None, gate: Gate | None = None, max_steps: int = 40,
                  refusal_streak: int = 3, hidden_keys: tuple[str, ...] = (), config_version: int = 0,
                  system2=None, skill_md: str = "", max_handoffs: int = 10, host: HostPolicy | None = None,
-                 calibration=None, novelty=None, stop_on_repeat: bool = True):
+                 calibration=None, novelty=None, stop_on_repeat: bool = True, agent_stops: bool = True):
         if arm not in ARMS:
             raise ValueError(f"unknown arm {arm!r}")
         if arm != "s1_only" and system2 is None:
@@ -86,6 +86,7 @@ class PairController:
         self.max_steps, self.refusal_streak = max_steps, refusal_streak
         self.hidden_keys = tuple(hidden_keys)
         self.stop_on_repeat = stop_on_repeat
+        self.agent_stops = agent_stops      # False: System 2 stop replies are invalid (the environment ends it)
         self.config_version = config_version
         self.calibration_id = None
         if calibration is not None:               # M3: thresholds apply to the calibrated score (§4)
@@ -438,6 +439,8 @@ class PairController:
         """Why a System 2 response is invalid for this packet, or '' (contracts §3.3)."""
         if resp.get("mode") not in allowed:
             return f"mode {resp.get('mode')!r} not allowed in {self.arm} (allowed: {', '.join(allowed)})"
+        if resp.get("mode") == "stop" and not self.agent_stops:
+            return "stop is not available: the environment ends the episode"
         if resp.get("mode") in ("stop", "hint"):
             return ""
         action, params = resp.get("action"), dict(resp.get("params") or {})

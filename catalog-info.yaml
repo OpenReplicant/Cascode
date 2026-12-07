@@ -1,0 +1,50 @@
+# The harness as a Backstage catalog for Morphogen (the judge; plan.md section 5): what each cell may change and how
+# it is judged. The rules here are read from the trunk commit only. Held-out answers, the corpus and the
+# interpreter path are the operator's, named in an uncommitted morphogen.local.yaml (s1-specs/morphogen-cells.md).
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: s1pair
+  description: Dual-process harness. A fast System 1 (decision model, gate, calibration) hands off to a slower System 2.
+spec:
+  owner: operator
+  lifecycle: experimental
+  morphogen:
+    sandbox: none          # System 1 needs the decision model on the host GPU; a container cannot reach it yet
+    budget: {trials_per_day: 20}
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: doclabel-skill
+  description: >-
+    System 1 skill that gives document spans a type from an ontology (skills/doclabel). Better = fewer spans held for a
+    person or System 2, with no more wrong answers, on held-out documents scored case by case, grouped by document.
+spec:
+  type: skill
+  lifecycle: experimental
+  owner: operator
+  system: s1pair
+  providesApis: [systemone-wire]
+  morphogen:
+    change: skills/doclabel/**
+    run: PYTHONPATH=. "$S1PAIR_PYTHON" scripts/morphogen/doclabel_run.py
+    score: python3 scripts/morphogen/doclabel_score.py   # the judge's code: standard library, no harness import
+    better:
+      held: {lower: true, min: 0.01, gain: absolute, aggregate: mean}
+      wrong: {lower: true, max_regression: 0.005, gain: absolute}
+    rounds: {warmup: 0, repeats: 1, max_repeats: 2}   # the decision model is deterministic; the test is across documents
+    timeout: 3600
+---
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+  name: systemone-wire
+  description: POST /v1/systemone {model, state, questions} -> {answers, model}; the c0 contracts (s1-specs/contracts.md)
+spec:
+  type: openapi
+  lifecycle: experimental
+  owner: operator
+  definition: s1-specs/contracts.md
+  morphogen:
+    tests: PYTHONPATH=. "$S1PAIR_PYTHON" -m pytest -q -p no:cacheprovider tests/test_contracts_c0.py tests/test_doclabel_env.py
