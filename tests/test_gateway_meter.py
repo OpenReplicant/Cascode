@@ -11,7 +11,7 @@ from s1pair import gateway
 
 @pytest.fixture
 def clean_env(monkeypatch):
-    for k in ("S1PAIR_GATEWAY_URL", "MORPHOGEN_GATEWAY", "S1PAIR_GATEWAY_KEY", "S1PAIR_DECIDER_MODEL"):
+    for k in ("S1PAIR_GATEWAY_URL", "MORPHOGEN_GATEWAY", "S1PAIR_GATEWAY_KEY", "S1PAIR_DECIDER_MODEL", "S1PAIR_S2_GATEWAY_URL"):
         monkeypatch.delenv(k, raising=False)
     return monkeypatch
 
@@ -93,3 +93,11 @@ def test_meter_refuses_bad_run_ids_and_an_empty_allow_list(tmp_path, monkeypatch
         m.open_run("r1")
     with pytest.raises(SystemExit, match="bad run id"):
         m._name("r1; rm -rf /")
+
+
+def test_a_system2_only_gateway_leaves_system1_direct(clean_env):
+    clean_env.setenv("S1PAIR_S2_GATEWAY_URL", "http://127.0.0.1:8080")
+    assert gateway.decider_base("http://127.0.0.1:8092") == "http://127.0.0.1:8092"
+    assert gateway.chat_target("groq/openai/gpt-oss-120b", "unused") == ("http://127.0.0.1:8080/v1/chat/completions",
+                                                                         "groq/openai/gpt-oss-120b")
+    assert gateway.chat_target("nvidia/nemotron-3.5-super-vl:free", "unused")[1] == "openrouter/nvidia/nemotron-3.5-super-vl:free"

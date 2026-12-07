@@ -92,3 +92,11 @@ Found in Morphogen (reported to it):
   setting is noted for the owner, behind red-team tests.
 - **One document can never pass.** The test runs across groups, and one group gives at most one win. A real verdict
   needs several documents, and PET's 17 test documents are the first real set.
+
+## Morphogen changes, 2026-12-06 (PR #125 merged, 0.10.0)
+
+- **A scorer whose score is the same every round must print `per_case`, or the candidate cannot pass on that
+  metric.** Ours already does: `doclabel_score.py` prints `per_case` grouped by document. The sign test across groups
+  needs at least 7 groups at α 0.01. PET test has 17 documents; the made-up sample has 1, so it is practice only.
+- **Verdicts are limited per held-out set, 5 by default.** PET test is a fixed set, so we keep the limit. Set
+  `verdicts: 0` beside `private` only for freshly generated sets, such as new BabyAI seeds.

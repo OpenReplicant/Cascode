@@ -208,6 +208,169 @@ cascade grows at the skill level as well as within one.
 - **The search must not slip into tuning backends on the test split.** Dev for search, held-out for the verdict, test
   once.
 
+## 2d. Reward, feedback and credit assignment: a space to search, not one choice (the user, 2026-12-06) [P]
+
+**Why.** Today the harness learns from per-step labels (oracle, gold, System 2) and keeps reward sealed. That suits
+measurement, but in deployment there is no oracle: a self-compiling skill must improve from consequences. Feedback,
+credit assignment and the objective have barely been considered so far. There is more than one way to do each, so,
+like backends (§2c), they are dimensions to search and judge, not one design to pick.
+
+**What does not change.**
+- **Reward never reaches a decision state, packet or prompt** (CLAUDE.md). Feedback trains or gates a backend between
+  decisions; it is never shown to the one deciding.
+- **The training signal and the judged objective are kept apart** (§5). A backend trained on dev rewards is judged on
+  held-out ones, and the judge's metric is the person's, not the one the learner optimised.
+
+### The four dimensions
+
+**1. Feedback source: what signal exists, and when.**
+
+| Source | Density | Delay | Cost | Where it exists |
+|---|---|---|---|---|
+| Oracle step label (search, gold) | every step | none | free offline | BabyAI, PET dev, order desk |
+| System 2 audit or answer | per call | none | a System 2 call | everywhere |
+| Episode reward or success | per episode | end of episode | free | games, benchmarks |
+| Person's approval, correction or edit | sparse | minutes to days | the person's time | deployment (Substrate gates, `/v1/s1/outcome`) |
+| Implicit outcome (undo, retry, abandonment, a later step failing) | sparse, noisy | variable | free | deployment |
+| Preference between two outcomes | per comparison | none | the person or System 2 | anywhere, when asked |
+
+**2. Credit assignment: which decision a delayed signal belongs to.**
+- Per-step labels need none. That is why they were used first.
+- Monte Carlo return over the episode; TD(λ) and eligibility traces; n-step returns.
+- Hindsight relabelling: what goal did this trajectory achieve? (Dense for BabyAI's goal family.)
+- Counterfactual replay from snapshots: BabyAI and Mario can restore state, so "would the other action have
+  succeeded?" can be answered by search. That is the oracle labeller, seen as a credit assigner.
+- System 2 as the credit assigner: ask it which step was the mistake, given the whole trace. This is cheap, wrong
+  sometimes, and itself needs admission.
+- Per-situation counting (§2a): credit goes to the situation's policy, not to a single step.
+
+**3. Objective: one number or several.** The pair has several objectives by nature:
+- success or reward;
+- System 2 calls, meaning money and latency;
+- wrong actions, weighted by risk (irreversible ones count far more);
+- the person's load (holds, reviews);
+- latency per decision.
+
+Multi-objective RL (MORL) offers several ways to handle them:
+- **A fixed scalarisation:** a weighted sum, with prices from the person. The gate's ε becomes a derived quantity,
+  not a hand-set one.
+- **Constraints:** maximise success subject to wrong-rate ≤ ε per risk level. This is what the calibrated gate does
+  now, as a constrained MDP in its simplest form.
+- **Lexicographic order:** safety first, then success, then cost.
+- **A Pareto front:** learn policies across the trade-off (envelope or conditioned MORL), and let the person pick the
+  point. This also answers "which ε per risk level" (CLAUDE.md, open) by showing the front instead of guessing.
+- **Preferences elicited from the person:** pairwise choices between outcomes fit the weights. That fits "the
+  objective is a person's" (§5) most directly.
+
+**4. The learner: what the feedback updates.**
+- The gate only: thresholds, and per-situation reliability counts (what exists now).
+- The cascade's routing (which tier answers in which situation): a contextual bandit with the System 2 price as the
+  cost.
+- A backend's policy: a bandit, Q-learning on situations, PPO, or imitation with reward weighting (§2b candidates).
+- The skill's text or code: generators behind the judge (GEPA, a coding agent writing `policy.py`), with reward as
+  their search signal (§5).
+
+### Reward as a module, and progress by distance (the user, 2026-12-06) [P]
+
+**Reward is tied to the environment only at its source.** A reward module (`s1pair/reward/`, not built) emits a
+vector of signals per step, from three kinds of component:
+- **native:** the environment's own reward or success, passed through, and sealed as now;
+- **observational:** computed on the observation the observer already produces, usable in any environment. Two kinds:
+  - progress toward each goal;
+  - constraint checks;
+- **harness costs:** System 2 calls, latency, and the risk of the action taken.
+
+A skill declares which components apply, the way it declares triggers. Turning the vector into one number, a
+constraint or a front is a separate step (dimension 3). The module runs outside the decision state, like the
+evaluator.
+
+**Progress by vector distance** (the user's idea). Embed the state after each step, and each goal state or value to
+uphold. Let the potential Φ_k(s) = −d(e(s), e(goal_k)) for each k.
+- **The signal is the change:** γΦ_k(s′) − Φ_k(s). That is potential-based shaping (Ng, Harada & Russell 1999): it
+  leaves the optimal policy unchanged and cannot be farmed by hovering near a goal. One potential per goal or value
+  gives the reward vector MORL needs.
+- **Values to uphold work better as checks than as distances:** predicates where the value can be stated (hard
+  constraints), and classifiers where it cannot (soft, with admission like any backend). Their outputs are costs in a
+  constrained MDP, which is what the calibrated gate already is in its simplest form.
+- **Embedding distance is not progress:** a state with the key in view may sit behind a locked door. So the proxy must
+  pass an admission test. On BabyAI the search oracle gives the true remaining distance, so measure how well embedding
+  progress tracks it: the correlation, and AUROC against the oracle's optimal/wrong step labels, on recorded traces,
+  offline. Alternatives to compare: a learned temporal distance (steps-to-goal regressed from trajectories) and
+  successor features.
+- **The cheapest use is a stall monitor:** no progress toward any goal for k steps means hand off to System 2. Flash
+  looped in 1,104 of 2,574 BabyAI steps, and a stall monitor catches that with no learning.
+- **Embedding distance is one sensor among several** (the user, 2026-12-06). All are observational components, and
+  all are admitted the same way, against the oracle's distance where one exists:
+  - **embedding distance** to the goal text, or to goal states seen in experience;
+  - **learned steps-to-go,** from hindsight in successful episodes;
+  - **structured distance** on a map or graph built from experience, with predicted state changes (see below);
+  - **questions to the decision model,** one per objective, all in one request (the systemone wire takes several,
+    and Flash answers them in one forward pass):
+    - `score`: "how close is the mission to done, 0-4";
+    - `noul`: "did the last step move toward X";
+    - `choice`: "which goal did this step serve".
+
+    Probabilities come back per objective, so one call gives a calibrated progress vector. Judging "closer or not"
+    may be easier for the model than choosing the move (Flash's move choice on BabyAI: AUROC 0.41), but that has to
+    be measured;
+  - **System 2 as a critic,** asked rarely, as the expensive sensor that the cheap ones are distilled from.
+- **Graph reasoning from experience** (the user, 2026-12-06). Build a graph of states and actions from traces, learn
+  to predict a state change (s, a) → s′, then pick the action whose predicted s′ shrinks the distance most. That is
+  model-based planning, and it lets System 1 act on a predicted next state instead of guessing. It connects to the
+  user's graph agent (memory: graph-agent-mape-k) and mapkit's maps. Other routes to the same end: a learned value
+  function, and search over a learned model as in MuZero.
+- **Goodhart:** a learner optimising the proxy can move closer in embedding space without real progress. So the
+  judge's metric stays the sealed success, never the proxy.
+
+### The front, first look (2026-12-06), `runs/fronts/pet-spacy.json`
+
+- **PET-spaCy test, System 2 assumed right** (a best case for the pair). The table gives the share of spans wrong at
+  each share sent to System 2:
+
+  | Sent to System 2 | 0% | 20% | 40% | 60% | 80% |
+  |---|---|---|---|---|---|
+  | Span classifier | 28.2% | 17.5% | 10.2% | 5.3% | 1.2% |
+  | Decision model | 32.4% | 28.7% | 19.7% | 10.2% | 4.5% |
+
+  - On dev (out of fold), the classifier at 60% sent is 2.3% wrong; on test it is 5.3%. That is the dev-to-test
+    shift again, so choose on dev and expect test to be worse.
+- **BabyAI cannot be swept offline:** a different threshold changes the trajectory. The recorded arms are points:
+  - Haiku alone: 47/50 at 18 System 2 calls per episode;
+  - the step pairs: 27-29/50 at 5;
+  - the hint pairs: 11-13/50 at 2, invalid, being rerun;
+  - Flash alone: 6/50 at 0.
+
+  There is no middle ground yet: cutting System 2 calls costs successes almost one for one.
+
+### The searched space
+
+A configuration is (feedback source × credit assignment × objective form × learner). Most cells are cheap to try
+offline on recorded traces. Each is judged like a backend (§2b): on held-out episodes, against the person's objective,
+with the System 2 call-rate curve as the headline. The verdict table of §2c gains these columns.
+
+### First steps, smallest first
+
+1. **A cost model for the gate,** from prices the person sets: value of success, cost of a wrong action per risk level,
+   price of a System 2 call. Re-read the BabyAI pair result through it (about 4× fewer calls for about 20 fewer
+   successes out of 50). Output: the threshold that maximises expected net value per risk, next to the ε threshold.
+2. **Show the front, not a point:** the System 2 call rate against success or wrong rate, across gate thresholds and
+   backends, on recorded runs. The person chooses ε from it.
+3. **A contextual bandit for routing** between the tiers that exist (cache, classifier, decision model, System 2), on
+   recorded doclabel and BabyAI traces, with the cost model as reward.
+4. **Online outcomes on new documents** (PET's dev-to-test shift): feedback from System 2 or the person on each new
+   document updates the per-situation counts as it arrives. Measure whether the gate stays honest under shift.
+5. **An RL backend on BabyAI** (tabular or Q-learning on situations, then PPO), from episode reward on dev seeds, with
+   hindsight relabelling and counterfactual replay as the credit assigners to compare.
+
+### Risks
+- **Reward hacking and Goodhart:** keep the learner's signal apart from the judge's metric, and red-team where a
+  learner can reach the scorer.
+- **Sparse, delayed feedback means slow, high-variance learning.** Labels where they exist; reward where they don't.
+- **Feedback from System 2 inherits System 2's errors.** Audit it against the oracle where an oracle exists.
+- **Implicit feedback is biased by what the system already does** (it only sees outcomes of actions it took). This
+  calls for off-policy correction (inverse propensity weighting) or deliberate exploration, budgeted by risk.
+- **Multiple comparisons again:** searching four dimensions against one held-out set (§2c).
+
 ## 3. Skills: converge on the system1-skills standard
 
 - `skills/babyai` and `skills/order-desk` use the SystemOneHarness format (`system1/manifest.yaml`,
@@ -480,6 +643,8 @@ measurement behind each one.
 4. Mario's bundled ROM.
 5. Where proposals to the standard go: the system1-skills repository directly, or through MetaSoar's
    decision log.
+6. Prices for the cost model (section 2d step 1): the value of a success, the cost of a wrong action per risk level,
+   and the price of a System 2 call. Or: show the front first (step 2) and choose from it.
 
 Decided 2026-12-06: Morphogen is the judge only; generate and judge are separate procedures; the objective
 is a person's (section 5).

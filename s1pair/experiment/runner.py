@@ -161,7 +161,7 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
             system2 = ClaudeCodeSystem2(s2_model.split("/", 1)[1])
         else:
             from .. import gateway as _gw
-            system2 = OpenRouterSystem2(s2_model, "via-gateway" if _gw.url() else _key())
+            system2 = OpenRouterSystem2(s2_model, "via-gateway" if (_gw.url() or os.environ.get("S1PAIR_S2_GATEWAY_URL")) else _key())
         system2.agent_stops = kit.agent_stops
 
     with SandboxedObserver(skill.observer_path) as probe:

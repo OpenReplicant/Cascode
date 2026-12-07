@@ -1392,3 +1392,44 @@ System 1.
       - A gate that is still honest at test needs either a larger, more varied dev, or a bound that allows for the
         shift: a margin, or checking each new document's agreement with System 2 as it is labelled.
       - Not admitted at write.
+21. **The embedder is a dimension to search, not a constant** (the owner, 2026-12-06: it depends on the modality and
+    the task). Same classifier and split, nomic-embed-text-v1.5 instead of EmbeddingGemma-300m.
+    - **Test accuracy is about the same:** 0.719 against 0.718. Non-items caught: 0.690 against 0.675. Typing: 0.740
+      against 0.749.
+    - **Admission flips:** at 10%, nomic narrowly fails on dev (bound 0.101, n 930) and holds everything. Gemma passes
+      on dev, then breaks the bound on test.
+    - **Caveat:** nomic ran without its `classification:` task prefix.
+    - **The catalog** (plan §2c) should list the embedder as the backend's own slot: a model, a modality and a prompt
+      convention, searched per regime.
+22. **A document-level bound does not explain the miss at test** (mapkit's suggestion, checked 2026-12-06). This uses
+    a cluster bootstrap over documents of the held-back errors at the 10% gate, on dev (28 documents).
+    - EmbeddingGemma: 80/1,042 wrong. Wilson 0.095; bootstrap 95th percentile 0.088; design effect 0.75.
+    - nomic: 76/930 wrong. Wilson 0.101; bootstrap 0.094; design effect 0.60.
+    - Within dev the errors are not over-dispersed by document, so the Wilson bound is, if anything, conservative
+      there. The miss at test (14.1%) is a shift between the dev and test documents, not a variance that dev can show.
+    - **Correction to item 21:** the admission flip between the embedders is a boundary effect (0.0945 against 0.101
+      around a 0.10 target, accuracy equal). It is not evidence that one embedder is better. The embedder stays a
+      searched slot, but this pair does not separate.
+23. **System 2 providers from now on** (the owner, 2026-12-06): no more Claude/Haiku when free providers are
+    available. The recorded Haiku runs stay as data.
+    - **Main System 2:** `nvidia/nemotron-3.5-super-vl:free` on OpenRouter, 1,000 requests a day, reset at 5 pm local.
+    - **Second System 2, for spot checks:** `groq/openai/gpt-oss-120b` through mapkit's bifrost gateway, where the
+      Groq key lives. Verified from Groq's headers: 1,000 requests a day and 8,000 tokens a minute (the binding
+      limit); per organisation, so shared with mapkit.
+    - **New: `S1PAIR_S2_GATEWAY_URL`.** System 2 chat calls go through that gateway while System 1 stays direct.
+      Provider-prefixed model names (`groq/`, `gemini/`, ...) pass through unchanged. The OpenRouter key is not sent
+      to the gateway.
+    - **The first non-BabyAI baseline:** Nemotron alone on PET-spaCy test (951 spans, 0-474 tonight, 475-950 after the
+      reset). Groq spot checks every 5th span of 0-474.
+24. **System 2 alone on PET-spaCy test is worse than System 1** (partial, 2026-12-06). Stopped early by the owner to
+    save the limited budgets. From now on the testing endpoints are Google AI Studio (Gemma 4) and NVIDIA NIM.
+    - **Accuracy:**
+      - Nemotron-3.5-super-VL alone: 100/168 = 0.595 (spans 0-167);
+      - gpt-oss-120b on Groq alone: 19/36 = 0.528;
+      - on the 34 spans both answered, they agree 30 times; 22 and 18 right.
+    - **Compare:** the decision model alone scores 0.676 at 0.5 and the span classifier 0.718, on all 951 spans.
+    - **The front's "System 2 assumed right" is badly wrong on PET.** Two general models, given the type descriptions,
+      reach about 0.55-0.6 against PET's annotation conventions. Escalating to them lowers accuracy.
+    - **On this task, System 2 is not an oracle.** It needs the annotation guide, worked examples or retrieval of
+      similar labelled spans, and its answers need admission like any backend (plan §2b).
+    - Partial runs: `runs/pet-spacy-test-s2-{nemotron-a,groq-spot}`.
