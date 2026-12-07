@@ -311,6 +311,7 @@ class HandoffSummary(_Model):
     response_mode: str
     valid: bool
     agree: Optional[bool] = None     # [M3] audit handoffs: System 2 would have taken System 1's action
+    repaired: Optional[bool] = None  # System 2's first reply was invalid and one repair turn was used
 
 
 UPSTREAM_REASONS = {"goal_reached", "finish_insisted", "environment_terminal", "max_steps", "timeout",

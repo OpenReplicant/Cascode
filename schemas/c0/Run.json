@@ -499,6 +499,18 @@
      "title": "Reason",
      "type": "string"
     },
+    "repaired": {
+     "anyOf": [
+      {
+       "type": "boolean"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Repaired"
+    },
     "response_mode": {
      "title": "Response Mode",
      "type": "string"

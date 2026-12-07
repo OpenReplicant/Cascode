@@ -79,6 +79,20 @@ def finish_response(decided: dict, packet: dict, *, usage: dict, model: str, lat
         raise ValueError(f"not a c0 HandoffResponse: {exc.errors()[:2]}") from exc
 
 
+REPAIR = ("Your reply was rejected and nothing was executed: {err}\n"
+          "Reply again with only the corrected JSON object.")
+
+
+def _add_usage(a: dict, b: dict) -> dict:
+    out = dict(a or {})
+    for k, v in (b or {}).items():
+        if isinstance(v, (int, float)) and isinstance(out.get(k), (int, float)):
+            out[k] = out[k] + v
+        elif k not in out or out[k] is None:
+            out[k] = v
+    return out
+
+
 class OpenRouterSystem2:
     """Live System 2 over OpenRouter's OpenAI-compatible chat endpoint."""
 
@@ -91,6 +105,7 @@ class OpenRouterSystem2:
         self._chat = ChatDecisionProvider(routed, api_key, url=url, **kw)
         self._chat.headers.update(gateway.headers())
         self.last_prompt: list[dict] | None = None
+        self.repair = True              # one repair turn on an invalid reply; False restores c0's no-retry rule
 
     def prompt(self, packet: dict, skill_md: str) -> list[dict]:
         return [{"role": "system", "content": system_prompt(self.agent_stops)},
@@ -101,6 +116,18 @@ class OpenRouterSystem2:
         messages = self.prompt(packet, skill_md)
         self.last_prompt = messages
         content, usage, model, _rid, ms = self._chat.complete(messages)
+        out = self._finish(content, packet, usage, model, ms)
+        if "invalid" in out and self.repair:
+            # one repair turn (harness-spec M9 step 3 item 19); recorded as `repaired`, so invalid rates stay visible
+            again = messages + [{"role": "assistant", "content": content},
+                                {"role": "user", "content": REPAIR.format(err=out["invalid"])}]
+            content2, usage2, model, _rid, ms2 = self._chat.complete(again)
+            out = self._finish(content2, packet, _add_usage(usage, usage2), model, ms + ms2)
+            out["repaired"] = True
+        return out
+
+    @staticmethod
+    def _finish(content: str, packet: dict, usage: dict, model: str, ms: int) -> dict:
         try:
             decided = _extract_json(content)
         except (ValueError, json.JSONDecodeError) as exc:
@@ -108,7 +135,7 @@ class OpenRouterSystem2:
         try:
             return finish_response(decided, packet, usage=usage, model=model, latency_ms=ms)
         except ValueError as exc:
-            # recorded as s2_invalid by the controller (no retry in c0, so invalid rates are measurable)
+            # recorded as s2_invalid by the controller
             return {"invalid": str(exc), "raw": decided, "usage": usage, "model": model, "latency_ms": ms}
 
 

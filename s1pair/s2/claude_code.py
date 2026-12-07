@@ -20,7 +20,7 @@ import os
 import time
 
 from ..bindings.chat_decision import _extract_json
-from .client import finish_response, system_prompt
+from .client import REPAIR, _add_usage, finish_response, system_prompt
 
 
 TOKEN_VAR = "CLAUDE_CODE_OAUTH_TOKEN"
@@ -86,6 +86,7 @@ class ClaudeCodeSystem2:
         self.label = model
         self._suffix = "+thinking" if self.thinking else ""
         self.agent_stops = True         # set by the runner from the environment profile
+        self.repair = True              # one repair turn on an invalid reply (harness-spec M9 step 3 item 19)
         self.timeout_s = timeout_s
         self._query = query_fn          # tests inject a fake; None -> claude_agent_sdk.query
         self.last_prompt: str | None = None
@@ -134,6 +135,22 @@ class ClaudeCodeSystem2:
             raise ProviderError(f"claude ({self.model}): {type(exc).__name__}: {exc}") from exc
         wall_ms = int((time.time() - t0) * 1000)      # includes process start-up; reported as latency
         usage = usage or {"input_tokens": 0, "output_tokens": 0, "cost_usd": None}
+        out = self._finish(text, packet, usage, model, wall_ms)
+        if "invalid" in out and self.repair:
+            # one repair turn (harness-spec M9 step 3 item 19). A one-turn call has no history, so the rejected
+            # reply and the reason travel in the prompt. Recorded as `repaired`.
+            again = (prompt + "\n\nYour previous reply:\n\n" + text[:4000] + "\n\n" + REPAIR.format(err=out["invalid"]))
+            t1 = time.time()
+            try:
+                text2, usage2, model, _ms = asyncio.run(asyncio.wait_for(self._ask(again), self.timeout_s))
+            except Exception as exc:  # noqa: BLE001
+                raise ProviderError(f"claude ({self.model}): {type(exc).__name__}: {exc}") from exc
+            out = self._finish(text2, packet, _add_usage(usage, usage2), model,
+                               wall_ms + int((time.time() - t1) * 1000))
+            out["repaired"] = True
+        return out
+
+    def _finish(self, text: str, packet: dict, usage: dict, model: str, wall_ms: int) -> dict:
         try:
             decided = _extract_json(text)
         except (ValueError, json.JSONDecodeError) as exc:

@@ -396,7 +396,8 @@ class PairController:
                 problem = resp.get("invalid") or self._s2_problem(resp, compiled)
                 mode = resp.get("mode") or "invalid"
                 self._handoffs.append({"handoff_id": packet["handoff_id"], "step": index, "reason": "s2_only",
-                                       "response_mode": mode if not problem else "invalid", "valid": not problem})
+                                       "response_mode": mode if not problem else "invalid", "valid": not problem,
+                                       **({"repaired": True} if resp.get("repaired") else {})})
                 action = resp.get("action") if mode == "step" else (FINISH if resp.get("outcome") == "finish" else ESCALATE)
                 verdict = "run" if mode == "step" else ("finish" if action == FINISH else "escalate")
                 if problem:
@@ -507,7 +508,8 @@ class PairController:
         problem = resp.get("invalid") or self._s2_problem(resp, compiled, allowed)
         mode = resp.get("mode") if not problem else "invalid"
         self._handoffs.append({"handoff_id": packet["handoff_id"], "step": packet["step"], "reason": reason,
-                               "response_mode": mode, "valid": not problem})
+                               "response_mode": mode, "valid": not problem,
+                               **({"repaired": True} if resp.get("repaired") else {})})
         if mode == "hint":
             self._hint = {"text": resp["hint"], "ttl": int(resp["ttl_steps"])}
             self._s2_unrecorded_usd += float(usage.get("cost_usd") or 0.0)   # no step carries a hint's usage

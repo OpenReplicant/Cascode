@@ -1357,3 +1357,38 @@ System 1.
       weakness is telling a real item from a non-item, and about 45% of non-items are missed at 0.5. That needs a
       backend that sees more than the decision model's score. Plan §2b candidates: a classifier on the features plus
       an embedding, fitted on dev and judged on held-back documents.
+19. **One repair turn for System 2** (the owner, 2026-12-06), against contracts §3.3's "no retry". When System 2's reply
+    is not a valid c0 HandoffResponse, it gets one more turn: the rejection reason, and for Claude Code also its
+    previous reply, both in the prompt. The usage of both turns is added together, and the handoff is recorded with
+    `repaired: true` (new optional field on `HandoffSummary`), so invalid rates stay visible.
+    - Switch it off with `system2.repair = False`.
+    - Reason: in the pair_hint arms, 33 and 37 of 50 episodes ended on hints over 300 characters (item 17).
+    - Both hint arms are being rerun as `runs/m9-babyai-pair_hint-flash-haiku-*-test-repair`.
+20. **A span classifier as a System 1 backend for doclabel** (plan §2b; the owner's go-ahead, 2026-12-06).
+    - **Built:** `s1pair/backends/span_classifier.py` and `scripts/span_classifier_eval.py`, with offline tests.
+    - **The model:** softmax regression in numpy over the parser fields, the head word, the decision model's two
+      scores, and an embedding of the span and of its line with the span marked.
+    - **The embedder is a named backend in the bound:** `lmstudio/text-embedding-embeddinggemma-300m`. Qwen3-embedding
+      0.6B failed to load in LM Studio next to the decider.
+    - **Fitting and judging:** fitted on PET-spaCy dev (2,078 candidates). Dev scores are out of fold, by document.
+      Gates go through the same held-back test as every tier. Applied once to test (951 candidates).
+      Report: `runs/span-classifier-pet/report.json`.
+    - **Results on test, the classifier's best answer:**
+      - accuracy 0.718 (decision model alone at 0.5: 0.676);
+      - non-items caught 268/397 = 0.675 (the decision model: 212/397 = 0.534);
+      - typing on real items 0.749 (the decision model: 0.778).
+      - Without the decision model's scores: 0.710 accuracy, 0.710 non-items caught, 0.709 typing, and no gate passes
+        at 10%.
+    - **Gates:**
+      - At 3%, nothing passes, for either backend, pooled or per situation.
+      - At 10%, pooled, the classifier passes on dev (held-back bound 0.0945 on 1,042). On test it runs 50% of
+        spans, but 67/475 = 14.1% of those are wrong (upper bound 0.175). **The dev bound does not hold on test.**
+      - Per situation, no situation earns its own gate.
+      - The decision model alone passes no gate.
+    - **Reading:**
+      - The classifier is a real gain at catching non-items (+14 points over the decision model).
+      - Bounds held back by document within dev do not protect against the dev→test shift on PET (Activity Data,
+        item 16).
+      - A gate that is still honest at test needs either a larger, more varied dev, or a bound that allows for the
+        shift: a margin, or checking each new document's agreement with System 2 as it is labelled.
+      - Not admitted at write.

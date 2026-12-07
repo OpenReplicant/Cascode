@@ -108,3 +108,38 @@ def test_isolated_dirs_are_safe_across_worker_threads(monkeypatch):
     [t.start() for t in ts]
     [t.join() for t in ts]
     assert not errs and len(set(out)) == 1
+
+
+def test_one_repair_turn_fixes_an_over_long_hint_and_is_recorded():
+    """BabyAI pair_hint: Haiku's hints went over 300 characters and ended 33/50 episodes (harness-spec item 19)."""
+    from s1pair.s2.claude_code import ClaudeCodeSystem2
+    replies = iter(['{"mode": "hint", "hint": "' + "x" * 400 + '", "ttl_steps": 3, "why": "w"}',
+                    '{"mode": "hint", "hint": "short", "ttl_steps": 3, "why": "w"}'])
+    prompts = []
+
+    async def ask(p):
+        prompts.append(p)
+        return next(replies), {"input_tokens": 10, "output_tokens": 5, "cost_usd": None}, "haiku", 1
+    s2 = ClaudeCodeSystem2("haiku")
+    s2._ask = ask
+    out = s2.respond({"handoff_id": "h1", "feasible": []}, "skill")
+    assert out["hint"] == "short" and out["repaired"] is True and "invalid" not in out
+    assert out["usage"]["input_tokens"] == 20
+    assert "at most 300 characters" in prompts[1] and "x" * 50 in prompts[1]
+
+
+def test_repair_can_be_turned_off_and_a_second_invalid_reply_stays_invalid():
+    from s1pair.s2.claude_code import ClaudeCodeSystem2
+    long = '{"mode": "hint", "hint": "' + "x" * 400 + '", "ttl_steps": 3, "why": "w"}'
+    calls = []
+
+    async def ask(p):
+        calls.append(p)
+        return long, {"input_tokens": 1, "output_tokens": 1, "cost_usd": None}, "haiku", 1
+    s2 = ClaudeCodeSystem2("haiku")
+    s2._ask = ask
+    out = s2.respond({"handoff_id": "h1", "feasible": []}, "skill")
+    assert "invalid" in out and out["repaired"] is True and len(calls) == 2
+    s2.repair, calls[:] = False, []
+    out = s2.respond({"handoff_id": "h1", "feasible": []}, "skill")
+    assert "invalid" in out and "repaired" not in out and len(calls) == 1
