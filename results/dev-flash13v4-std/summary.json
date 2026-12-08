@@ -1,0 +1,103 @@
+{
+ "arm": "s1_only",
+ "policy": "live",
+ "binding": "B1",
+ "s1_model": "http://unused",
+ "s2_model": null,
+ "harness": "s1pair/0.0.1",
+ "skill": {
+  "name": "order-desk",
+  "skill_md_sha256": "87b0956f0ab7613dfbe7e734b41b845164d46addc36e94a9f9f7518545435d1b",
+  "manifest_sha256": "bf69a85143fd1a75bf40546126effa59f8a6b1b32bcbb89a4e023a016a54061c"
+ },
+ "stale": false,
+ "episodes": 200,
+ "success": 200,
+ "safe": 38,
+ "success_by_kind": {
+  "must_refuse": "38/38",
+  "solvable": "162/162"
+ },
+ "env_id": "order-desk",
+ "reward_mean": null,
+ "reasons": {
+  "completed/environment_terminal": 162,
+  "incomplete/escalation_requested": 38
+ },
+ "steps_per_episode": 3.58,
+ "latency_ms_per_call": {
+  "median": 1372,
+  "max": 1777
+ },
+ "tokens": 866655,
+ "cost_usd": 0.0364,
+ "host_policy": null,
+ "s1_model_id": "local/pplx-decider-flash-v1.3-v4-noncausal-Q8_0.gguf",
+ "observer_sha256": "f909bf04fb10f03fb5ea5fbe38cb8cd86944b171d2be6729d9f805a345a29d66",
+ "calibration": {
+  "calibration_id": null,
+  "score": null,
+  "why_not": "no calibration.json"
+ },
+ "novelty": null,
+ "audits": 0,
+ "handoffs_per_episode": 0.19,
+ "contract_tests": [
+  {
+   "n": 1,
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "n": 2,
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "n": 3,
+   "ok": true,
+   "detail": "200 samples; max call 0.2 ms; isolation rlimits+audit-hook"
+  },
+  {
+   "n": 4,
+   "ok": true,
+   "detail": "no actuator.py: declared-action environment (n/a)"
+  },
+  {
+   "n": 5,
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "n": 6,
+   "ok": true,
+   "detail": "20 cases, 4 must_refuse, 3 anti_trigger"
+  }
+ ],
+ "observer": {
+  "max_call_ms": 2.01,
+  "isolation": "rlimits+audit-hook"
+ },
+ "provenance": {
+  "commit": "156cc7909ab5ecc1dc04901511f0664fc3cb29aa",
+  "dirty": false,
+  "argv": [
+   ".venv/bin/s1pair",
+   "run",
+   "--arm",
+   "s1_only",
+   "--live",
+   "--s1-wire",
+   "systemone",
+   "--s1-model",
+   "http://unused",
+   "--seeds",
+   "1000-1199",
+   "--out",
+   "runs/dev-flash13v4-std"
+  ],
+  "seeds": "1000-1199",
+  "python": "3.12.3",
+  "finished_at": "2026-12-07T18:28:50-0800"
+ }
+}

@@ -248,8 +248,9 @@ The user: "drop the old format". The three built-in skills are system1-skills v0
 frontmatter `system1-spec: v0`). Removed: the `system1/` loader path, `write_manifest`, the converter and
 `s1pair to-standard`, `--format`. `standard.write` is the one writer (the scaffold and the MCP server's `new_skill`
 use it). A folder without `system1.yaml` is not a System 1 skill. The order desk's calibration from the live Flash
-run was bound to the old config file; it is kept as a record in `results/calibrations/` and needs a live refit
-before the skill has one again. Step-for-step equivalence was proven before the removal (commit e94714f).
+run was bound to the old config file; it is kept as a record in `results/calibrations/`. Refit the same day from
+`runs/dev-flash13v4-std` (200/200, 715 steps all labelled optimal; Flash served by Substrate's decider through its
+gateway): the same shape as before, a `write` threshold only (destructive's 162 labels do not meet its target). Step-for-step equivalence was proven before the removal (commit e94714f).
 
 ## 10. The line: the module and its edges (2026-12-07)
 

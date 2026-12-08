@@ -4,9 +4,11 @@ Small result files of each finished run, copied from `runs/` (gitignored) by `sc
 
 | Run | Environment | Arm | System 1 | System 2 | Success | Commit |
 |---|---|---|---|---|---|---|
+| `calibrations` | | | | | see `order-desk-flash13-v4-old-layout.json` | |
 | `dev-flash12-200` | order-desk | s1_only | local/pplx-decider-flash-v1.2-Q8_0.gguf |  | 158/200 | before provenance |
 | `dev-flash13-200` | order-desk | s1_only | local/pplx-decider-flash-v1.3-Q8_0.gguf |  | 166/200 | before provenance |
 | `dev-flash13v4-200` | order-desk | s1_only | local/pplx-decider-flash-v1.3-v4-noncausal-Q8_0.gguf |  | 200/200 | before provenance |
+| `dev-flash13v4-std` | order-desk | s1_only | local/pplx-decider-flash-v1.3-v4-noncausal-Q8_0.gguf |  | 200/200 | 156cc79 |
 | `fronts` | | | | | see `pet-spacy.json` | |
 | `live-s1-20` | order-desk | s1_only | nvidia/nemotron-3-ultra-550b-a55b:free |  | 19/20 | before provenance |
 | `live-s2-20` | order-desk | s2_only |  | nvidia/nemotron-3.5-super-vl:free | 17/20 | before provenance |
