@@ -1,6 +1,6 @@
 """System 2 as a generator of reusable artifacts, admitted by feedback (plan §2e). First test, on PET.
 
-    .venv/bin/python scripts/s2_artifacts_eval.py --data ../mapkit/bench/data/pet-spacy \
+    .venv/bin/python scripts/s2_artifacts_eval.py --data ../graphboard/bench/data/pet-spacy \
         --classifier runs/span-classifier-pet --model nim/nvidia/nemotron-3-ultra-550b-a55b --out runs/s2-artifacts-pet
 
 Roles, kept apart:

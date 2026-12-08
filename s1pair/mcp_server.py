@@ -2,7 +2,7 @@
 
     s1pair mcp --skills DIR [--state DIR]        (stdio)
 
-Any harness that speaks MCP (mapkit's agent, Claude Code, Substrate's assistant) can:
+Any harness that speaks MCP (graphboard's agent, Claude Code, Substrate's assistant) can:
 - `skills` / `skill`: see the skills it has, and one skill's actions, decisions, outcomes and calibration (read-only);
 - `new_skill`: write a System 1 skill (SKILL.md and system1/, the skills standard) for a decision the conversation
   keeps needing: the choice, its options, how risky it is;

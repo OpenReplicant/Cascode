@@ -17,8 +17,8 @@ about a neighbour says where it was read. Re-read the source before relying on a
 | **Morphogen** | **the judge only** (section 5): a cell (`change`, `run`, `better`, `tests`, `in`) in, one verdict and an evidence-log entry out | `../Morphogen/README.md`, `BRIEF.md` (first section); decided by the user 2026-12-06 |
 | **MetaSoar** | none at run time; its findings are priors (section 4) and our measurements go back to it | `../MetaSoar/docs/system1-skills.md` (opening, "A cascade, by cost"), `docs/decision-backends.md` |
 | **Substrate** | none yet; later the place a proven skill runs live (actuators behind gates `free` / `propose` / `deny`) | `../Substrate/docs/framework.md`, `docs/repos.md` (written 2026-11-24, older than the move above) |
-| **mapkit** (the user's replacement for the Kernel as knowledge and agent memory) | none yet; candidates below (section 5b) | `../mapkit/README.md`, `HANDOFF.md` (read 2026-12-06) |
-| **Kernel** | none; mapkit is replacing it as the knowledge store | not read; from Substrate's docs and the user |
+| **graphboard**, formerly mapkit (renamed 2026-12-07; the user's replacement for the Kernel as knowledge and agent memory, and the agent `scripts/start.sh` in Substrate starts) | none yet; candidates below (section 5b) | `../graphboard/README.md`, `HANDOFF.md` (read 2026-12-06, as mapkit) |
+| **Kernel** | none; graphboard is replacing it as the knowledge store | not read; from Substrate's docs and the user |
 | **OpenEnv** (the neighbours' environment contract) | the episode record format, if decision 2 says yes | `../MetaSoar/docs/openenv-agreement.md` (a draft marked "not approved") |
 
 Not read at all: Kernel, sysloop, wmk-harness, Morphogen's `PLAN.md`, the standard's sections 8-10, MetaSoar's
@@ -607,7 +607,7 @@ fully handled, and there are two more gaps.
 - On thresholds: the scorer runs from the base and applies the candidate's fixed threshold to the private data. It
   never chooses a threshold there.
 
-## 5b. mapkit (read 2026-12-06)
+## 5b. mapkit, now graphboard (read 2026-12-06; renamed 2026-12-07)
 
 The user is building mapkit as a better-designed replacement for the Kernel ("likely beating cognee/graphiti"),
 and has been making sure it is good agent memory, also for this harness. Where it could fit, none decided:

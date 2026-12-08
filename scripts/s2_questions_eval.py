@@ -2,7 +2,7 @@
 
     # the decision model through Substrate's gateway (or direct: leave the gateway variables unset)
     S1PAIR_GATEWAY_URL=http://127.0.0.1:8090 S1PAIR_GATEWAY_KEY=... S1PAIR_DECIDER_MODEL=local/<gguf> NVIDIA_API_KEY=... \
-    .venv/bin/python scripts/s2_questions_eval.py --data ../mapkit/bench/data/pet-spacy --out runs/s2-questions-pet
+    .venv/bin/python scripts/s2_questions_eval.py --data ../graphboard/bench/data/pet-spacy --out runs/s2-questions-pet
 
 For the harness and the skills standard, this tests one artifact kind: **a skill's own questions**
 (`system1/questions.yaml`, a proposed standard extension). System 2 writes yes/no questions, and the decision model

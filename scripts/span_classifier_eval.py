@@ -1,6 +1,6 @@
 """Fit the span classifier on dev and judge it once on test (harness-spec M9 step 3 item 20).
 
-    .venv/bin/python scripts/span_classifier_eval.py --data ../mapkit/bench/data/pet-spacy \
+    .venv/bin/python scripts/span_classifier_eval.py --data ../graphboard/bench/data/pet-spacy \
         --embed-url http://127.0.0.1:1234 --embed-model text-embedding-embeddinggemma-300m --out runs/span-classifier-pet
 
 Inputs, in the doclabel format (s1-specs/doclabel-format.md):
