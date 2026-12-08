@@ -201,6 +201,38 @@ Catalog: these are entries in MetaSoar's `catalog/` (`learning`, `decision-model
 `state`. A verdict here updates `basis: measured-here` there through a contract, without editing that repository
 (§1).
 
+### More architectures, the baselines for τ², and the objectives (the user, 2026-12-07) [P]
+
+The harness's contribution (gate, calibration, certificates, generate and judge apart) does not depend on what System 1
+is. Architectures not yet tried, beside the candidates above:
+
+| Architecture | Strength | Weakness |
+|---|---|---|
+| A small general LLM scored by token probabilities | any open model, no special wire | probabilities need calibration; slower |
+| **The same vendor's cheaper model** (Haiku under a larger model; no-thinking under thinking) | no new stack; the industry's obvious baseline | API cost; no token probabilities, so its confidence is its own claim |
+| A small model distilled from System 2's decisions | the standard distillation route | training runs and data |
+| Exact cache, nearest neighbours over System 2's decisions | nearly free, transparent | covers only what it has seen |
+| **Proposing and verifying** (System 1 proposes, System 2 only checks: audit mode as a tier) | checking is cheaper than generating, as in speculative decoding | still a System 2 call |
+| **Conformal action sets** (System 1 returns a short set with a coverage guarantee; System 2 picks within it) | narrows System 2's work, with a guarantee | needs exchangeable calibration data |
+| **Deterministic policy checks as a guard** (e.g. τ²: only pending orders cancel; identity before any write) | catches violations whatever decides | covers only what can be stated |
+
+**Baselines for τ² retail** (each run on the same train and test tasks):
+1. NIM alone (System 2 ceiling at its cost), with and without prompt caching of the policy prefix.
+2. Haiku as System 1 under NIM (the same-family baseline).
+3. Nearest neighbours over NIM's train-split decisions as System 1.
+4. Flash as System 1 (the decision-model arm).
+5. Later: a model distilled from System 2's train decisions.
+
+**Objectives (KPIs), reported together, never one alone** (§2d, MORL):
+- success (τ² reward > 0), with pass^k over trials;
+- wrong writes executed, weighted by risk (irreversible ones count most);
+- System 2 calls per episode, and **System 2 cost with prompt caching**: each τ² call resends about 16k tokens of
+  policy, which a cache prices at about a tenth. Savings claimed against an uncached System 2 are inflated;
+- latency per decision and per episode;
+- the person's load (holds and handovers).
+
+A backend wins a regime only on the front of these, never on one number.
+
 ## 2c. Searching over backends, like AutoML, and skills as the map of regimes (the user, 2026-12-06) [P]
 
 **The idea.** Do not hand-pick a System 1 backend. Search a catalog of them per skill, the way AutoML searches models
@@ -252,6 +284,29 @@ cascade grows at the skill level as well as within one.
   prerequisites, not refinements.
 - **The search must not slip into tuning backends on the test split.** Dev for search, held-out for the verdict, test
   once.
+
+### From a language model to questions: distillation by question (the user, 2026-12-07) [P]
+
+**The idea.** Distilling a large language model into a decision model is a way to find *which questions must be
+answered to reach the objective*. The LLM's work on a scenario (its reasons, what it looked up, what it checked before
+acting) names the sub-decisions; each becomes a typed question (choice, yes/no, score). Then each question is its own
+function to approximate, and the search for an approximator runs **per question in a scenario**, not per skill: one
+question may be answered by a rule (is the order pending?), another by a lookup (which item id matches "the clicky
+keyboard"?), another by a decision model or a classifier, and the rest stay with the LLM.
+
+- **It decomposes the policy.** "Exchange the keyboard" becomes: identity verified? order delivered? which item?
+  which replacement satisfies the customer's options? confirmed? Each has its own difficulty, data and cost.
+- **It makes architecture search tractable.** Searching one model for the whole skill is coarse; per question, cheap
+  exact answers take what they can and the expensive approximators only what is left. That is §2c's search, at the
+  question's grain.
+- **It gives the certificate a finer grain.** Calibration and the gate already work per question (the weakest
+  judgment decides). A per-question backend is certified per question.
+- **It connects existing pieces:** System 2 writing questions (methodology B3; prior-art.md "What looks new" item 1,
+  harness-spec item 32), QA-Emb (questions as features), §2a's compile rule (a question is compiled when its answers
+  are consistent and graded right), and the split mode (a question whose answers vary splits the situation).
+- **First test (τ² retail):** from NIM's train traces, have System 2 list the questions it answered before each write;
+  check how many are rules over the transcript, how many are id lookups, and how many need judgment. That share is the
+  ceiling on what can leave System 2.
 
 ## 2d. Reward, feedback and credit assignment: a space to search, not one choice (the user, 2026-12-06) [P]
 
