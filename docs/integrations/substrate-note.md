@@ -14,8 +14,8 @@ Anthropic-compatible endpoint). So the harness should reach Substrate as a **ser
   - the labelled-decision and doclabel file formats (`s1-specs/doclabel-format.md`).
 - **Not stable:**
   - the Python API (`s1pair.core`, `s1pair.loop`; module contracts in `s1-specs/modules.md`, mid-rewrite);
-  - the skill format. It is still SystemOneHarness's, and converting to the system1-skills standard is an open
-    owner decision (plan §8 item 1).
+  - the skill format: now the system1-skills v0 layout (decided and done 2026-12-07), with harness extras under
+    `x-s1pair` that may still move as the standard adopts them.
 
 ## The service Substrate would call: one decision, calibrated
 
@@ -73,3 +73,30 @@ real-time signals) is declared host-side by Substrate, not by a skill.
 3. **A System 1 backend admitted per regime** (plan §2b). Today Flash is admitted on the order desk and disqualified
    on BabyAI. PET is being measured now.
 4. **The Python API frozen** behind the service, or kept internal.
+
+
+## Run monitoring and controls (proposal, 2026-12-07; architecture.md §11)
+
+For Substrate as MAPE-K manager over the harness. The harness is the managed element and does its own Monitor; Analyze,
+Plan and Execute are Substrate's, judging is Morphogen's.
+
+**Out: alerts as events.** One JSON object per alert, today a line in `<run>/monitor.jsonl`:
+
+```json
+{"kind": "systematic", "run_id": "pair_step-tau2-retail-01003", "detail": "all 3 episodes so far ended incomplete/handoff_budget", "stop": true}
+```
+
+Kinds today: `systematic` (stops a live run), `provider_error`, `s2_invalid`, `repeated_call`, `near_token_limit`.
+Proposed additions: the run directory, the harness and skill versions (commit, pins), and a timestamp, so an event
+names exactly what was running.
+
+**In: controls** (not built; MCP tools or HTTP on `s1pair serve`):
+- `run_status(run)`: episodes done, reasons so far, alerts;
+- `stop_run(run)`: stop after the episodes in flight;
+- `rerun(run, seeds, version)`: the same seeds on a given harness commit and skill pin;
+- `compare(current, candidate, seeds)`: both versions on the same seeds, the evidence Morphogen judges.
+
+**Two kinds of edit, and what each costs** (architecture.md §11): a *harness edit* (code) is judged by rerunning
+the same seeds, old against new, in minutes; a *skill edit* (config, observer, instructions) invalidates the skill's
+calibration, so it needs a live dev refit and a held-out test before it is promoted. Substrate should tag every
+proposed fix with its kind before planning it. An edit touching both counts as a skill edit.

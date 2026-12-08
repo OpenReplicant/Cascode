@@ -308,3 +308,47 @@ run itself inside the harness. Above the manager there is only the person. The j
 
 Open: whether the manager is Substrate's own process or a Claude Code session started by `scripts/start.sh` (today
 it is the latter: graphboard's agent, formerly mapkit, now checked out at `../graphboard`).
+
+## 11. Improving the harness while it runs: the monitor, and two kinds of edit (the user, 2026-12-07) [P]
+
+**What happened (τ² retail, first live runs, 2026-12-07).** Each fix below was found by reading traces mid-run and
+matching a failure signature, by hand. That is the Monitor and Analyze of MAPE-K done manually:
+
+| Seen in the traces | Diagnosis | Fix | Kind of edit |
+|---|---|---|---|
+| decider HTTP 500, "increase the physical batch size" | the non-causal model takes one 4,096-token batch; product details overflowed it | encode the view for System 1 within a budget | skill (config) |
+| NIM alone fell from 2/2 to 0/6; right orders, missing items | the budget fix also cut what System 2 sees | one view, two budgets: System 1 keeps the tail, System 2 gets it whole | harness (code) and skill (config) |
+| every pair episode ended `handoff_budget` | replies are handoffs by design and were counted as failures | `s2_writes` handoffs leave the budget | harness (code) |
+| the same lookup run four times | the repeat check never fires on a growing transcript | the adapter refuses a call repeated since the customer's last message | harness (environment adapter) |
+| `s2_invalid`: raw newlines, `respond__text`, two JSON objects | System 2's replies vary in form | lenient parsing of System 2's reply | harness (code) |
+| the scaffold offered names as candidate lists | it read parameter names, not declarations | `EnvKit.actions` | harness (code) |
+
+**The two kinds of edit** (the line Substrate must draw):
+
+| | Harness edit | Skill edit |
+|---|---|---|
+| What changes | code: controller, parsing, adapters, budgets in code, the monitor | the skill's files: config (encoder, gate), observer, instructions, actions |
+| What it invalidates | nothing bound to a skill; recorded runs stay comparable only if behaviour is unchanged | the skill's pins and **its calibration** (bound to config, observer and SKILL.md hashes): the certificate must be refitted |
+| How it is judged | rerun the same seeds, old version against new, by Morphogen; no refit | rerun, *and* recalibrate on dev, *and* test on held-out; costs live runs |
+| How fast | minutes | hours (live dev runs) |
+| Who may make it | a coding agent, judged; a person for anything touching sealing or the grader | a generator (System 2, a coding agent), judged; a person for risk levels, ε or the grader (feedback.md §3a) |
+
+An edit that touches both (the view, above) counts as a skill edit: the slower, stricter path.
+
+**What was built: the Monitor** (`s1pair/experiment/monitor.py`): after each episode it checks the trace for
+the signatures above (one non-success reason for every episode so far; provider errors; invalid System 2 replies;
+repeated calls) and writes alerts to `<run>/monitor.jsonl`. A live run stops early on a systematic failure. It reads
+traces and termination reasons only, never reward or outcomes.
+
+**What is not built here, on purpose: Analyze, Plan, Execute.** They belong to Substrate as the manager (§10), with
+the knowledge in graphboard and Morphogen as the judge:
+- **Analyze:** match alerts to a diagnosis (the table above is the first entries of that knowledge).
+- **Plan:** a generator writes the fix as a new version: a patch for a harness edit, a new pinned skill for a skill
+  edit.
+- **Execute:** Substrate applies it behind its gates by changing a pin, never by editing a running version.
+- **Judge:** Morphogen compares the candidate with the current version on the same seeds (harness edit), or on
+  held-out episodes after recalibration (skill edit). A person approves anything touching the objective.
+
+**What the harness exposes for that** (the contract; see `docs/integrations/substrate-note.md`, "Run monitoring and
+controls"): alerts as events, run status and stop, rerun given seeds, and run a candidate version against the
+current one. Every change arrives as a version, so the judge compares two fixed things.
