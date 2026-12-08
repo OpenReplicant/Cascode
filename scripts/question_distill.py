@@ -73,14 +73,18 @@ def writes(run_dirs: list[str]):
 def ask(client: httpx.Client, prompt: str) -> tuple[dict, dict]:
     for attempt in range(10):
         r = client.post(URL, json={"model": MODEL, "messages": [{"role": "user", "content": prompt}],
-                                   "temperature": 0.0, "max_tokens": 4000})
+                                   "temperature": 0.0, "max_tokens": 16000})
         if r.status_code in (429, 500, 502, 503):
             time.sleep(min(15 * (attempt + 1), 60))      # NIM: 40/min; wait out the window
             continue
         r.raise_for_status()
         body = r.json()
-        text = body["choices"][0]["message"]["content"] or ""
+        choice = body["choices"][0]
+        text = choice["message"].get("content") or ""
         start = text.find("{")
+        if start < 0:
+            raise RuntimeError(f"no JSON in the reply (finish_reason {choice.get('finish_reason')}, "
+                               f"{len(text)} characters, usage {body.get('usage', {}).get('completion_tokens')})")
         obj, _ = json.JSONDecoder(strict=False).raw_decode(text[start:])
         return obj, body.get("usage") or {}
     raise RuntimeError("NIM kept failing")
