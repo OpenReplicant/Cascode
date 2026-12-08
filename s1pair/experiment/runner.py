@@ -164,7 +164,11 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
     builtin = kit.env_id in envkit.BUILTIN        # their recorded results predate plan-progress tracking
 
     from .monitor import RunMonitor
-    monitor = RunMonitor(out)
+    from .provenance import provenance as _prov
+    cell = f"{skill.name}-skill"
+    monitor = RunMonitor(out, context={"entity": f"component:{cell}", "cell": cell, "run": str(out),
+                                       "versions": {"harness": (_prov().get("commit") or "")[:9],
+                                                    "skill": skill.skill_md_sha256[:8]}})
     stop = live if stop_early is None else stop_early
 
     def episode(seed: int) -> tuple[dict, object] | None:
@@ -207,7 +211,11 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
             ctl = PairController(space, view, provider, arm=arm, skill_md=skill.skill_md_text, system2=s2,
                                  stop_on_repeat=kit.stop_on_repeat, agent_stops=kit.agent_stops, **kw)
             trace = ctl.run(view.goal, info).trace
-        C0Run.model_validate(trace)
+        try:
+            C0Run.model_validate(trace)
+        except Exception as e:           # the harness's own output is wrong: an event, then the crash as before
+            monitor.harness_error(run_id, e)
+            raise
         (out / "traces" / f"{run_id}.json").write_text(json.dumps(trace, indent=1, default=str))
         monitor.observe(trace)
         return trace, evaluator.judge(run_id, env, trace)

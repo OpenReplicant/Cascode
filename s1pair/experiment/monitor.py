@@ -12,12 +12,20 @@ Signatures:
   near_token_limit   a state used 90% or more of `token_limit` (the decision model's request limit)
   systematic         after `min_episodes`, every episode so far ended with the same non-success reason: stop
   error_rate         after 5 episodes, 30% or more failed on a provider (e.g. a rate limit): stop
+  harness_error      the harness itself failed on an episode (e.g. its own trace did not validate): stop
+
+Every alert is also written as an `event.v1` line to `<run>/events.jsonl` (Morphogen's contract, PLAN 8u;
+schema in Morphogen's schemas/event.v1.json): the file Morphogen's improve loop reads as its live trigger. Files
+only: nothing here imports or calls Morphogen. `signature` is the alert with numbers and quoted names normalised,
+so the same failure groups across episodes and runs. Events carry no reward, label or score.
 """
 from __future__ import annotations
 
 import json
+import re
 import sys
 import threading
+import time
 from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -33,14 +41,53 @@ class Alert:
     stop: bool = False
 
 
+SEVERITY = {"repeated_call": "warn", "provider_error": "warn", "s2_invalid": "warn", "near_token_limit": "warn",
+            "systematic": "error", "error_rate": "error", "harness_error": "error"}
+
+
+def signature(kind: str, detail: str) -> str:
+    """The alert's normalised form: quoted `prefix__rest` names become `prefix__*`, other quoted names `*`, a list
+    becomes its distinct members, numbers become `#`. So `unknown params ['requires__confirmed', 'requires__order_ok']`
+    and `unknown params ['requires__order_ok']` are one signature."""
+    d = re.sub(r"'([A-Za-z0-9]+)__[^']*'", r"\1__*", detail)
+    d = re.sub(r"'[^']*'", "*", d)
+    d = re.sub(r"\[([^\]]*)\]", lambda m: ",".join(dict.fromkeys(x.strip() for x in m.group(1).split(","))), d)
+    d = re.sub(r"\d+", "#", d)
+    return f"{kind}:{' '.join(d.split())[:160]}"
+
+
 class RunMonitor:
     def __init__(self, out: Path | None = None, *, min_episodes: int = 3, token_limit: int | None = None,
-                 repeat_at: int = 3, echo: bool = True):
+                 repeat_at: int = 3, echo: bool = True, context: dict | None = None):
+        """`context`: the event.v1 fields that name what was running: `entity` and `cell` (Backstage refs),
+        `versions`, `run`."""
         self.out, self.min_episodes, self.token_limit, self.repeat_at, self.echo = out, min_episodes, token_limit, repeat_at, echo
+        self.context = {"entity": "component:s1pair-harness", **(context or {})}
+        self.seen: set[str] = set()
+        if out is not None and (out / "events.jsonl").exists():
+            self.seen = {json.loads(x)["signature"] for x in (out / "events.jsonl").read_text().splitlines() if x.strip()}
         self.reasons: Counter = Counter()
         self.alerts: list[Alert] = []
         self.stopped = threading.Event()
         self._lock = threading.Lock()
+
+    def event(self, a: Alert) -> dict:
+        sig = signature(a.kind, a.detail)
+        e = {"schema": "event.v1", "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+             "source": "component:s1pair", **{k: v for k, v in self.context.items() if v},
+             "kind": a.kind, "signature": sig, "detail": f"{a.run_id}: {a.detail}"[:500],
+             "severity": SEVERITY.get(a.kind, "warn"), "stop": a.stop, "first_seen": sig not in self.seen}
+        self.seen.add(sig)
+        return e
+
+    def harness_error(self, run_id: str, err: BaseException) -> Alert:
+        """The harness failed on an episode (not the model, not the environment): recorded, and the run stops."""
+        # pydantic quotes the offending input (`input_value=...`): trace data, kept out of the event
+        lines = [re.sub(r",?\s*input_value=.*?(?=, input_type=|\]|$)", "", x).strip()
+                 for x in str(err).splitlines() if x.strip()]
+        a = Alert("harness_error", run_id, f"{type(err).__name__}: " + " ".join(lines[1:3] or lines[:1]), stop=True)
+        self._record([a])
+        return a
 
     def observe(self, trace: dict) -> list[Alert]:
         rid, found = trace.get("run_id", "?"), []
@@ -67,18 +114,27 @@ class RunMonitor:
             if n >= self.min_episodes and len(self.reasons) == 1 and reason not in ENDED_WELL:
                 found.append(Alert("systematic", rid, f"all {n} episodes so far ended {trace.get('status')}/{reason}"
                                    + (f": {err}" if err else ""), stop=True))
-            self.alerts.extend(found)
-            if self.out is not None and found:
-                with (self.out / "monitor.jsonl").open("a") as f:
-                    for a in found:
-                        f.write(json.dumps(asdict(a)) + "\n")
-            if self.echo:
-                for a in found:
-                    print(f"monitor: {a.kind} ({a.run_id}): {a.detail}" + ("  -> stopping the run" if a.stop else ""),
-                          file=sys.stderr)
-            if any(a.stop for a in found):
-                self.stopped.set()
+            self._record(found, locked=True)
         return found
+
+    def _record(self, found: list[Alert], locked: bool = False) -> None:
+        if not locked:
+            with self._lock:
+                return self._record(found, locked=True)
+        self.alerts.extend(found)
+        if self.out is not None and found:
+            with (self.out / "monitor.jsonl").open("a") as f:
+                for a in found:
+                    f.write(json.dumps(asdict(a)) + "\n")
+            with (self.out / "events.jsonl").open("a") as f:
+                for a in found:
+                    f.write(json.dumps(self.event(a)) + "\n")
+        if self.echo:
+            for a in found:
+                print(f"monitor: {a.kind} ({a.run_id}): {a.detail}" + ("  -> stopping the run" if a.stop else ""),
+                      file=sys.stderr)
+        if any(a.stop for a in found):
+            self.stopped.set()
 
     def summary(self) -> dict:
         return {"alerts": dict(Counter(a.kind for a in self.alerts)), "stopped_early": self.stopped.is_set()}

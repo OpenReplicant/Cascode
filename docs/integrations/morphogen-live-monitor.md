@@ -82,3 +82,23 @@ and large enough for the sign test (Morphogen 8r: at least 7 groups at alpha 0.0
 
 Replay test once built: the two bugs of 2026-12-08 (tau2-retail Changes 17). Would the Improver have opened the
 right request on the right cell, and would the Judge have passed the fix?
+
+## Changes on 2026-12-08 (built; replayed against Morphogen main after PR #136)
+
+1. **The harness writes `event.v1`.** `RunMonitor` (s1pair/experiment/monitor.py) appends one line per alert to
+   `<run>/events.jsonl` beside `monitor.jsonl`: `entity`/`cell` = `component:<skill>-skill`, `versions` (harness
+   commit, SKILL.md hash), `run`; `signature` normalises numbers, quoted names (`requires__confirmed` ->
+   `requires__*`) and lists; `first_seen` is kept per run directory. New alert `harness_error`: the runner's own
+   trace fails its c0 contract, which is how bug (a) crashed the run; it is now an event (severity error, stop)
+   before the crash. pydantic's `input_value=` is stripped from the detail. No reward, label or score is written.
+2. **Two cells declared** in `catalog-info.yaml`, structure only (no `run`): `tau2-retail-skill`
+   (`skills/tau2-retail/**`) and `s1pair-harness` (`s1pair/**`). Rules router:
+   `docs/integrations/morphogen-events-rules.yaml`.
+3. **Replay** (`morphogen improve --events RUN/events.jsonl --rules ... --dry-run`, on a commit with the cells):
+   both bugs group to one signature each and route to `s1pair-harness`, which is right (both fixes were harness
+   code and System 2's prompt). The loop then refuses: the cell approves no optimizer and has no `run`. **That is
+   the finding:** both real fixes were code or prompt edits, which no optimizer in Morphogen's catalog makes. The
+   loop needs a worker approach (an agent writing the candidate, Morphogen 8g "Open"), and the harness cell needs
+   a `run` (fixed seeds, old against new) and a seed set of at least 7 groups before a verdict is possible.
+4. Found in Morphogen: a missing `--rules` file ends in a traceback, not a `morphogen:` error (OSError is not
+   caught by the CLI). Not fixed there yet.

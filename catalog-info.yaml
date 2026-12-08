@@ -48,3 +48,33 @@ spec:
   definition: s1-specs/contracts.md
   morphogen:
     tests: PYTHONPATH=. "$S1PAIR_PYTHON" -m pytest -q -p no:cacheprovider tests/test_contracts_c0.py tests/test_doclabel_env.py
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: tau2-retail-skill
+  description: >-
+    System 1 skill for τ²-bench retail (skills/tau2-retail). Structure only for now: named so the run monitor's
+    events (event.v1) route to it; not judged until it has a `run`, a scorer and a held-out task set.
+spec:
+  type: skill
+  lifecycle: experimental
+  owner: operator
+  system: s1pair
+  morphogen:
+    change: skills/tau2-retail/**
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: s1pair-harness
+  description: >-
+    The harness code (controller, parsing, adapters, monitor). Structure only for now: to be judged by rerunning
+    fixed seeds, old against new, with no recalibration (docs/integrations/morphogen-live-monitor.md).
+spec:
+  type: library
+  lifecycle: experimental
+  owner: operator
+  system: s1pair
+  morphogen:
+    change: s1pair/**

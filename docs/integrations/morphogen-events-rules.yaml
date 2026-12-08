@@ -1,0 +1,10 @@
+# The rules router for this harness's events (Morphogen PLAN 8u): `morphogen improve --events RUN/events.jsonl
+# --rules THIS`. A glob on the event's signature -> the cell to improve and the approach (an optimizer the cell
+# approves). Proposals (docs/integrations/morphogen-live-monitor.md), not decisions: first match wins.
+rules:
+  # System 2 read a precondition key as a parameter: the prompt is the harness's (2026-12-08 bug b)
+  - {match: "s2_invalid:unknown params requires__*", cell: s1pair-harness, approach: any, confidence: 0.8}
+  # the harness's own trace did not validate (2026-12-08 bug a)
+  - {match: "harness_error:*", cell: s1pair-harness, approach: any, confidence: 0.9}
+  # a skill-side failure: the skill whose run wrote the event
+  - {match: "repeated_call:*", approach: any, confidence: 0.5}
