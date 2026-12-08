@@ -102,3 +102,22 @@ right request on the right cell, and would the Judge have passed the fix?
    a `run` (fixed seeds, old against new) and a seed set of at least 7 groups before a verdict is possible.
 4. Found in Morphogen: a missing `--rules` file ends in a traceback, not a `morphogen:` error (OSError is not
    caught by the CLI). Not fixed there yet.
+
+## Changes on 2026-12-08 (the `s1pair-harness` cell judged; the loop closed once)
+
+1. **The cell has a `run`, offline:** `scripts/morphogen/harness_run.py` runs the BabyAI pair with recorded
+   policies (no model calls, about 2.6 s a seed) on `MORPHOGEN_INPUTS/seeds.json`, one run per seed, and prints
+   each seed's status or `harness_error`. `scripts/morphogen/harness_score.py` (standard library, from the base)
+   scores `completed` per seed against `cases.json`. It measures the harness's health, not task success: the bug
+   (a) class. Prompt bugs like (b) need the τ² cell (live, next). The cell approves `worker` only.
+2. **Trial** (throwaway clone, Morphogen main at 1f54516): a planted bug (`Run.to_dict` adds `long_run` past 20
+   actions, which the c0 contract forbids) broke 8 of 20 seeds; each wrote one `harness_error` event with one
+   signature. `morphogen improve --events ... --rules docs/integrations/morphogen-events-rules.yaml` routed it to
+   `s1pair-harness`, the worker (Claude Code, sonnet) removed exactly the two planted lines on attempt 1, the probe
+   on seeds 10-19 gained 0.5. **The judge failed it on 10 held-out seeds** (3 wins, 7 ties, sign test p 0.125 >
+   0.01) and **passed it on 40** (seeds 0-39: 17 wins, 0 losses, p 8e-6). So this cell's sets: search 10+,
+   private 40 (seeds 0-39 private, 40-59 search, inputs 0-59 in the operator's `morphogen.local.yaml`).
+3. Found in Morphogen and fixed there (PR #138): a rule that routes to a cell the catalog lacks (here
+   `repeated_call` to the event's `babyai-skill`) stopped the whole batch.
+4. The `repeated_call` rule here routes to the event's cell, and no skill other than doclabel is a cell yet;
+   until they are, run with `--min-severity error`.
