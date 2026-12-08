@@ -173,6 +173,8 @@ class PairController:
                         run.error = f"hidden key in graph facts: {', '.join(leaks[:5])}"
                         return self._end(run, "failed", "contract_violation", info, judgments)
                     self.provider.facts = facts
+                if hasattr(self.provider, "customer_yes") and callable(getattr(self.env, "customer_said_yes", None)):
+                    self.provider.customer_yes = bool(self.env.customer_said_yes())   # the explicit-yes rule
                 try:
                     # the rule tier (plan §2d step 3): a read the environment's belief state settles, run without
                     # asking System 1. Only reads, only with every parameter among the offered candidates

@@ -10,6 +10,10 @@ Order of asking: the wrapped decider (lazy) answers the next action and its para
 `__requires__` questions go to the graph, with the chosen parameter values bound by name; what is left goes to the
 decider. Each registered rule carries a `known` guard: if a fact it reads is missing, graphboard leaves the question
 out (it goes to the decider) instead of answering no.
+
+A `confirmed` precondition the graph left is answered yes by rule (`"source": "rule"`) when the environment says the
+customer's latest message is a plain yes to a confirmation request (`customer_said_yes`, envs/tau2_confirm.py); the
+rule never answers no, so anything else still goes to the decider.
 """
 from __future__ import annotations
 
@@ -32,6 +36,8 @@ class GraphFirst:
         self.facts: dict | None = None            # set by the controller each step (env.facts())
         self._client = client or httpx.Client(timeout=timeout)
         self.graph_answers = 0
+        self.customer_yes = False                 # set by the controller each step (env.customer_said_yes())
+        self.rule_answers = 0
 
     def decide(self, state, questions: dict) -> Decision:
         req = {k: q for k, q in questions.items() if REQUIRES in k}
@@ -57,6 +63,11 @@ class GraphFirst:
         answers, latency = dict(first.answers), first.latency_ms + int((time.time() - t0) * 1000)
         answers.update(got)
         rest = {k: q for k, q in mine.items() if k not in got}
+        if self.customer_yes:
+            ruled = {k: {"type": "noul", "noul": 1.0, "source": "rule"} for k in rest if k.endswith(f"{REQUIRES}confirmed")}
+            answers.update(ruled)
+            self.rule_answers += len(ruled)
+            rest = {k: q for k, q in rest.items() if k not in ruled}
         usage = dict(first.usage)
         if rest:
             more = self.inner.decide(state, rest)

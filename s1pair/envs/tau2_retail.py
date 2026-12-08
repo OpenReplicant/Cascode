@@ -288,6 +288,14 @@ class Tau2Retail(Environment):
         from .tau2_belief import BeliefState
         return BeliefState.from_turns(self._turns).facts()
 
+    def customer_said_yes(self) -> bool:
+        """A plain, unhedged yes to the agent's confirmation request, for the `confirmed` precondition rule
+        (envs/tau2_confirm.py; on with S1PAIR_TAU2_CONFIRM_RULE=1). False means "not settled", never "no"."""
+        if os.environ.get("S1PAIR_TAU2_CONFIRM_RULE") != "1":
+            return False
+        from .tau2_confirm import explicit_yes
+        return explicit_yes(self._turns)
+
     def propose(self) -> tuple[str, dict, str] | None:
         """The lookup with the highest information gain, when the belief state is on (plan §2d step 3)."""
         if os.environ.get("S1PAIR_TAU2_BELIEF") != "1" or self._terminal:
@@ -328,3 +336,6 @@ class PublicView(Environment):
 
     def facts(self) -> dict:
         return self._env.facts()
+
+    def customer_said_yes(self) -> bool:
+        return self._env.customer_said_yes()

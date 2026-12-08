@@ -151,3 +151,14 @@ so the adapter, labeller and runner are tested with sockets blocked.
     prompt describes question keys as `<action>__<param>`, so it read `<action>__requires__confirmed` as a
     parameter `requires__confirmed` (s2_invalid). The prompt now says those keys are preconditions the harness
     checks, not parameters: **System 2's prompt differs from item 16's by that one sentence.**
+18. **The `confirmed` "no" is right; item 17's next target was wrong** (offline, 2026-12-08, on item 17's traces).
+    An explicit-yes rule (`s1pair/envs/tau2_confirm.py`: the agent's last message asked for confirmation and the
+    customer's reply is a short, unhedged yes; it only ever answers yes) was compared with the decider on all 157
+    `confirmed` questions the graph left: rule yes and decider yes 28, rule silent and decider yes 85, rule silent and
+    decider no 44, **rule yes and decider no 0.** The sampled "no" cases were correct: the agent had not asked yet
+    (it was still looking things up when System 1 picked a write). So the cost is not a miscalibrated question but
+    **System 1 choosing a write before the confirmation turn**; calibrating `confirmed` would not help. Next target
+    instead: the write's place in the plan (an `ask_confirmation` respond step before any write, or the rule tier
+    proposing it), measured on `next_action`, not on `confirmed`. The rule stays, off by default
+    (`S1PAIR_TAU2_CONFIRM_RULE=1`, with graph first on): it would have saved 28 of 113 decider "yes" calls and
+    changes no decision, which the base-against-rule run can confirm when the GPU is free.
