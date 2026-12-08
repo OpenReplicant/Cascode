@@ -188,12 +188,15 @@ def _new_skill(a) -> int:
             from .experiment.envkit import get
             kit = get(a.env)
             sealed = json.loads(kit.sealed_path.read_text())
+            full = kit.actions() if kit.actions else {}      # the environment's own declarations, if it has them
             actions = [{"name": n, "risk": x["risk"], "params": list(x.get("params") or []),
-                        "description": x.get("description") or n.replace("_", " ")}
+                        "description": (full.get(n) or {}).get("description") or x.get("description") or n.replace("_", " "),
+                        **({"param_specs": full[n].get("params") or {}} if n in full else {})}
                        for n, x in sealed["actions"].items()]
             space = ActionSpace.from_dict({"instructions": instructions, "actions": {
                 x["name"]: {"risk": x["risk"], "description": x["description"],
-                            **({"params": {p: {"from": p} for p in x["params"]}} if x["params"] else {})}
+                            **({"params": x.get("param_specs") or {p: {"from": p} for p in x["params"]}}
+                               if x["params"] else {})}
                 for x in actions}})
             seeds = range(kit.sample_seeds.start, kit.sample_seeds.start + 200)
             cases = cases_from_oracle(kit.env_id, seeds, kit.goal_for_seed, kit.oracle_plan, space)

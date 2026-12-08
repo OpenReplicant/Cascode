@@ -474,8 +474,16 @@ class PairController:
                 return f"{action}.{pname} must be true/false"
             if q["type"] == "score" and v not in q["criteria"]:
                 return f"{action}.{pname}={v!r} not a level"
-            if q["type"] == "text" and not (isinstance(v, str) and v.strip() and len(v) <= q.get("max_chars", 2000)):
-                return f"{action}.{pname} must be non-empty text of at most {q.get('max_chars', 2000)} characters"
+            if q["type"] == "text":
+                cap = q.get("max_chars", 2000)
+                if isinstance(v, list) and v and all(isinstance(x, str) and x.strip() for x in v):
+                    size = len(json.dumps(v))
+                elif isinstance(v, str) and (v.strip() or p.optional):
+                    size = len(v)
+                else:
+                    return f"{action}.{pname} must be text (or a list of strings), non-empty unless optional"
+                if size > cap:
+                    return f"{action}.{pname} is longer than {cap} characters"
         return ""
 
     def _s2_packet(self, run: Run, state: dict, compiled: Compiled, info: EpisodeInfo, index: int) -> dict:

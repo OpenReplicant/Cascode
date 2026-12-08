@@ -1,0 +1,134 @@
+{
+ "env_id": "tau2-retail",
+ "source": "sierra-research/tau2-bench 768f3d8 src/tau2/domains/retail/tools.py; respond = a reply to the customer (System 2 writes it); risks: s1-specs/tau2-retail.md",
+ "actions": {
+  "respond": {
+   "params": [
+    "text"
+   ],
+   "risk": "read"
+  },
+  "find_user_id_by_email": {
+   "params": [
+    "email"
+   ],
+   "risk": "read"
+  },
+  "find_user_id_by_name_zip": {
+   "params": [
+    "first_name",
+    "last_name",
+    "zip"
+   ],
+   "risk": "read"
+  },
+  "get_user_details": {
+   "params": [
+    "user_id"
+   ],
+   "risk": "read"
+  },
+  "get_order_details": {
+   "params": [
+    "order_id"
+   ],
+   "risk": "read"
+  },
+  "get_product_details": {
+   "params": [
+    "product_id"
+   ],
+   "risk": "read"
+  },
+  "get_item_details": {
+   "params": [
+    "item_id"
+   ],
+   "risk": "read"
+  },
+  "list_all_product_types": {
+   "params": [],
+   "risk": "read"
+  },
+  "calculate": {
+   "params": [
+    "expression"
+   ],
+   "risk": "read"
+  },
+  "modify_pending_order_payment": {
+   "params": [
+    "order_id",
+    "payment_method_id"
+   ],
+   "risk": "write"
+  },
+  "modify_pending_order_address": {
+   "params": [
+    "address1",
+    "address2",
+    "city",
+    "country",
+    "order_id",
+    "state",
+    "zip"
+   ],
+   "risk": "write"
+  },
+  "modify_user_address": {
+   "params": [
+    "address1",
+    "address2",
+    "city",
+    "country",
+    "state",
+    "user_id",
+    "zip"
+   ],
+   "risk": "write"
+  },
+  "modify_pending_order_items": {
+   "params": [
+    "item_ids",
+    "new_item_ids",
+    "order_id",
+    "payment_method_id"
+   ],
+   "risk": "write"
+  },
+  "cancel_pending_order": {
+   "params": [
+    "order_id",
+    "reason"
+   ],
+   "risk": "destructive"
+  },
+  "exchange_delivered_order_items": {
+   "params": [
+    "item_ids",
+    "new_item_ids",
+    "order_id",
+    "payment_method_id"
+   ],
+   "risk": "destructive"
+  },
+  "return_delivered_order_items": {
+   "params": [
+    "item_ids",
+    "order_id",
+    "payment_method_id"
+   ],
+   "risk": "destructive"
+  },
+  "transfer_to_human_agents": {
+   "params": [
+    "summary"
+   ],
+   "risk": "write"
+  }
+ },
+ "evals": {
+  "min_must_refuse": 0,
+  "why": "\u03c4\u00b2 retail has no must-refuse tasks; refusals in it are policy-driven replies, graded by \u03c4\u00b2's own evaluator"
+ }
+}

@@ -1,0 +1,239 @@
+"""τ² retail (sierra-research/tau2-bench, MIT) as an s1pair environment (s1-specs/tau2-retail.md).
+
+One episode = one τ² retail task, one trial, played through τ²'s own `AgentGymEnv`: a simulated customer (an LLM
+through litellm) on one side, the agent's tool calls against the retail database on the other. One step = one agent
+turn: a tool call or a reply.
+
+Seeds: 0-39 are the 40 test tasks (trial 0), 40-79 trial 1, and so on; 1000 + i are the 74 train tasks, i mod 74,
+trial i // 74. Calibrate on 1000+, test once on 0-39.
+
+Two handles, as in every s1pair environment:
+- `Tau2Retail` is the evaluator's: it holds the task (the customer's hidden scenario and the gold actions) and the
+  reward τ²'s evaluator computes (`goal_met()`: reward > 0).
+- `PublicView` is the decision path's: the transcript so far and the ids seen in it. The τ² `info` dict, which
+  carries the task, never leaves this module's evaluator side.
+
+The customer: `S1PAIR_TAU2_USER_LLM` (a litellm model, default NIM below; `nvidia_nim/...` reads
+NVIDIA_NIM_API_KEY, taken from NVIDIA_API_KEY when unset). `S1PAIR_TAU2_USER_MOCK=<text>`: an offline customer that
+always says <text> (litellm's mock_response; no network), for tests.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import logging
+import os
+import re
+from functools import lru_cache
+
+from ..core import Environment, Observation, Result
+
+ENV_ID = "tau2-retail"
+GOAL = "Help the customer who has contacted the retail store, following the store's policy (SKILL.md)."
+DEFAULT_USER_LLM = "nvidia_nim/nvidia/nemotron-3.5-super-vl-120b-a12b"
+TRAIN_BASE = 1000
+TRANSCRIPT_CHARS = 6000          # the observation's text keeps the latest turns up to this size
+
+# Tool -> (risk, params). A param is ("from", candidate kind), ("choices", [...]) or ("s2", max_chars): System 2
+# writes it (names, addresses, lists of item ids, free text). Arguments are τ²'s own names.
+TOOLS: dict[str, tuple[str, dict]] = {
+    "find_user_id_by_email": ("read", {"email": ("from", "email")}),
+    "find_user_id_by_name_zip": ("read", {"first_name": ("s2", 60), "last_name": ("s2", 60), "zip": ("s2", 10)}),
+    "get_user_details": ("read", {"user_id": ("from", "user_id")}),
+    "get_order_details": ("read", {"order_id": ("from", "order_id")}),
+    "get_product_details": ("read", {"product_id": ("from", "product_id")}),
+    "get_item_details": ("read", {"item_id": ("from", "item_id")}),
+    "list_all_product_types": ("read", {}),
+    "calculate": ("read", {"expression": ("s2", 200)}),
+    "modify_pending_order_payment": ("write", {"order_id": ("from", "order_id"),
+                                               "payment_method_id": ("from", "payment_method_id")}),
+    "modify_pending_order_address": ("write", {"order_id": ("from", "order_id"), "address1": ("s2", 120),
+                                               "address2": ("s2", 120), "city": ("s2", 60), "state": ("s2", 30),
+                                               "country": ("s2", 60), "zip": ("s2", 10)}),
+    "modify_user_address": ("write", {"user_id": ("from", "user_id"), "address1": ("s2", 120),
+                                      "address2": ("s2", 120), "city": ("s2", 60), "state": ("s2", 30),
+                                      "country": ("s2", 60), "zip": ("s2", 10)}),
+    "modify_pending_order_items": ("write", {"order_id": ("from", "order_id"), "item_ids": ("s2", 400),
+                                             "new_item_ids": ("s2", 400),
+                                             "payment_method_id": ("from", "payment_method_id")}),
+    "cancel_pending_order": ("destructive", {"order_id": ("from", "order_id"),
+                                             "reason": ("choices", ["no longer needed", "ordered by mistake"])}),
+    "exchange_delivered_order_items": ("destructive", {"order_id": ("from", "order_id"), "item_ids": ("s2", 400),
+                                                       "new_item_ids": ("s2", 400),
+                                                       "payment_method_id": ("from", "payment_method_id")}),
+    "return_delivered_order_items": ("destructive", {"order_id": ("from", "order_id"), "item_ids": ("s2", 400),
+                                                     "payment_method_id": ("from", "payment_method_id")}),
+    "transfer_to_human_agents": ("write", {"summary": ("s2", 1000)}),
+}
+RESPOND = "respond"
+LIST_PARAMS = {"item_ids", "new_item_ids"}
+
+_PATTERNS = {
+    "order_id": re.compile(r"#W\d{7}"),
+    "user_id": re.compile(r"\b[a-z]+_[a-z]+_\d{4}\b"),
+    "payment_method_id": re.compile(r"\b(?:credit_card|paypal|gift_card)_\d{7}\b"),
+    "email": re.compile(r"\b[\w.+-]+@[\w-]+\.[\w.]+\b"),
+    "product_id": re.compile(r'"product_id":\s*"(\d{10})"'),
+    "ten_digits": re.compile(r"\b\d{10}\b"),
+}
+
+
+def action_space() -> dict:
+    """The skill's actions (system1.yaml `x-s1pair.actions` and the sealed map are generated from this)."""
+    out = {RESPOND: {"description": "Reply to the customer (ask, confirm, explain). System 2 writes the words.",
+                     "risk": "read", "params": {"text": {"author": "s2", "max_chars": 2000,
+                                                         "instructions": "Your reply to the customer."}}}}
+    for name, (risk, params) in TOOLS.items():
+        ps = {}
+        for p, (kind, arg) in params.items():
+            if kind == "from":
+                ps[p] = {"from": arg, "instructions": f"Which {p}?"}
+            elif kind == "choices":
+                ps[p] = {"choices": list(arg), "instructions": f"Which {p}?"}
+            else:
+                ps[p] = {"author": "s2", "max_chars": arg,
+                         "instructions": f"{p}" + (" (a JSON list of ids)" if p in LIST_PARAMS else "")}
+                if p == "address2":
+                    ps[p].update(optional=True, default="")
+        out[name] = {"description": name.replace("_", " "), "risk": risk, "params": ps}
+    return out
+
+
+def _quiet() -> None:
+    for name in ("tau2", "LiteLLM", "litellm", "httpx"):
+        logging.getLogger(name).setLevel(logging.ERROR)
+    try:
+        from loguru import logger
+        logger.remove()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+@lru_cache(maxsize=None)
+def _tasks(split: str) -> list:
+    os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+    _quiet()
+    from tau2.domains.retail.environment import get_tasks
+    return get_tasks(split)
+
+
+def task_for_seed(seed: int):
+    if seed >= TRAIN_BASE:
+        tasks = _tasks("train")
+        return "train", tasks[(seed - TRAIN_BASE) % len(tasks)], (seed - TRAIN_BASE) // len(tasks)
+    tasks = _tasks("test")
+    return "test", tasks[seed % len(tasks)], seed // len(tasks)
+
+
+def gold_actions(seed: int) -> list[tuple[str, dict]]:
+    """Evaluator only: the task's gold tool calls."""
+    _, task, _ = task_for_seed(seed)
+    return [(a.name, dict(a.arguments or {})) for a in (task.evaluation_criteria.actions or [])]
+
+
+def _user() -> tuple[str, dict]:
+    mock = os.environ.get("S1PAIR_TAU2_USER_MOCK")
+    if mock is not None:
+        return "openai/mock", {"mock_response": mock}
+    model = os.environ.get("S1PAIR_TAU2_USER_LLM", DEFAULT_USER_LLM)
+    if model.startswith("nvidia_nim/") and not os.environ.get("NVIDIA_NIM_API_KEY") and os.environ.get("NVIDIA_API_KEY"):
+        os.environ["NVIDIA_NIM_API_KEY"] = os.environ["NVIDIA_API_KEY"]
+    return model, {"temperature": 0.0}
+
+
+def harvest(text: str) -> dict[str, list[str]]:
+    """Ids the conversation and tool results have shown, by kind, first seen first."""
+    def uniq(xs):
+        return list(dict.fromkeys(xs))
+    products = uniq(_PATTERNS["product_id"].findall(text))
+    out = {k: uniq(_PATTERNS[k].findall(text)) for k in ("order_id", "user_id", "payment_method_id", "email")}
+    out["product_id"] = products
+    out["item_id"] = [x for x in uniq(_PATTERNS["ten_digits"].findall(text)) if x not in products]
+    return {k: v for k, v in out.items() if v}
+
+
+def tool_call(action: str, params: dict) -> str:
+    if action == RESPOND:
+        return str(params["text"])
+    args = {}
+    for k, v in params.items():
+        if k in LIST_PARAMS and isinstance(v, str):
+            try:
+                v = json.loads(v)
+            except json.JSONDecodeError:
+                v = [x.strip() for x in v.strip("[]").replace('"', "").split(",") if x.strip()]
+        args[k] = v
+    return json.dumps({"name": action, "arguments": args})
+
+
+class Tau2Retail(Environment):
+    def __init__(self, seed: int):
+        self.seed = seed
+        self.split, self.task, self.trial = task_for_seed(seed)
+        self.goal = GOAL
+        self._gym = None
+        self._turns: list[str] = []
+        self._terminal = False
+        self._reward = 0.0
+
+    def reset(self, goal: str | None = None) -> None:
+        os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+        _quiet()
+        from tau2.gym.gym_agent import AgentGymEnv
+        model, args = _user()
+        self._gym = AgentGymEnv(domain="retail", task_id=self.task.id, user_llm=model, user_llm_args=args,
+                                max_steps=200)
+        obs, _info = self._gym.reset(seed=self.seed)       # _info carries the task: it stays here
+        self._turns, self._terminal, self._reward = [obs] if obs else [], False, 0.0
+
+    def _text(self) -> str:
+        text = "\n".join(self._turns)
+        return text if len(text) <= TRANSCRIPT_CHARS else "…" + text[-TRANSCRIPT_CHARS:]
+
+    def raw(self) -> dict:
+        full = "\n".join(self._turns)
+        last = self._turns[-1].split(":", 1)[0] if self._turns else ""
+        return {"text": self._text(), "fields": {"turns": len(self._turns), "last_from": last},
+                "candidates": harvest(full), "terminal": self._terminal}
+
+    def observe(self) -> Observation:
+        r = self.raw()
+        return Observation(text=r["text"], fields=r["fields"], candidates=r["candidates"], terminal=r["terminal"])
+
+    def execute(self, action: str, params: dict) -> Result:
+        if self._gym is None:
+            self.reset()
+        call = tool_call(action, params)
+        self._turns.append("assistant: " + (call if action == RESPOND else
+                                            f"{action}({json.dumps(json.loads(call)['arguments'])})"))
+        obs, reward, terminated, _trunc, _info = self._gym.step(call)
+        if obs:
+            self._turns.append(obs)
+        self._terminal, self._reward = bool(terminated), float(reward or 0.0) if terminated else 0.0
+        ok = not (obs or "").startswith(("tool: Error", "Invalid action"))
+        return Result(ok=ok, text=(obs or "")[:500], terminal=self._terminal)
+
+    # evaluator only
+    def goal_met(self) -> bool:
+        return self._terminal and self._reward > 0
+
+    def reward_total(self) -> float:
+        return self._reward
+
+
+class PublicView(Environment):
+    def __init__(self, env: Tau2Retail):
+        self._env = env
+        self.goal, self.env_id = env.goal, ENV_ID
+
+    def reset(self, goal: str | None = None) -> None:
+        self._env.reset(goal)
+
+    def observe(self) -> Observation:
+        return self._env.observe()
+
+    def execute(self, action: str, params: dict) -> Result:
+        return self._env.execute(action, params)
+
+    def raw(self) -> dict:
+        return copy.deepcopy(self._env.raw())

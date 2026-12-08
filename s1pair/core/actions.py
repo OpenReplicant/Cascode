@@ -216,7 +216,7 @@ class ActionSpace:
                     missing = pname
                     break
                 qs[key], keys[pname] = q, key
-                if p.optional:
+                if p.optional and p.kind != "s2_text":
                     stated[pname] = skey = f"{key}__stated"
                     qs[skey] = {"type": "noul", "instructions": (
                         f"Does the goal or the observation say anything about {pname} for the action {name!r}? "

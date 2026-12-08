@@ -89,7 +89,9 @@ def write_skill(root: Path, name: str, description: str, instructions: str, acti
             raise ValueError(f"action {an}: risk is one of {RISKS}")
         entry = {"description": str(a.get("description") or an), "risk": r}
         opts = a.get("options")
-        if a.get("params"):                           # an environment skill: each parameter from a candidate list
+        if a.get("param_specs"):                      # the environment declares its parameters in full
+            entry["params"] = {pn: dict(spec) for pn, spec in a["param_specs"].items()}
+        elif a.get("params"):                         # an environment skill: each parameter from a candidate list
             entry["params"] = {pn: {"from": pn, "instructions": f"Which {pn.replace('_', ' ')}?"} for pn in a["params"]}
         elif opts:
             entry["params"] = {"choice": {"from": "options",

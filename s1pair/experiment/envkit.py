@@ -55,6 +55,9 @@ class EnvKit:
     # Step labels for calibration: a callable returning an object with label_trace(trace) -> [StepLabel].
     # None: evaluator.labeler.PlanLabeler over `oracle_plan`.
     labeler: Callable[[], object] | None = None
+    # The full action declarations (description, risk, params with `from`, `choices` or `author: s2`), for
+    # `s1pair new-skill`. None: the scaffold reads names and risks from the sealed map, each parameter `from` itself.
+    actions: Callable[[], dict] | None = None
 
 
 def order_desk() -> EnvKit:
@@ -119,7 +122,45 @@ def doclabel() -> EnvKit:
                   stop_on_repeat=False, max_steps=3, agent_stops=False)
 
 
-BUILTIN = {"order-desk": order_desk, "babyai": babyai, "doclabel": doclabel}
+def tau2_retail() -> EnvKit:
+    """τ² retail (s1-specs/tau2-retail.md). Needs the `tau2` extra; the customer is an LLM (S1PAIR_TAU2_USER_LLM) or,
+    offline, S1PAIR_TAU2_USER_MOCK. Contract-test samples always use a mock customer, so loading a skill is offline."""
+    import os
+    from ..envs.tau2_retail import ENV_ID, GOAL, PublicView, Tau2Retail, action_space, gold_actions, task_for_seed
+    from ..evaluator.tau2_labeler import Tau2Labeler
+
+    def offline(fn):
+        def wrapped(*a, **k):
+            old = os.environ.get("S1PAIR_TAU2_USER_MOCK")
+            os.environ["S1PAIR_TAU2_USER_MOCK"] = old or "Hi, I need help with my order."
+            try:
+                return fn(*a, **k)
+            finally:
+                if old is None:
+                    os.environ.pop("S1PAIR_TAU2_USER_MOCK", None)
+        return wrapped
+
+    @offline
+    def first_raw(seed):
+        env = Tau2Retail(seed)
+        env.reset()
+        return env.raw()
+
+    def raw_samples(space, seeds):
+        return [(first_raw(s), GOAL) for s in seeds]
+
+    def initial_fields_with(observer):
+        return lambda case: observer(first_raw(case["seed"]), case["goal"], None)["fields"]
+
+    return EnvKit(env_id=ENV_ID, sealed_path=REPO / "sealed" / "tau2-retail.actions.json", make=Tau2Retail,
+                  view=PublicView, raw_samples=raw_samples, goal_for_seed=lambda s: GOAL,
+                  initial_fields_with=initial_fields_with, kind_of=lambda s: task_for_seed(s)[0],
+                  oracle_plan=lambda seed, space: gold_actions(seed), sample_seeds=range(1000, 1003),
+                  stop_on_repeat=False, max_steps=40, agent_stops=False, labeler=Tau2Labeler,
+                  actions=action_space)
+
+
+BUILTIN = {"order-desk": order_desk, "babyai": babyai, "doclabel": doclabel, "tau2-retail": tau2_retail}
 GROUP = "s1pair.environments"
 _registered: dict[str, Callable[[], EnvKit]] = {}
 

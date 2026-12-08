@@ -31,6 +31,7 @@ s1pair = "s1pair.cli:main"
 [project.entry-points."s1pair.environments"]
 order-desk = "s1pair.experiment.envkit:order_desk"
 babyai = "s1pair.experiment.envkit:babyai"
+tau2-retail = "s1pair.experiment.envkit:tau2_retail"
 doclabel = "s1pair.experiment.envkit:doclabel"
 
 [build-system]

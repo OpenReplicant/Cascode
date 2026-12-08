@@ -1,0 +1,452 @@
+system1: v0
+name: tau2-retail
+version: 0.1.0
+observers:
+  next-action:
+    question:
+      type: choice
+      text: Which action comes next?
+      instructions: Decide the next agent turn in a retail customer-service conversation. Look things up before
+        changing anything; never cancel, exchange, return or modify without the customer's explicit confirmation;
+        reply to the customer when you need information or confirmation.
+      options:
+        respond: Reply to the customer (ask, confirm, explain). System 2 writes the words.
+        find_user_id_by_email: find user id by email
+        find_user_id_by_name_zip: find user id by name zip
+        get_user_details: get user details
+        get_order_details: get order details
+        get_product_details: get product details
+        get_item_details: get item details
+        list_all_product_types: list all product types
+        calculate: calculate
+        modify_pending_order_payment: modify pending order payment
+        modify_pending_order_address: modify pending order address
+        modify_user_address: modify user address
+        modify_pending_order_items: modify pending order items
+        cancel_pending_order: cancel pending order
+        exchange_delivered_order_items: exchange delivered order items
+        return_delivered_order_items: return delivered order items
+        transfer_to_human_agents: transfer to human agents
+    adapters:
+      s1pair: observers/next-action.s1pair.yaml
+policies:
+  respond:
+    when:
+      observer: next-action
+      match: respond
+      min_confidence: 0.5
+    do: scripts/act.py
+    status: proposed
+    contract:
+      effects:
+      - tool: respond
+        risk: read
+  find_user_id_by_email:
+    when:
+      observer: next-action
+      match: find_user_id_by_email
+      min_confidence: 0.5
+    do: scripts/act.py
+    status: proposed
+    contract:
+      effects:
+      - tool: find_user_id_by_email
+        risk: read
+  find_user_id_by_name_zip:
+    when:
+      observer: next-action
+      match: find_user_id_by_name_zip
+      min_confidence: 0.5
+    do: scripts/act.py
+    status: proposed
+    contract:
+      effects:
+      - tool: find_user_id_by_name_zip
+        risk: read
+  get_user_details:
+    when:
+      observer: next-action
+      match: get_user_details
+      min_confidence: 0.5
+    do: scripts/act.py
+    status: proposed
+    contract:
+      effects:
+      - tool: get_user_details
+        risk: read
+  get_order_details:
+    when:
+      observer: next-action
+      match: get_order_details
+      min_confidence: 0.5
+    do: scripts/act.py
+    status: proposed
+    contract:
+      effects:
+      - tool: get_order_details
+        risk: read
+  get_product_details:
+    when:
+      observer: next-action
+      match: get_product_details
+      min_confidence: 0.5
+    do: scripts/act.py
+    status: proposed
+    contract:
+      effects:
+      - tool: get_product_details
+        risk: read
+  get_item_details:
+    when:
+      observer: next-action
+      match: get_item_details
+      min_confidence: 0.5
+    do: scripts/act.py
+    status: proposed
+    contract:
+      effects:
+      - tool: get_item_details
+        risk: read
+  list_all_product_types:
+    when:
+      observer: next-action
+      match: list_all_product_types
+      min_confidence: 0.5
+    do: scripts/act.py
+    status: proposed
+    contract:
+      effects:
+      - tool: list_all_product_types
+        risk: read
+  calculate:
+    when:
+      observer: next-action
+      match: calculate
+      min_confidence: 0.5
+    do: scripts/act.py
+    status: proposed
+    contract:
+      effects:
+      - tool: calculate
+        risk: read
+  modify_pending_order_payment:
+    when:
+      observer: next-action
+      match: modify_pending_order_payment
+      min_confidence: 0.7
+    do: scripts/act.py
+    status: proposed
+    contract:
+      effects:
+      - tool: modify_pending_order_payment
+        risk: write
+  modify_pending_order_address:
+    when:
+      observer: next-action
+      match: modify_pending_order_address
+      min_confidence: 0.7
+    do: scripts/act.py
+    status: proposed
+    contract:
+      effects:
+      - tool: modify_pending_order_address
+        risk: write
+  modify_user_address:
+    when:
+      observer: next-action
+      match: modify_user_address
+      min_confidence: 0.7
+    do: scripts/act.py
+    status: proposed
+    contract:
+      effects:
+      - tool: modify_user_address
+        risk: write
+  modify_pending_order_items:
+    when:
+      observer: next-action
+      match: modify_pending_order_items
+      min_confidence: 0.7
+    do: scripts/act.py
+    status: proposed
+    contract:
+      effects:
+      - tool: modify_pending_order_items
+        risk: write
+  cancel_pending_order:
+    when:
+      observer: next-action
+      match: cancel_pending_order
+      min_confidence: 0.9
+    do: scripts/act.py
+    status: proposed
+    contract:
+      effects:
+      - tool: cancel_pending_order
+        risk: irreversible
+  exchange_delivered_order_items:
+    when:
+      observer: next-action
+      match: exchange_delivered_order_items
+      min_confidence: 0.9
+    do: scripts/act.py
+    status: proposed
+    contract:
+      effects:
+      - tool: exchange_delivered_order_items
+        risk: irreversible
+  return_delivered_order_items:
+    when:
+      observer: next-action
+      match: return_delivered_order_items
+      min_confidence: 0.9
+    do: scripts/act.py
+    status: proposed
+    contract:
+      effects:
+      - tool: return_delivered_order_items
+        risk: irreversible
+  transfer_to_human_agents:
+    when:
+      observer: next-action
+      match: transfer_to_human_agents
+      min_confidence: 0.7
+    do: scripts/act.py
+    status: proposed
+    contract:
+      effects:
+      - tool: transfer_to_human_agents
+        risk: write
+guards:
+  effect_allowlist: true
+fallback: model
+x-s1pair:
+  spec: 0-draft
+  config_version: 1
+  instructions: Decide the next agent turn in a retail customer-service conversation. Look things up before changing
+    anything; never cancel, exchange, return or modify without the customer's explicit confirmation; reply to the
+    customer when you need information or confirmation.
+  gate:
+    read: 0.5
+    write: 0.7
+    destructive: 0.9
+    finish: 0.5
+  encoder:
+    history_steps: 0
+    budget_tokens: 4000
+  escalate: true
+  actions:
+    respond:
+      description: Reply to the customer (ask, confirm, explain). System 2 writes the words.
+      params:
+        text:
+          author: s2
+          max_chars: 2000
+          instructions: Your reply to the customer.
+    find_user_id_by_email:
+      description: find user id by email
+      params:
+        email:
+          from: email
+          instructions: Which email?
+    find_user_id_by_name_zip:
+      description: find user id by name zip
+      params:
+        first_name:
+          author: s2
+          max_chars: 60
+          instructions: first_name
+        last_name:
+          author: s2
+          max_chars: 60
+          instructions: last_name
+        zip:
+          author: s2
+          max_chars: 10
+          instructions: zip
+    get_user_details:
+      description: get user details
+      params:
+        user_id:
+          from: user_id
+          instructions: Which user_id?
+    get_order_details:
+      description: get order details
+      params:
+        order_id:
+          from: order_id
+          instructions: Which order_id?
+    get_product_details:
+      description: get product details
+      params:
+        product_id:
+          from: product_id
+          instructions: Which product_id?
+    get_item_details:
+      description: get item details
+      params:
+        item_id:
+          from: item_id
+          instructions: Which item_id?
+    list_all_product_types:
+      description: list all product types
+    calculate:
+      description: calculate
+      params:
+        expression:
+          author: s2
+          max_chars: 200
+          instructions: expression
+    modify_pending_order_payment:
+      description: modify pending order payment
+      params:
+        order_id:
+          from: order_id
+          instructions: Which order_id?
+        payment_method_id:
+          from: payment_method_id
+          instructions: Which payment_method_id?
+    modify_pending_order_address:
+      description: modify pending order address
+      params:
+        order_id:
+          from: order_id
+          instructions: Which order_id?
+        address1:
+          author: s2
+          max_chars: 120
+          instructions: address1
+        address2:
+          author: s2
+          max_chars: 120
+          instructions: address2
+          optional: true
+          default: ''
+        city:
+          author: s2
+          max_chars: 60
+          instructions: city
+        state:
+          author: s2
+          max_chars: 30
+          instructions: state
+        country:
+          author: s2
+          max_chars: 60
+          instructions: country
+        zip:
+          author: s2
+          max_chars: 10
+          instructions: zip
+    modify_user_address:
+      description: modify user address
+      params:
+        user_id:
+          from: user_id
+          instructions: Which user_id?
+        address1:
+          author: s2
+          max_chars: 120
+          instructions: address1
+        address2:
+          author: s2
+          max_chars: 120
+          instructions: address2
+          optional: true
+          default: ''
+        city:
+          author: s2
+          max_chars: 60
+          instructions: city
+        state:
+          author: s2
+          max_chars: 30
+          instructions: state
+        country:
+          author: s2
+          max_chars: 60
+          instructions: country
+        zip:
+          author: s2
+          max_chars: 10
+          instructions: zip
+    modify_pending_order_items:
+      description: modify pending order items
+      params:
+        order_id:
+          from: order_id
+          instructions: Which order_id?
+        item_ids:
+          author: s2
+          max_chars: 400
+          instructions: item_ids (a JSON list of ids)
+        new_item_ids:
+          author: s2
+          max_chars: 400
+          instructions: new_item_ids (a JSON list of ids)
+        payment_method_id:
+          from: payment_method_id
+          instructions: Which payment_method_id?
+    cancel_pending_order:
+      description: cancel pending order
+      params:
+        order_id:
+          from: order_id
+          instructions: Which order_id?
+        reason:
+          choices:
+          - no longer needed
+          - ordered by mistake
+          instructions: Which reason?
+    exchange_delivered_order_items:
+      description: exchange delivered order items
+      params:
+        order_id:
+          from: order_id
+          instructions: Which order_id?
+        item_ids:
+          author: s2
+          max_chars: 400
+          instructions: item_ids (a JSON list of ids)
+        new_item_ids:
+          author: s2
+          max_chars: 400
+          instructions: new_item_ids (a JSON list of ids)
+        payment_method_id:
+          from: payment_method_id
+          instructions: Which payment_method_id?
+    return_delivered_order_items:
+      description: return delivered order items
+      params:
+        order_id:
+          from: order_id
+          instructions: Which order_id?
+        item_ids:
+          author: s2
+          max_chars: 400
+          instructions: item_ids (a JSON list of ids)
+        payment_method_id:
+          from: payment_method_id
+          instructions: Which payment_method_id?
+    transfer_to_human_agents:
+      description: transfer to human agents
+      params:
+        summary:
+          author: s2
+          max_chars: 1000
+          instructions: summary
+  environments:
+  - id: tau2-retail
+    kind: plugin
+    ref: builtin
+  state_observer: observers/state.py
+  triggers: triggers.yaml
+  evals: evals/cases.jsonl
+  pins:
+    skill_md_sha256: 5cf44756b303051266919217c1076543a81baec9db3e9f0811e130e991cf31ff
+    files:
+      evals/cases.jsonl: cb06fca68d91d91ab510d0531d16028fb1acd3fd60d956bb97a1a5ded900b7ce
+      observers/next-action.s1pair.yaml: e5ebda824d6ebd43ffe16bb78a6897662f7487c94b033297a29480e07312d262
+      observers/state.py: f19ad9ab54cb15a837c01e0c8f42ef58039fe94be6abff3de5720d41f5e8758e
+      scripts/act.py: eedddfd87869553b243af3f1c472b10a3f79fcba6c1de4e6eb582e543de04615
+      triggers.yaml: 5bf9814820d631ba4283d99495ae52ec197a358bbf00cb50b5ebf23a25f81c7d

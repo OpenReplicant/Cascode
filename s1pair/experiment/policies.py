@@ -68,15 +68,24 @@ def plan_policy(plan: list[tuple[str, dict]] | None, p: float = 0.97, env=None) 
         if queue is None:
             return _fill(questions, {"next_action": choice_answer(crit, "escalate", p),
                                      "goal_reached": {"type": "noul", "noul": 0.02}})
-        if not queue:
-            return _fill(questions, {"next_action": choice_answer(crit, "finish", p),
+        if not queue:                             # done; where the agent may not end it, hand over
+            end = "finish" if "finish" in crit else "escalate" if "escalate" in crit else next(iter(crit))
+            return _fill(questions, {"next_action": choice_answer(crit, end, p),
                                      "goal_reached": {"type": "noul", "noul": 0.98}})
         action, params = queue[0]
+        if action not in crit:                    # not offered now (e.g. its ids not seen yet): hand over
+            return _fill(questions, {"next_action": choice_answer(crit, "escalate", p) if "escalate" in crit
+                                     else choice_answer(crit, next(iter(crit)), 1.0 / len(crit)),
+                                     "goal_reached": {"type": "noul", "noul": 0.02}})
         progress.took(queue)
         a = {"next_action": choice_answer(crit, action, p), "goal_reached": {"type": "noul", "noul": 0.02}}
         for pname, value in params.items():
             key = f"{action}__{pname}"
-            a[key] = choice_answer(questions[key]["criteria"], value, p)
+            if key not in questions:              # System 2 writes it (author: s2): System 1 is not asked
+                continue
+            crit_p = questions[key].get("criteria")
+            if isinstance(crit_p, dict) and str(value) in crit_p:
+                a[key] = choice_answer(crit_p, str(value), p)
         return _fill(questions, a)
 
     return policy

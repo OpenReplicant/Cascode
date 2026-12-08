@@ -1,0 +1,6 @@
+layer1_events:
+  env_ids:
+  - tau2-retail
+layer2_predicates: []
+anti_triggers: []
+priority: 10
