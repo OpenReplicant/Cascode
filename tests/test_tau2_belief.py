@@ -25,7 +25,7 @@ def test_facts_from_tool_results():
     assert v["identity"] == "verified: yusuf_rossi_9620"
     assert v["orders"]["#W4776164"].startswith("delivered; items 8349118980=T-Shirt blue/S; paid credit_card_9513926")
     assert v["products"] == {"9523456873": "1 available variants"}
-    assert v["to_look_up"] == ["#W1111111", "#W9999999"]          # named, not known (the error taught nothing)
+    assert v["to_look_up"] == ["#W1111111"]          # named, not known; #W9999999 failed (a retry teaches nothing)
     assert 'get_order_details({"order_id": "#W4776164"})' in v["answered"]
 
 
@@ -38,3 +38,45 @@ def test_a_write_result_updates_the_order():
 def test_nothing_before_any_lookup():
     v = BeliefState.from_turns(["user: hello"]).view()
     assert v["identity"] == "unknown" and v["orders"] == {} and v["to_look_up"] == []
+
+
+def test_the_chooser_looks_up_what_the_writes_need_and_nothing_twice():
+    b = BeliefState.from_turns(TURNS)
+    assert b.best()[:2] == ("get_order_details", {"order_id": "#W1111111"})     # named by the customer, unknown
+    assert [g[1] for g in b.gains()] == ["get_order_details", "get_user_details"]
+    assert BeliefState.from_turns(["user: my order is #W1111111"]).gains() == []  # identity first (τ² policy)
+
+
+def test_the_rule_tier_runs_the_proposed_read_without_asking_system_1():
+    from s1pair.core import ActionSpace, Environment, Observation, RecordedDecider, Result
+    from s1pair.loop.controller import EpisodeInfo, PairController
+
+    space = ActionSpace.from_dict({"actions": {
+        "get_order_details": {"description": "look", "risk": "read", "params": {"order_id": {"from": "order_id"}}},
+        "cancel": {"description": "cancel", "risk": "destructive"}}})
+
+    class Env(Environment):
+        def reset(self, goal=None):
+            self.done = []
+
+        def observe(self):
+            return Observation(text="x", fields={}, candidates={"order_id": ["#W1"]}, terminal=len(self.done) >= 2)
+
+        def execute(self, action, params):
+            self.done.append((action, params))
+            return Result(ok=True, text="ok")
+
+        def propose(self):
+            return None if self.done else ("get_order_details", {"order_id": "#W1"}, "unknown order")
+
+    asked = []
+
+    def s1(state, questions):
+        asked.append(1)
+        return {"next_action": {"type": "choice", "choice": "cancel", "confidence": 0.99,
+                                "probabilities": {"cancel": 0.99}}}
+
+    env = Env()
+    res = PairController(space, env, RecordedDecider(s1), stop_on_repeat=False).run("g", EpisodeInfo("r", "t"))
+    assert env.done[0] == ("get_order_details", {"order_id": "#W1"}) and len(asked) == 1
+    assert res.trace["steps"][0]["actor"] == "rule" and "rule: unknown order" in res.trace["steps"][0]["note"]

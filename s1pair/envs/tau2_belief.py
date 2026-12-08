@@ -31,6 +31,10 @@ def _json(text: str):
         return None
 
 
+def _call(action: str, args: dict) -> str:
+    return f"{action}({json.dumps(args, sort_keys=True)})"
+
+
 class BeliefState:
     def __init__(self) -> None:
         self.user_id: str | None = None
@@ -38,7 +42,9 @@ class BeliefState:
         self.payment_methods: list[str] = []
         self.products: dict[str, int] = {}
         self.answered: list[str] = []
-        self.mentioned: list[str] = []
+        self.mentioned: list[str] = []          # orders the customer named, then orders listed in the user's details
+        self.by_customer: set[str] = set()
+        self.failed: set[str] = set()           # calls that returned an error: a retry teaches nothing
 
     @classmethod
     def from_turns(cls, turns: list[str]) -> "BeliefState":
@@ -48,6 +54,8 @@ class BeliefState:
             for oid in ORDER.findall(line):
                 if oid not in b.mentioned:
                     b.mentioned.append(oid)
+                if line.startswith("user:"):
+                    b.by_customer.add(oid)
             m = CALL.match(line.strip())
             if m:
                 pending = (m.group(1), _json(m.group(2)) or {})
@@ -58,9 +66,10 @@ class BeliefState:
         return b
 
     def update(self, action: str, args: dict, result: str) -> None:
-        if result.startswith("Error"):
-            return
         call = f"{action}({json.dumps(args, sort_keys=True)})"
+        if result.startswith("Error"):
+            self.failed.add(call)
+            return
         if call not in self.answered:
             self.answered.append(call)
         data = _json(result)
@@ -80,6 +89,35 @@ class BeliefState:
             self.products[data.get("product_id", args.get("product_id"))] = sum(
                 1 for v in (data.get("variants") or {}).values() if v.get("available"))
 
+    def gains(self) -> list[tuple[float, str, dict, str]]:
+        """Expected information gain of each lookup, in facts a pending write depends on (step 3, plan §2d).
+
+        Tool results are certain, so a lookup's gain is the number of unknown write preconditions it settles; a call
+        already answered, or one that failed, settles nothing. Nothing is looked up before identity is verified
+        (τ² policy: authenticate first). Orders the customer named come before orders merely listed in their
+        details; those are worth looking up only when the customer named none. Product details are left to the
+        deciders: whether they matter depends on the customer's intent (an exchange or item change), which is not a
+        certain fact."""
+        if not self.user_id:
+            return []
+        out = []
+        named = [o for o in self.mentioned if o in self.by_customer]
+        for o in (named or self.mentioned):
+            call = _call("get_order_details", {"order_id": o})
+            if o not in self.orders and call not in self.failed:
+                out.append((2.0 if o in self.by_customer else 1.0, "get_order_details", {"order_id": o},
+                            f"order {o} is {'named by the customer' if o in self.by_customer else 'theirs'} and its "
+                            "status and items are unknown"))
+        call = _call("get_user_details", {"user_id": self.user_id})
+        if not self.payment_methods and call not in self.answered and call not in self.failed:
+            out.append((1.0, "get_user_details", {"user_id": self.user_id},
+                        "the customer's payment methods (and orders) are unknown"))
+        return sorted(out, key=lambda g: -g[0])
+
+    def best(self) -> tuple[str, dict, str] | None:
+        g = self.gains()
+        return (g[0][1], g[0][2], f"information gain {g[0][0]:g}: {g[0][3]}") if g else None
+
     def view(self) -> dict:
         def order(o):
             items = ", ".join(f"{iid}={name} " + "/".join(str(v) for v in opts.values()) for iid, name, opts in o["items"])
@@ -88,5 +126,6 @@ class BeliefState:
                 "orders": {k: order(v) for k, v in self.orders.items()},
                 "payment_methods": self.payment_methods,
                 "products": {k: f"{n} available variants" for k, n in self.products.items()},
-                "to_look_up": [o for o in self.mentioned if o not in self.orders],
+                "to_look_up": [o for o in self.mentioned if o not in self.orders
+                               and _call("get_order_details", {"order_id": o}) not in self.failed],
                 "answered": self.answered[-12:]}

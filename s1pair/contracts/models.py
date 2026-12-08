@@ -276,7 +276,7 @@ class Step(_Model):
     request_id: str
     note: str = ""
     # [P] additions
-    actor: Optional[Literal["s1", "s2", "script", "oracle"]] = None
+    actor: Optional[Literal["s1", "s2", "script", "oracle", "rule"]] = None
     binding: Optional[str] = None
     judgments: Optional[list[Judgment]] = None
     audit: Optional[bool] = None

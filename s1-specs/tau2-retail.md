@@ -103,3 +103,9 @@ so the adapter, labeller and runner are tested with sockets blocked.
     when it chooses the write, by its calibrated probability of yes. Not yet: these answers persisted into the
     `belief` field across steps, other customer-word beliefs (which item is meant comes from the parameter
     questions already), and the information-gain chooser (step 3). Runs before this change had no confirmation check.
+12. **Information-gain chooser (plan §2d step 3).** `BeliefState.gains()`: each lookup's gain is the number of unknown
+    write preconditions it settles (tool results are certain); nothing before identity is verified; orders the
+    customer named first; answered or failed calls gain nothing; product details stay with the deciders (whether
+    they matter depends on intent, not a certain fact). The environment's `propose()` offers the best lookup and the
+    controller's **rule tier** runs it without asking System 1, only for reads whose parameters are among the
+    offered candidates (trace actor `rule`, note `rule: information gain ...`). On with `S1PAIR_TAU2_BELIEF=1`.

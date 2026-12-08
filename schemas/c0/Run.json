@@ -964,7 +964,8 @@
         "s1",
         "s2",
         "script",
-        "oracle"
+        "oracle",
+        "rule"
        ],
        "type": "string"
       },

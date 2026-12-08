@@ -236,6 +236,13 @@ class Tau2Retail(Environment):
         ok = not (obs or "").startswith(("tool: Error", "Invalid action"))
         return Result(ok=ok, text=(obs or "")[:500], terminal=self._terminal)
 
+    def propose(self) -> tuple[str, dict, str] | None:
+        """The lookup with the highest information gain, when the belief state is on (plan §2d step 3)."""
+        if os.environ.get("S1PAIR_TAU2_BELIEF") != "1" or self._terminal:
+            return None
+        from .tau2_belief import BeliefState
+        return BeliefState.from_turns(self._turns).best()
+
     # evaluator only
     def goal_met(self) -> bool:
         return self._terminal and self._reward > 0
@@ -260,3 +267,6 @@ class PublicView(Environment):
 
     def raw(self) -> dict:
         return copy.deepcopy(self._env.raw())
+
+    def propose(self):
+        return self._env.propose()

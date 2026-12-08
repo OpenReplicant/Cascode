@@ -165,8 +165,11 @@ class PairController:
                 if leaks:
                     run.error = f"hidden key in state: {', '.join(leaks[:5])}"
                     return self._end(run, "failed", "contract_violation", info, judgments)
+                proposed = _proposal(self.env, compiled, self.space)
                 try:
-                    dec = self.provider.decide(enc.state, compiled.s1_questions)
+                    # the rule tier (plan §2d step 3): a read the environment's belief state settles, run without
+                    # asking System 1. Only reads, only with every parameter among the offered candidates
+                    dec = proposed[0] if proposed else self.provider.decide(enc.state, compiled.s1_questions)
                 except ProviderError as exc:
                     run.error = str(exc)
                     return self._end(run, "failed", "provider_error", info, judgments)
@@ -187,7 +190,10 @@ class PairController:
                             latency_ms=dec.latency_ms, usage=dec.usage, served_model=dec.model,
                             request_id=dec.request_id, note=note)
                 cal = getattr(verdict, "calibrated", None) or {}
-                judgments.append({"actor": "s1", "binding": info.binding, "memory_hint": hint, "judgments": [
+                if proposed:
+                    step.note = _join(step.note, proposed[1])
+                judgments.append({"actor": "rule" if proposed else "s1", "binding": info.binding, "memory_hint": hint,
+                                  "judgments": [
                     {"key": k, "raw": float(v), "calibrated": cal.get(k),
                      "calibration_id": self.calibration_id if k in cal else None}
                     for k, v in verdict.judgments.items() if v is not None]})
@@ -638,3 +644,23 @@ class PairController:
         elif agree:                                                # blocking and agreed: no System 2 step either
             self._s2_unrecorded_usd += float(usage.get("cost_usd") or 0.0)
         return agree, packet, resp, problem, t0
+
+
+def _proposal(env, compiled, space):
+    """(Decision, why) for the environment's proposed read, or None. The decision has probability 1 on the action and
+    each parameter, so the gate passes it; anything not offered this step, or not a read, is ignored."""
+    propose = getattr(env, "propose", None)
+    got = propose() if callable(propose) else None
+    if not got:
+        return None
+    action, params, why = got
+    if action not in compiled.feasible or space.actions[action].risk != "read":
+        return None
+    answers = {NEXT_ACTION: {"type": "choice", "choice": action, "confidence": 1.0, "probabilities": {action: 1.0}}}
+    for pname, key in compiled.param_keys[action].items():
+        q, v = compiled.questions[key], params.get(pname)
+        if q.get("type") != "choice" or v not in (q.get("criteria") or {}):
+            return None
+        answers[key] = {"type": "choice", "choice": v, "confidence": 1.0, "probabilities": {v: 1.0}}
+    from ..core import Decision
+    return Decision(answers=answers, usage={}, model="rule/belief", request_id="", latency_ms=0), f"rule: {why}"
