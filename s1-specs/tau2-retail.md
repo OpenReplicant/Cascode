@@ -82,3 +82,17 @@ so the adapter, labeller and runner are tested with sockets blocked.
 8. **Run monitor** (`s1pair/experiment/monitor.py`): the checks done by hand above (systematic termination reason,
    provider errors, invalid System 2 replies, repeated calls) run after each episode; alerts go to
    `<run>/monitor.jsonl`, and a live run stops early on a systematic failure (`--stop-early`).
+9. **Rate limits.** The 74-task Flash train run lost 38 episodes to HTTP 429 from Substrate's gateway: System 2's
+   NIM calls went through it because System 1 did (`S1PAIR_S2_DIRECT=1` now sends System 2 direct). A rerun then
+   lost episodes to NIM's own 40/min: the chat client now waits out 429s (Retry-After, else 15-60 s). The monitor
+   stops a run when 30% of episodes fail on a provider. OpenRouter's free Gemma 4 26B was rate-limited upstream
+   within 4 episodes. Bifrost (docs read 2026-12-07) rejects over-limit requests with 429; it documents per-provider
+   `concurrency_and_buffer_size` (concurrency, queue depth) and `network_config.max_retries`, but not whether an
+   upstream 429 is retried or a rate-limited request is held. Untested.
+10. **kNN baseline over System 2's decisions** (`scripts/knn_baseline.py`, offline, leave-one-task-out; train only):
+    432 System 2 steps from 39 tasks. Next-action agreement with System 2 57.6% (majority class `respond` 47.7%);
+    writes 12% (7 of 57). Gated at vote share ≥ 0.8: 29% coverage at 69% agreement, and no writes. Word overlap
+    copies the *kind* of step (reply, lookup) but not *which* write; the write needs the facts (status, items),
+    which is what the belief-state test (plan §2d) and distillation by question target. Agreement with System 2
+    is not correctness. Data: the Flash train run's partial traces (38 episodes cut by 429s). Results in
+    `runs/knn-baseline-tau2`.
