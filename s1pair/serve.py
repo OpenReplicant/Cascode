@@ -98,7 +98,7 @@ class DecisionService:
         if calibration is not None:
             from .calibration import record as calrec
             from .models import bound_to
-            path = self.skill.dir / "system1" / "calibration.json" if calibration == "auto" else Path(calibration)
+            path = self.skill.calibration_path if calibration == "auto" else Path(calibration)
             self.cal, self.cal_why = calrec.load(path, bound_to(self.skill, binding, model_id, self._observer.sha256))
             if self.cal is None and calibration != "auto":
                 raise ValueError(f"calibration {path} not used: {self.cal_why}")

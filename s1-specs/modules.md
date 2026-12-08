@@ -227,6 +227,21 @@ The tutorial's result on 200 test tickets (noisy System 1, oracle System 2): unc
 routes run; calibrated alone 100 with none; calibrated pair 190 with none. Calibration needed 4,000 dev episodes;
 from 1,000 the held-back bound (3.4%) stays above the 3% target and the gate stays shut.
 
+### 2026-12-07: the system1-skills standard, read both
+
+Plan decision 1, decided by the user (option "read both"). `s1pair/skill/standard.py`, `tests/test_standard.py`:
+1. **Mapping.** One `next-action` question observer (adapter `observers/next-action.s1pair.yaml`, not `.py`, so the
+   standard's reference runner defers); one policy per action, its risk in `contract.effects` (`destructive` is
+   `irreversible`; reading, `external` is `write` and a policy takes the highest risk of its effects); the rest under
+   `x-s1pair`: instructions, gate, encoder, parameters, state observer, environments, triggers, evals, pins.
+2. **Loader** reads either layout into the same `LoadedSkill`; `calibration_path` and `triggers_path` replace the
+   hardcoded `system1/` paths.
+3. **Proven:** the order desk, BabyAI and doclabel, converted, run step for step identical to the originals; the
+   standard's `conform` reports L0 for each.
+4. **Cost:** a converted skill's config hash is `system1.yaml`'s, so its old calibration no longer binds. Recalibrate.
+5. `s1pair new-skill` writes the standard by default (`--format s1pair` for the old); `s1pair to-standard`;
+   `s1pair pin` after a reviewed edit. The MCP server's `new_skill` still writes the old layout.
+
 ## 10. The line: the module and its edges (2026-12-07)
 
 The user: keep this "scoped down ... so it can drop into other projects". The module is small; everything else is an

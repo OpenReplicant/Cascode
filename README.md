@@ -1,9 +1,10 @@
 # s1pair: a dual-process harness and System 1 skills
 
 A fast **System 1** decision model answers each step of a task; a gate on its calibrated confidence hands the
-steps it is unsure of to a **System 2** LLM. Skills follow the System 1 skills standard: an Agent Skill
-(`SKILL.md`) plus a `system1/` folder that declares the reflex: its actions with a risk level each, its observer,
-its questions and its calibration.
+steps it is unsure of to a **System 2** LLM. Skills are [system1-skills](../system1-skills) v0 skills: an Agent
+Skill (`SKILL.md`) plus `system1.yaml`, with one policy per action and its risk. The harness adds what the standard
+does not have yet (calibration, a gate per risk level, pins) under `x-s1pair`, and also reads its own older layout
+(`system1/`).
 
 - **Start here: `docs/tutorial.md`**, your first skill on your own environment, offline in a few seconds.
 - Design: `s1-specs/` (start at `s1-specs/README.md`; the contracts are `contracts.md` and `modules.md`).

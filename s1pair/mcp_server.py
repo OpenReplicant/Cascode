@@ -79,7 +79,7 @@ class Harness:
                 out.append({"name": s.name, "description": s.frontmatter.get("description"),
                             "actions": sorted(s.space.actions), "outcomes": self._count(d.name, "decisions.jsonl"),
                             "decisions": self._count(d.name, "traces"),
-                            "calibrated": (d / "system1" / "calibration.json").is_file(),
+                            "calibrated": s.calibration_path.is_file(),
                             "stale": bool(s.stale_reasons)})
             except Exception as exc:  # noqa: BLE001 - a broken skill is listed with its error, not hidden
                 out.append({"name": d.name, "error": str(exc)[:300]})
@@ -138,7 +138,7 @@ class Harness:
         provider, binding, _, model_id = self.models()
         cal = record.build(rows, bound_to(svc.skill, binding, model_id, svc._observer.sha256),
                            source=counts["source"], min_labels=min_labels)
-        out = record.write(cal, svc.skill.dir / "system1" / "calibration.json")
+        out = record.write(cal, svc.skill.calibration_path)
         self.service(name, fresh=True)
         return {"refit": True, "out": str(out), "outcomes": counts, "calibration_id": cal.calibration_id,
                 "thresholds": {k: v.model_dump() for k, v in cal.thresholds.items()},

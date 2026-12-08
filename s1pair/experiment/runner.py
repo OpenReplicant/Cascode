@@ -139,7 +139,7 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
     cal, cal_why = None, "not requested"
     if calibration is not None and arm != "s2_only":
         from ..calibration import record as calrec
-        path = skill.dir / "system1" / "calibration.json" if calibration == "auto" else Path(calibration)
+        path = skill.calibration_path if calibration == "auto" else Path(calibration)
         cal, cal_why = calrec.load(path, bound_to(skill, binding, model_id, observer_sha))
         if cal is None and calibration != "auto":
             raise ValueError(f"calibration {path} not used: {cal_why}")

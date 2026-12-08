@@ -39,7 +39,7 @@ def _t1(skill: LoadedSkill) -> Check:
 def _t2(skill: LoadedSkill, sealed: dict) -> Check:
     problems = []
     try:
-        cfg = Config.load(skill.config.path)
+        cfg = Config.from_dict(skill.config.raw)
         ActionSpace.from_dict({**cfg.raw, "instructions": cfg.instructions, "gate": cfg.gate})
     except Exception as exc:  # noqa: BLE001
         return Check(2, "config loads upstream; actions and risks equal the sealed map", False, f"load: {exc}")
@@ -106,8 +106,8 @@ def _t4(skill: LoadedSkill) -> Check:
 
 
 def _t5(skill: LoadedSkill, initial_fields: Callable[[dict], dict], env_id: str) -> Check:
-    path = skill.dir / "system1" / "triggers.yaml"
-    if not path.is_file():
+    path = skill.triggers_path
+    if path is None or not path.is_file():
         return Check(5, "triggers parse; fire on complete cases; never on anti-trigger cases", True, "no triggers (n/a)")
     import yaml
     try:

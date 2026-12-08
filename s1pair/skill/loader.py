@@ -63,6 +63,13 @@ class LoadedSkill:
     cases: list[dict]
     observer_path: Path | None
     stale_reasons: list[str] = field(default_factory=list)
+    triggers_path: Path | None = None
+    format: str = "s1pair"                      # or "system1-skills v0" (s1pair/skill/standard.py)
+
+    @property
+    def calibration_path(self) -> Path:
+        """Where the deployment's calibration record lives (not hashed, not pinned)."""
+        return self.dir / ("calibration.json" if self.format != "s1pair" else "system1/calibration.json")
 
     @property
     def stale(self) -> bool:
@@ -111,12 +118,27 @@ def staleness(skill_dir: Path, manifest: dict, skill_md_sha: str) -> list[str]:
 
 
 def load(skill_dir: str | Path) -> LoadedSkill:
+    """Either layout: ours (SKILL.md + system1/), or the system1-skills standard (SKILL.md + system1.yaml)."""
     skill_dir = Path(skill_dir).resolve()
     skill_md = skill_dir / "SKILL.md"
     raw = skill_md.read_bytes()
     text = raw.decode("utf-8")
     front, _ = parse_frontmatter(text)
     errors = skills_ref_validate(skill_dir)
+    from . import standard
+    if standard.is_standard(skill_dir):
+        parts = standard.load_parts(skill_dir)
+        space = parts["config"].space()
+        if space is None:
+            raise ValueError("system1.yaml declares no policies")
+        mbytes = (skill_dir / standard.MANIFEST).read_bytes()
+        return LoadedSkill(dir=skill_dir, name=str(front.get("name")), skill_md_path=skill_md, skill_md_text=text,
+                           skill_md_sha256=sha256_text_lf(raw), frontmatter=front, validation_errors=list(errors),
+                           manifest=parts["manifest"], manifest_sha256=hashlib.sha256(mbytes).hexdigest(),
+                           config=parts["config"], config_sha256=hashlib.sha256(mbytes).hexdigest(), space=space,
+                           triggers=parts["triggers"], cases=parts["cases"], observer_path=parts["observer_path"],
+                           stale_reasons=parts["stale_reasons"], triggers_path=parts["triggers_path"],
+                           format="system1-skills v0")
     meta = front.get("metadata") or {}
     manifest_rel = meta.get("system1-manifest") or "system1/manifest.yaml"
     manifest_path = (skill_dir / manifest_rel).resolve()
@@ -143,7 +165,8 @@ def load(skill_dir: str | Path) -> LoadedSkill:
                        manifest_sha256=hashlib.sha256(manifest_bytes).hexdigest(), config=config,
                        config_sha256=sha256_file(config_path), space=space, triggers=triggers, cases=cases,
                        observer_path=obs_path if obs_path.is_file() else None,
-                       stale_reasons=staleness(skill_dir, manifest, md_sha))
+                       stale_reasons=staleness(skill_dir, manifest, md_sha),
+                       triggers_path=trig_path if trig_path.is_file() else None)
 
 
 def write_manifest(skill_dir: str | Path, *, authors: dict[str, str], environments: list[dict], risk: dict[str, str],

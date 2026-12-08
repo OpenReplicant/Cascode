@@ -62,18 +62,25 @@ ticket-triage = "ticket_triage:kit"
   --instructions "Route each ticket to billing, shipping or account. A legal threat or a safety report goes to a person: escalate."
 ```
 
-This writes a skill in the System 1 skills layout:
+This writes a skill in the [system1-skills](../../system1-skills/docs/standard.md) v0 layout:
 
 | File | What it is |
 |---|---|
-| `SKILL.md` | an ordinary Agent Skill: name, description, the actions |
-| `system1/config.yaml` | the reflex: instructions, actions with their risks, gate thresholds |
-| `system1/observer.py` | turns `raw()` into the state the decision model sees. The scaffold's version passes an observation-shaped `raw()` straight through |
-| `system1/triggers.yaml` | where the skill applies: this environment |
-| `system1/evals/cases.jsonl` | 23 eval cases generated from the oracle: the right first step, at least 4 must-refuse, 3 anti-trigger |
-| `system1/manifest.yaml` | hashes that bind it all to this `SKILL.md`. Edit a file and the skill reads as stale until the manifest is rewritten |
+| `SKILL.md` | an ordinary Agent Skill: name, description, the actions. A harness that knows nothing of System 1 still loads it |
+| `system1.yaml` | the standard's manifest: a `next-action` question observer, and one policy per action with its risk (`contract.effects`). Under `x-s1pair` it holds what the standard has no field for yet: the instructions, the gate, the parameters, the pins |
+| `observers/state.py` | turns `raw()` into the state the decision model sees. The scaffold's version passes an observation-shaped `raw()` straight through |
+| `observers/next-action.s1pair.yaml` | says the harness answers the question (the standard's backend slot) |
+| `scripts/act.py` | the policy executable: returns the decided call. Your application executes it |
+| `triggers.yaml` | where the skill applies: this environment |
+| `evals/cases.jsonl` | 23 eval cases generated from the oracle: the right first step, at least 4 must-refuse, 3 anti-trigger |
 
-Read them. They're a starting point. The parts that carry judgment are the instructions and the observer.
+Read them. They're a starting point. The parts that carry judgment are the instructions and the observer. Every
+file is pinned to this `SKILL.md`: after an edit the skill reads as stale and won't run live until you review it
+and run `s1pair pin skills/ticket-router`.
+
+The standard's own checker accepts the skill (`python -m system1 conform skills/ticket-router` in a system1-skills
+checkout reports L0). `--format s1pair` writes this harness's older layout (`system1/`) instead; the harness reads
+both.
 
 ## 4. A System 1 that makes mistakes
 
@@ -100,7 +107,7 @@ Run on separate *dev* seeds, label every step with the oracle, and fit a calibra
 .venv/bin/s1pair calibrate --skill skills/ticket-router runs/tt-dev
 ```
 
-`system1/calibration.json` now holds a threshold for each risk level. The threshold is a guarantee measured on
+`calibration.json` now holds a threshold for each risk level. The threshold is a guarantee measured on
 labels held back from the fit: above it, the error rate stays below the target (3% for `write`) at 95%
 confidence. Here routing is allowed only at a confidence of 1.0 or more, which covers about a fifth of route
 decisions.

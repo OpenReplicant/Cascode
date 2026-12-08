@@ -6,6 +6,8 @@ keys come from the environment or `--env-file` (values are never printed).
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
 import sys
 
@@ -101,12 +103,28 @@ def main(argv: list[str] | None = None) -> int:
     ns.add_argument("--description", default=None)
     ns.add_argument("--instructions", default=None, help="how to decide, in plain words (the reflex's instructions)")
     ns.add_argument("--out", default="skills", help="the folder the skill is written into (default: skills)")
+    ns.add_argument("--format", choices=["standard", "s1pair"], default="standard",
+                    help="standard: the system1-skills v0 layout (SKILL.md + system1.yaml); s1pair: SKILL.md + system1/")
+    ts = sub.add_parser("to-standard", help="copy a skill into the system1-skills v0 layout")
+    ts.add_argument("skill")
+    ts.add_argument("out")
+    pn = sub.add_parser("pin", help="record the hashes of a standard skill's files, after you have reviewed them")
+    pn.add_argument("skill")
     sub.add_parser("envs", help="list the environments the runner can drive, and where each comes from")
     s = sub.add_parser("schemas", help="write the c0 JSON Schemas")
     s.add_argument("--out", default="schemas/c0")
     a = ap.parse_args(argv)
     if a.cmd == "new-skill":
         return _new_skill(a)
+    if a.cmd in ("to-standard", "pin"):
+        from .skill import standard
+        try:
+            p = standard.convert(Path(a.skill), Path(a.out)) if a.cmd == "to-standard" else standard.write_pins(Path(a.skill))
+        except ValueError as exc:
+            print(f"refused: {exc}", file=sys.stderr)
+            return 2
+        print(f"wrote {p}")
+        return 0
     if a.cmd == "envs":
         from .experiment.envkit import available
         for name, source in sorted(available().items()):
@@ -167,6 +185,25 @@ def _label(a) -> int:
 
 
 def _new_skill(a) -> int:
+    if a.format == "standard":
+        import tempfile
+        from .skill.standard import convert
+        if (Path(a.out) / a.name).exists():
+            print(f"refused: skill {a.name!r} already exists in {a.out}", file=sys.stderr)
+            return 2
+        final_out, a.format = a.out, "s1pair"
+        with tempfile.TemporaryDirectory() as tmp:
+            a.out = tmp
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = _new_skill(a)
+            if rc:
+                return rc
+            d = convert(Path(tmp) / a.name, Path(final_out) / a.name)
+        print(f"wrote {d}: SKILL.md, system1.yaml (the system1-skills v0 manifest, with x-s1pair), observers/, scripts/"
+              + (", triggers.yaml, evals/cases.jsonl" if a.env else "") + ". Read them, edit, `s1pair pin` them, then:")
+        print(f"  s1pair run --arm s1_only --skill {d} --seeds 0-9 --policy perfect --out runs/{a.name}-check"
+              if a.env else f"  agentskills validate {d}")
+        return 0
     from .skill.scaffold import cases_from_oracle, write_skill
     description = a.description or f"Decides the next step in {a.env or a.name}, and hands over when unsure."
     instructions = a.instructions or "Choose the action that moves toward the goal. When the situation is unclear " \
@@ -243,7 +280,7 @@ def _calibrate(a) -> int:
     rows = record.labelled_decisions(a.runs, space, a.source)
     cal = record.build(rows, bound_to(skill, a.binding or binding, a.model or model, obs_sha), source=a.source,
                        min_labels=a.min_labels)
-    out = record.write(cal, a.out or skill.dir / "system1" / "calibration.json")
+    out = record.write(cal, a.out or skill.calibration_path)
     print(json.dumps({"out": str(out), "rows": len(rows), "score": cal.score, "score_ece": cal.score_ece,
                       "per_risk": {k: {"n": v.n_labels, "ece": v.ece} for k, v in cal.per_risk.items()},
                       "thresholds": {k: v.model_dump() for k, v in cal.thresholds.items()},
