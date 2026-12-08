@@ -83,6 +83,32 @@ github.com/usail-hkust/JevRSI, not read):
 | Dual-process theory (Evans and Stanovich, default-interventionist; Thompson, feeling of rightness; De Neys, conflict detection) | What the gate implements, and where it departs (no conflict detection) |
 | Skill acquisition (Fitts and Posner; ACT-R production compilation; Soar chunking) | Compiling deliberate work into fast skills |
 
+## Self-adaptive systems and self-healing agents (searched 2026-12-08; snippets only, none read in full) [U]
+
+MAPE-K (Monitor, Analyse, Plan, Execute over Knowledge) loops that already use a cascade from rules to a model.
+The level here is the manager of an agent (Morphogen's Improver, `docs/integrations/morphogen-live-monitor.md`),
+not the agent's steps.
+
+| Work | Overlap |
+|---|---|
+| Self-adaptive LLM-based multi-agent systems (Nascimento, Alencar, Cowan, arXiv 2307.06187) | GPT-4 inside each agent's MAPE-K loop |
+| LLM in MAPE-K vs LLM as the whole adaptive agent (KIT, publikationen.bibliothek.kit.edu/1000194592; title and year unchecked) | Replacing Analyse and Plan with an LLM, compared with an end-to-end agent |
+| Surveys: GenAI for self-adaptive systems (arXiv 2512.04680); LLMs in self-adaptive systems (arXiv 2401.07534); LLM multi-agent microservice management (arXiv 2407.14402) | The field's map; human in the loop |
+| **VIGIL** (arXiv 2512.07094, ICML 2026) | A separate supervisory runtime over a task agent; mostly deterministic, the LLM writes the repair diff; claims detection of new failure classes |
+| **Real-time detection and repair** (arXiv 2608.02464) | Cheap per-step telemetry monitors instead of an LLM judge; roll back and rerun flagged runs (45% recovered vs 16% resampling, as reported) |
+| **Self-healing data and AI pipelines** (arXiv 2608.01955) | **Known failures to deterministic rules, new ones to LLM agents**, with an approval stage: a hand-written cascade |
+| ResonAct (arXiv 2609.34701) | Detection, diagnosis and policy-driven remediation at run time without changing the agents |
+| **HarnessFix** (arXiv 2606.06324) | Failures in traces mapped to editable *harness* artifacts, repair operators per harness layer; traces lacking diagnostic fields as a failure class |
+| AgentTether (arXiv 2607.06273) | Graph-guided root cause, online intervention, a repair memory; naming a fault is not repairing it |
+| AgentFixer (arXiv 2603.29848), AgentRx (2602.02475), Sentry (2610.02994) | Rules plus LLM judge to classify and repair; failing-step attribution; when and how to intervene |
+| Contract-based runtime monitoring (arXiv 2603.18096) | Allow, rewrite or block at action time: a runtime-verification gate |
+| Failure taxonomies: MAST, TRAIL, AgentCompass (2509.14647), AdaMAST (2607.16387) | Signatures for a monitor; AdaMAST induces them per system |
+
+**What they do not do, as far as the snippets show:** their routing from rules to a model is written by hand and
+uncalibrated; nothing compiles a recurring model decision into a rule by itself; and repairs are trusted because
+they ran, not judged on cases the repairer never saw. That is the gap item 6 below names. All of these need full
+reads before the paper cites them.
+
 ## What looks new (after the two full reads; the others are still abstracts)
 
 1. **System 2 writes the decision model's questions, kept by held-out information.** QA-Emb generates questions for
@@ -101,6 +127,11 @@ github.com/usail-hkust/JevRSI, not read):
 5. **Generator tasks with executors** (methodology B3): System 2's work as typed tasks (write questions, an option
    set, an observer, a harness component), each bound to an executor that can do it (an LLM, a coding agent, a
    vision pipeline, a person), all judged the same way. JevRSI has one LLM and three module kinds.
+
+6. **The same cascade one level up, judged.** Self-healing agent runtimes route known failures to rules and new
+   ones to a model, by hand. Here the manager's routing can compile itself the way a skill does (a diagnosis that
+   recurs and is confirmed by verdicts becomes a rule), and every repair passes a deterministic judge on held-out
+   cases (Morphogen). Proposed, not built (`docs/integrations/morphogen-live-monitor.md`).
 
 Not new, and to be cited: the cascade with a calibrated gate, probability contracts (§9.7 of the Guide), IIA and the
 pinned option set, the falling System 2 call rate (JevRSI), option menus

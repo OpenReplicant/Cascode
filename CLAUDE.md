@@ -58,8 +58,11 @@ Open: ε per risk level stays at the defaults for now; `p_choice` on uncalibrate
   c0 duplication, manifest staleness (plan.md decision 3), the ladder. Trigger layer 3 was unfrozen
   by the user on 2026-12-08 (plan §2c "Skill triggering"): stage 1 hook built; stage 2 must be benchmarked first. GEPA is no longer
   frozen on its own: it is one generator behind the judge (plan.md section 5).
-- Generate and judge are separate procedures (the user, 2026-12-06): Morphogen is the judge only; this
-  harness and any coding agent generate; the objective is a person's. Nothing here may grade its own output.
+- Generate and judge are separate procedures (the user, 2026-12-06). Morphogen is the full MAPE-K system
+  around a cell (the user, 2026-12-08): Improver (monitor, analyse, plan, execute), Adversary and a segregated,
+  deterministic Judge, each its own user. This harness and any coding agent generate (as or for the Improver);
+  only the Judge grades; the objective is a person's. Nothing here may grade its own output. Substrate is the
+  package that wires Morphogen, graphboard and the agents into one stack (architecture §10).
 
 ## Local models
 

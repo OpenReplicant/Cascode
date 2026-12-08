@@ -40,6 +40,18 @@
      "title": "Noul",
      "type": "number"
     },
+    "source": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Source"
+    },
     "type": {
      "const": "noul",
      "title": "Type",

@@ -49,4 +49,6 @@ Small result files of each finished run, copied from `runs/` (gitignored) by `sc
 | `span-classifier-pet` | | | | | see `report.json` | |
 | `span-classifier-pet-nomic` | | | | | see `report.json` | |
 | `span-classifier-pet-noscores` | | | | | see `report.json` | |
+| `t2-pair-flash-belief-train74` | tau2-retail | pair_step | local/pplx-decider-flash-v1.3-v4-noncausal-Q8_0.gguf | nim/nvidia/nemotron-3.5-super-vl-120b-a12b | 32/74 | 2d43327 |
+| `t2-pair-flash-precond-train74` | tau2-retail | pair_step | local/pplx-decider-flash-v1.3-v4-noncausal-Q8_0.gguf | nim/nvidia/nemotron-3.5-super-vl-120b-a12b | 34/74 | 09118fc (dirty) |
 | `test-flash12-cal` | order-desk | s1_only | local/pplx-decider-flash-v1.2-Q8_0.gguf |  | 78/100 | before provenance |

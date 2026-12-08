@@ -48,6 +48,18 @@ Live commands below take `--env-file .env`.
 | Flash with Haiku, `pair_step`: 27/50 | `m9-babyai-pair_step-flash-haiku-nothink-test` | as above with `--arm pair_step --s2-model claude-code/haiku` |
 | BALROG's own agent loop, Haiku | `m9-balrog-faithful-haiku` | `python scripts/m9/balrog_faithful.py --model haiku --seeds 0-49 --workers 2 --out runs/m9-balrog-faithful-haiku` |
 
+## τ² retail (the 74 train tasks, seeds 1000-1073)
+
+Flash (System 1, decider via the gateway) with NIM Nemotron (System 2). Environment for both rows:
+`S1PAIR_TAU2_BELIEF=1 S1PAIR_S2_DIRECT=1 S1PAIR_GATEWAY_URL=http://127.0.0.1:8090 S1PAIR_GATEWAY_KEY=... S1PAIR_DECIDER_MODEL=local/<gguf>`;
+the second also `S1PAIR_GRAPH_URL=http://127.0.0.1:8761/c/graph` (graphboard serving `skills/tau2-retail`,
+`graphboard.py serve skills/tau2-retail --port 8761`). Design and reasoning: `s1-specs/tau2-retail.md` Changes 16-17.
+
+| Result | Run | Command |
+|---|---|---|
+| Belief state, no preconditions: 32/74 | `t2-pair-flash-belief-train74` | `s1pair run --arm pair_step --live --skill skills/tau2-retail --s1-wire systemone --s1-model http://unused --s2-model nim/nvidia/nemotron-3.5-super-vl-120b-a12b --env-file .env --seeds 1000-1073 --workers 2 --out runs/t2-pair-flash-belief-train74` (graph URL set, but preconditions were dropped by the loader then) |
+| Preconditions and graph first: 34/74 | `t2-pair-flash-precond-train74` | as above, `--out runs/t2-pair-flash-precond-train74`; `python scripts/precond_report.py runs/t2-pair-flash-precond-train74` |
+
 ## Document labelling (PET)
 
 | Result | Run | Command |

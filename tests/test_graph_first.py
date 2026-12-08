@@ -74,3 +74,48 @@ def test_facts_with_a_hidden_key_end_the_episode():
     space = ActionSpace.from_dict({"actions": {"look": {"description": "l", "risk": "read"}}})
     res = PairController(space, Env(), g).run("g", EpisodeInfo("r", "t"))
     assert res.run.reason == "contract_violation" and "graph facts" in res.run.error
+
+
+def test_a_run_with_graph_answers_validates_as_c0():
+    """Graph answers carry `source: graph`; the runner validates each trace against c0 Run (this crashed once)."""
+    from s1pair.contracts.models import Run
+    from s1pair.core import ActionSpace, Environment, Observation, Result
+    from s1pair.loop.controller import EpisodeInfo, PairController
+
+    class Env(Environment):
+        done = False
+
+        def reset(self, goal=None):
+            pass
+
+        def observe(self):
+            return Observation(text="x", fields={}, candidates={})
+
+        def execute(self, action, params):
+            return Result(ok=True, text="", terminal=True)
+
+        def facts(self):
+            return {"nodes": [{"id": "o", "type": "order", "fields": {"status": "pending"}}], "edges": []}
+
+    def s1(state, questions):
+        out = {}
+        if "next_action" in questions:
+            out["next_action"] = {"type": "choice", "choice": "cancel", "probabilities": {"cancel": 1.0},
+                                  "confidence": 0.99}
+        for k in questions:
+            if "__requires__" in k:
+                out[k] = {"type": "noul", "noul": 0.99}
+        return out
+
+    def graph(r):
+        qs = json.loads(r.content)["questions"]
+        return httpx.Response(200, json={"answers": {k: {"type": "noul", "noul": 1.0} for k in qs if "order_ok" in k}})
+
+    g = GraphFirst(RecordedDecider(s1), "http://g", client=httpx.Client(transport=httpx.MockTransport(graph)))
+    space = ActionSpace.from_dict({"actions": {
+        "cancel": {"description": "c", "risk": "write",
+                   "requires": {"order_ok": "pending?", "confirmed": "yes?"}}}})
+    res = PairController(space, Env(), g).run("g", EpisodeInfo("r", "t"))
+    d = json.loads(json.dumps(res.run.to_dict(), default=str))
+    assert any(a.get("source") == "graph" for s in d["steps"] for a in (s.get("answers") or {}).values())
+    Run.model_validate(d)

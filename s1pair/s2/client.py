@@ -22,6 +22,7 @@ SYSTEM = """You are System 2 in a dual-process agent: the slow, careful decider.
 routine steps; you are called when it hands off. You receive the skill's full instructions (SKILL.md) and a
 handoff packet (JSON): the goal, the current observation, the history, the actions feasible now, and for each
 parameter the exact values allowed (in `questions`, key `<action>__<param>`, field `criteria`).
+Keys `<action>__requires__<name>` are preconditions the harness checks before the action runs, not parameters.
 
 Reply with exactly one JSON object and nothing else, in one of these forms:
   {"mode": "step", "action": "<one of packet.feasible>", "params": {"<param>": "<a key of that param's criteria>"}, "why": "<= 300 chars"}

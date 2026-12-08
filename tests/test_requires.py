@@ -44,3 +44,19 @@ def test_requires_survive_loading_a_skill():
     space = skill.config.space()
     assert set(space.actions["cancel_pending_order"].requires) == {"confirmed", "order_ok"}
     assert "cancel_pending_order__requires__order_ok" in space.compile({"order_id": ["#W1"]}).s1_questions
+
+
+def test_system2_is_told_requires_keys_are_not_params():
+    """`<action>__requires__<name>` read as a param `requires__<name>` once (s2_invalid); the prompt says otherwise."""
+    from s1pair.s2.client import SYSTEM
+    assert "__requires__" in SYSTEM and "not parameters" in SYSTEM
+
+
+def test_requires_sent_back_as_params_is_invalid():
+    from s1pair.loop.controller import PairController
+    space = ActionSpace.from_dict(SPACE)
+    ctl = PairController.__new__(PairController)
+    ctl.space, ctl.arm, ctl.agent_stops = space, "pair_step", False
+    why = ctl._s2_problem({"mode": "step", "action": "cancel", "params": {"requires__confirmed": "yes"}},
+                          space.compile({}))
+    assert "unknown params" in why

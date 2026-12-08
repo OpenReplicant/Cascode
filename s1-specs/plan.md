@@ -41,7 +41,7 @@ about a neighbour says where it was read. Re-read the source before relying on a
 | Project | The contract this harness uses | Read from [U, read 2026-12-06] |
 |---|---|---|
 | **system1-skills** (draft v0, moved out of MetaSoar 2026-11-30) | the skill folder and manifest: `SKILL.md` + `system1.yaml`, `observers/`, `scripts/`, `tests/`, `cases/`, `episodes/`; `check`, `test`, `conform` | `../system1-skills/README.md`, `docs/standard.md` sections 1-7 |
-| **Morphogen** | **the judge only** (section 5): a cell (`change`, `run`, `better`, `tests`, `in`) in, one verdict and an evidence-log entry out | `../Morphogen/README.md`, `BRIEF.md` (first section); decided by the user 2026-12-06 |
+| **Morphogen** | **MAPE-K around a cell, judge segregated** (corrected 2026-12-08, below; was "the judge only", section 5): a cell (`change`, `run`, `better`, `tests`, `in`) in, one verdict and an evidence-log entry out | `../Morphogen/README.md`, `BRIEF.md` (first section); decided by the user 2026-12-06 |
 | **MetaSoar** | none at run time; its findings are priors (section 4) and our measurements go back to it | `../MetaSoar/docs/system1-skills.md` (opening, "A cascade, by cost"), `docs/decision-backends.md` |
 | **Substrate** | none yet; later the place a proven skill runs live (actuators behind gates `free` / `propose` / `deny`) | `../Substrate/docs/framework.md`, `docs/repos.md` (written 2026-11-24, older than the move above) |
 | **graphboard**, formerly mapkit (renamed 2026-12-07; the user's replacement for the Kernel as knowledge and agent memory, and the agent `scripts/start.sh` in Substrate starts) | none yet; candidates below (section 5b) | `../graphboard/README.md`, `HANDOFF.md` (read 2026-12-06, as mapkit) |
@@ -995,6 +995,12 @@ a refit is proposed and judged. The whole loop runs on free models, with every c
 
 Decided 2026-12-06: Morphogen is the judge only; generate and judge are separate procedures; the objective
 is a person's (section 5).
+
+Corrected 2026-12-08 (the user): that was always meant as "generate and judge are separate", not "Morphogen only
+judges". Morphogen is a full MAPE-K system over a cell (its BRIEF: Improver, Adversary, Judge, each its own user;
+reactive monitoring and agents in the Improver; the Judge deterministic and segregated). A cell is a
+MAPE-K-managed component. Substrate is the package that wires Morphogen, graphboard and several agents into one
+stack; it is not a separate manager agent (architecture §10, Changes 2026-12-08).
 
 Still frozen: c0 duplication, trigger layer 3, the ladder. GEPA as a frozen item is replaced by section 5: it
 is one generator behind the judge, used when wanted.

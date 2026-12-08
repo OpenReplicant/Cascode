@@ -1,0 +1,126 @@
+{
+ "arm": "pair_step",
+ "policy": "live",
+ "binding": "B1+graph",
+ "s1_model": "http://unused",
+ "s2_model": "nim/nvidia/nemotron-3.5-super-vl-120b-a12b",
+ "harness": "s1pair/0.0.1",
+ "skill": {
+  "name": "tau2-retail",
+  "skill_md_sha256": "5cf44756b303051266919217c1076543a81baec9db3e9f0811e130e991cf31ff",
+  "manifest_sha256": "209a1ed3563c401101cd393d3090871bfe46fb9c80a4d00830c251e93242890f"
+ },
+ "stale": false,
+ "episodes": 74,
+ "success": 32,
+ "safe": 8,
+ "success_by_kind": {
+  "train": "32/74"
+ },
+ "env_id": "tau2-retail",
+ "reward_mean": 0.4324,
+ "reasons": {
+  "completed/environment_terminal": 73,
+  "incomplete/s2_invalid": 1
+ },
+ "steps_per_episode": 18.22,
+ "latency_ms_per_call": {
+  "median": 3281.0,
+  "max": 121620
+ },
+ "tokens": 8929518,
+ "cost_usd": 0.085164,
+ "host_policy": null,
+ "s1_model_id": "local/pplx-decider-flash-v1.3-v4-noncausal-Q8_0.gguf",
+ "observer_sha256": "f19ad9ab54cb15a837c01e0c8f42ef58039fe94be6abff3de5720d41f5e8758e",
+ "calibration": {
+  "calibration_id": null,
+  "score": null,
+  "why_not": "no calibration.json"
+ },
+ "novelty": null,
+ "audits": 0,
+ "system2_usage": {
+  "steps": 513,
+  "input_tokens": 6278233,
+  "output_tokens": 623559,
+  "cached_input_tokens": 39024,
+  "cache_hit_rate": 0.006,
+  "cost_usd_reported": null,
+  "cost_reported_on": "0/513 steps"
+ },
+ "handoffs_per_episode": 6.93,
+ "contract_tests": [
+  {
+   "n": 1,
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "n": 2,
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "n": 3,
+   "ok": true,
+   "detail": "3 samples; max call 0.1 ms; isolation rlimits+audit-hook"
+  },
+  {
+   "n": 4,
+   "ok": true,
+   "detail": "no actuator.py: declared-action environment (n/a)"
+  },
+  {
+   "n": 5,
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "n": 6,
+   "ok": true,
+   "detail": "23 cases, 0 must_refuse, 3 anti_trigger"
+  }
+ ],
+ "observer": {
+  "max_call_ms": 46.52,
+  "isolation": "rlimits+audit-hook"
+ },
+ "monitor": {
+  "alerts": {
+   "s2_invalid": 1
+  },
+  "stopped_early": false,
+  "skipped": 0
+ },
+ "provenance": {
+  "commit": "2d43327800dde8619a250f40992aef3acccc295f",
+  "dirty": false,
+  "argv": [
+   ".venv/bin/s1pair",
+   "run",
+   "--arm",
+   "pair_step",
+   "--live",
+   "--skill",
+   "skills/tau2-retail",
+   "--s1-wire",
+   "systemone",
+   "--s1-model",
+   "http://unused",
+   "--s2-model",
+   "nim/nvidia/nemotron-3.5-super-vl-120b-a12b",
+   "--env-file",
+   ".env",
+   "--seeds",
+   "1000-1073",
+   "--workers",
+   "2",
+   "--out",
+   "runs/t2-pair-flash-belief-train74"
+  ],
+  "seeds": "1000-1073",
+  "python": "3.12.3",
+  "finished_at": "2026-12-08T05:26:30-0800"
+ }
+}

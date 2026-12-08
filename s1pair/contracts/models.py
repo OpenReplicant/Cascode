@@ -93,6 +93,7 @@ class ChoiceAnswer(_Model):
 class NoulAnswer(_Model):
     type: Literal["noul"]
     noul: float
+    source: Optional[str] = None   # "graph" when graph first answered (bindings/graph_first.py)
 
 
 class ScoreAnswer(_Model):

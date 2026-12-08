@@ -306,6 +306,18 @@ requests: route to policy or swap, pick an executor), it uses the harness **as a
 other agent. That is one level of recursion, not a tower: the manager can make some decisions fast, but it does not
 run itself inside the harness. Above the manager there is only the person. The judge stays outside both.
 
+**Corrected 2026-12-08 (the user): the manager is Morphogen, not a new agent.** Morphogen was planned as the full
+MAPE-K system: its Improver monitors (observers, the meter), analyses, plans and executes through agents and
+optimizers; its Judge is deterministic and segregated; its Adversary writes what candidates must survive. Built so
+far (checked 2026-12-08): the Judge and the optimizers; the improve loop (Morphogen PLAN 8g) and the Adversary
+(8h-8j) are open, and live monitoring is not yet in its plan: proposed in
+`docs/integrations/morphogen-live-monitor.md`, decoupled by files only (catalog, evidence, events). A
+cell is a MAPE-K-managed component, so "the manager" above is Morphogen's Improver over this agent's cells, and
+§11's Analyze/Plan/Execute are its. Substrate is the package that shows how to wire it all as one stack (Morphogen,
+graphboard as knowledge, several agents, gates). For this harness that means: `monitor.jsonl` becomes an Improver
+observer; the τ² skill and the harness code become cells (§11's two kinds of edit, two cells); judging cost and
+held-out budgets decide the seed sets. The paragraphs above are kept as written.
+
 Open: whether the manager is Substrate's own process or a Claude Code session started by `scripts/start.sh` (today
 it is the latter: graphboard's agent, formerly mapkit, now checked out at `../graphboard`).
 

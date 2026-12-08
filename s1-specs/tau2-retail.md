@@ -136,3 +136,18 @@ so the adapter, labeller and runner are tested with sockets blocked.
     missed it. So this run tested the belief state, the chooser and surprise, not the confirmation check or graph
     first (0 graph answers). Fixed, with a test through the real loader. NIM's prompt-cache hit rate was 0.6%
     (39k of 6.3M System 2 input tokens): NIM barely caches these prompts.
+17. **Preconditions and graph first on** (`runs/t2-pair-flash-precond-train74`, Flash + NIM, the 74 train tasks,
+    2026-12-08; same settings as item 16 plus the loader fix): **34/74 against 32/74**, all 74 completed, no
+    monitor alerts. Per task: 7 gained, 5 lost (sign test p = 0.39): **no measurable change.** Preconditions now
+    run: 132 graph answers (`order_ok`, 13 no) and 176 decider answers (`confirmed` 157, 67 no); 78 steps refused
+    by a precondition, and every refusal handed the step to System 2 (528 System 2 steps against 513, System 1 566
+    against 556, rule tier 278 against 279). Episodes with a precondition refusal succeeded 28/48, episodes asked
+    but never refused 5/16, never asked 1/10 (outcome-correlated, not causal: harder tasks write more). The graph
+    did its part (`order_ok` almost entirely from the graph); the decider's `confirmed` (did the customer say yes)
+    says no 43% of the time, which is where the cost sits: calibrating that question, or a belief rule for an
+    explicit yes, is the next target (`scripts/precond_report.py`). Two bugs surfaced on the first
+    episodes, each fixed with a test: (a) graph answers carry `source: "graph"`, which c0 `NoulAnswer` forbade, so
+    the runner's trace validation crashed the run (now an optional field; schemas regenerated); (b) System 2's
+    prompt describes question keys as `<action>__<param>`, so it read `<action>__requires__confirmed` as a
+    parameter `requires__confirmed` (s2_invalid). The prompt now says those keys are preconditions the harness
+    checks, not parameters: **System 2's prompt differs from item 16's by that one sentence.**
