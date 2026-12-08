@@ -36,6 +36,13 @@ Why not one of them alone:
   terms to known prefixes), SPARQL for people and agents asking questions about a skill, and crisp checks (every
   destructive action has a confirmation test; no test answered by an unpinned source).
 
+**Operations, not files (the user, 2026-12-07, from graphboard's design):** the interface is a set of operations
+(`upsert_node`, `upsert_edge`, `neighbours`, `query`, `nearest`, `count`, `export`, `import`), each implemented per
+backend, so the whole stays modular and an engine that does several jobs at once (graph, vectors, query) beats
+sidecars. The JSON-lines files below are the *interchange* form a skill ships and any backend imports, not storage;
+"sidecar" embeddings are an export detail. graphboard is the natural owner of the operations layer
+(`../graphboard/docs/harness-requests-2026-12-07.md`).
+
 So: the core is a property graph in JSON lines (graphboard's row shape, plus edge `fields`); RDF is a projection a
 tool derives when needed; embeddings are a sidecar. Engines are adapters: LadybugDB (an embedded Kùzu fork, Cypher, a
 vector index) for property graphs, rdflib or an RDF store for the projection. None is part of the standard.
