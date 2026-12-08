@@ -387,7 +387,8 @@ measures one: Cascode owns the loop.**
 
 **A: the System 2 executor slot.** System 2 is a headless call: a packet in, a c0 `HandoffResponse` out. Adapters,
 each an option: model APIs (NIM today), Claude Code headless (Agent SDK, `--s2-model claude-code/...`, today),
-`codex exec`, `gemini -p`, any UHP server (HarnessRouter Community Edition). **Confined:** an agent harness used as
+`codex exec`, `gemini -p`, an ACP agent (preferred for agent harnesses: tool calls visible, permission requests
+deniable), any UHP server (HarnessRouter Community Edition). **Confined:** an agent harness used as
 System 2 gets no tools or read-only ones, an empty config and working directory, and only its reply is used;
 otherwise it acts outside the gate. For UHP: `disabledTools` and narrowing per-request grants.
 
@@ -401,9 +402,14 @@ tool calls only after they run, no hooks, no gate; ACP has the only client-side 
 interrupt; A2A keeps tools opaque. None has an outcome message. Proposals after real use: to ACP, client-edited
 tool input and an outcome message.
 
-**Fallback (the user):** if HarnessRouter Community Edition does not work out, Cascode becomes a UHP server
-itself, serving each LLM harness as a base the way it does (UHP's "facade" pattern; conformance classes Core,
-Extended, Full), with the cascade deciding when a task needs the expensive harness at all.
+**Which standard (the user, 2026-12-08: "whatever works best", not UHP by name): ACP first.** ACP covers both
+roles: as a *client*, Cascode drives harnesses as System 2 executors over ACP (many speak it natively; tool calls
+reported as they happen; a permission request can be denied, so confinement is enforced by the protocol as well as
+by config); as an *agent*, Cascode can be served to ACP clients (Zed, JetBrains and others). UHP stays an option
+for remote task running over HTTP from a catalogue of harnesses (HarnessRouter), where ACP's remote transport is
+still in progress. If HarnessRouter Community Edition does not work out, Cascode serves the standard that works
+best for the purpose (ACP for agents, UHP's facade pattern for task running), each LLM harness behind it, with the
+cascade deciding when a task needs the expensive harness at all.
 
 Built order: route A's executor adapters as needed by experiments; route B after Morphogen 8g, starting from the
 trigger hook.
