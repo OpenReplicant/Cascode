@@ -2,7 +2,9 @@
 
 A declaration of everything a System 1 may choose (actions with a risk level, each parameter a finite
 set), compiled once per step into a `questions` map: `next_action`, `goal_reached`, guards, and one
-question per parameter keyed `<action>__<param>`. Free-text parameters are rejected at load time.
+question per parameter keyed `<action>__<param>`. Free-text parameters are rejected at load time, except
+those System 2 writes (`author: s2`, e.g. a reply to a customer): System 1 is never asked them; choosing their
+action routes the step to System 2 (handoff reason `s2_writes`; tau2-retail.md).
 """
 from __future__ import annotations
 
@@ -34,9 +36,13 @@ class Param:
     levels: list[str] | None = None           # an ordered scale
     optional: bool = False
     default: object = None
+    author: str | None = None                 # "s2": free text that only System 2 writes
+    max_chars: int = 2000
 
     @property
     def kind(self) -> str:
+        if self.author == "s2":
+            return "s2_text"
         if self.choices is not None:
             return "choices"
         if self.from_field:
@@ -55,7 +61,9 @@ class Param:
                 {str(k): str(v) for k, v in ch.items()} if isinstance(ch, dict) else None,
                 d.get("from"), bool(d.get("flag", False)),
                 [str(x) for x in d["levels"]] if d.get("levels") else None,
-                bool(d.get("optional", False)), d.get("default"))
+                bool(d.get("optional", False)), d.get("default"), d.get("author"), int(d.get("max_chars") or 2000))
+        if p.author not in (None, "s2"):
+            raise ActionSpaceError(f"parameter {name!r}: author must be s2 or absent, not {p.author!r}")
         if p.kind == "free":
             raise ActionSpaceError(f"parameter {name!r} would need free text: declare `choices`, `from`, `flag` "
                                    "or `levels`. A System 1 chooses; it does not write.")
@@ -77,11 +85,15 @@ class Param:
             d["levels"] = list(self.levels)
         if self.optional:
             d["optional"], d["default"] = True, self.default
+        if self.author:
+            d["author"], d["max_chars"] = self.author, self.max_chars
         return d
 
     def question(self, candidates: dict, key: str, truncated: dict) -> dict | None:
         """This parameter's question for one step, or None when the environment offers no candidates."""
         text = self.instructions or f"What value of {self.name}?"
+        if self.kind == "s2_text":
+            return {"type": "text", "instructions": text, "max_chars": self.max_chars}
         if self.kind == "choices":
             return {"type": "choice", "instructions": text, "criteria": dict(self.choices)}
         if self.kind == "flag":
@@ -104,6 +116,11 @@ class Action:
     description: str
     risk: str = "write"
     params: dict[str, Param] = field(default_factory=dict)
+
+    @property
+    def s2_writes(self) -> bool:
+        """System 2 writes part of this action, so System 1 may choose it but never run it."""
+        return any(p.kind == "s2_text" for p in self.params.values())
 
     @classmethod
     def parse(cls, name: str, d: dict) -> "Action":
@@ -141,6 +158,11 @@ class Compiled:
     feasible: list[str]
     omitted: dict[str, str]                   # action -> why it is not offered this step
     truncated: dict[str, int]                 # question key -> options dropped
+
+    @property
+    def s1_questions(self) -> dict:
+        """What System 1 is asked: everything but the text System 2 writes."""
+        return {k: q for k, q in self.questions.items() if q.get("type") != "text"}
 
 
 @dataclass

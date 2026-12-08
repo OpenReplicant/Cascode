@@ -155,7 +155,8 @@
        "mapping": {
         "choice": "#/$defs/ChoiceQuestion",
         "noul": "#/$defs/NoulQuestion",
-        "score": "#/$defs/ScoreQuestion"
+        "score": "#/$defs/ScoreQuestion",
+        "text": "#/$defs/TextQuestion"
        },
        "propertyName": "type"
       },
@@ -168,6 +169,9 @@
        },
        {
         "$ref": "#/$defs/ScoreQuestion"
+       },
+       {
+        "$ref": "#/$defs/TextQuestion"
        }
       ]
      },
@@ -184,7 +188,8 @@
       "trigger_conflict",
       "risk_floor",
       "observer_error",
-      "s2_only"
+      "s2_only",
+      "s2_writes"
      ],
      "title": "Reason",
      "type": "string"
@@ -343,7 +348,8 @@
        "mapping": {
         "choice": "#/$defs/ChoiceQuestion",
         "noul": "#/$defs/NoulQuestion",
-        "score": "#/$defs/ScoreQuestion"
+        "score": "#/$defs/ScoreQuestion",
+        "text": "#/$defs/TextQuestion"
        },
        "propertyName": "type"
       },
@@ -356,6 +362,9 @@
        },
        {
         "$ref": "#/$defs/ScoreQuestion"
+       },
+       {
+        "$ref": "#/$defs/TextQuestion"
        }
       ]
      },
@@ -372,7 +381,8 @@
       "trigger_conflict",
       "risk_floor",
       "observer_error",
-      "s2_only"
+      "s2_only",
+      "s2_writes"
      ],
      "title": "Reason",
      "type": "string"
@@ -1086,7 +1096,8 @@
        "mapping": {
         "choice": "#/$defs/ChoiceQuestion",
         "noul": "#/$defs/NoulQuestion",
-        "score": "#/$defs/ScoreQuestion"
+        "score": "#/$defs/ScoreQuestion",
+        "text": "#/$defs/TextQuestion"
        },
        "propertyName": "type"
       },
@@ -1099,6 +1110,9 @@
        },
        {
         "$ref": "#/$defs/ScoreQuestion"
+       },
+       {
+        "$ref": "#/$defs/TextQuestion"
        }
       ]
      },
@@ -1209,6 +1223,32 @@
     "request_id"
    ],
    "title": "Step",
+   "type": "object"
+  },
+  "TextQuestion": {
+   "additionalProperties": false,
+   "description": "A parameter System 2 writes (`author: s2`); never asked of System 1 (tau2-retail.md).",
+   "properties": {
+    "instructions": {
+     "title": "Instructions",
+     "type": "string"
+    },
+    "max_chars": {
+     "default": 2000,
+     "title": "Max Chars",
+     "type": "integer"
+    },
+    "type": {
+     "const": "text",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "instructions"
+   ],
+   "title": "TextQuestion",
    "type": "object"
   },
   "ToolRef": {

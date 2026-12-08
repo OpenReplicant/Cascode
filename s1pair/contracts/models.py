@@ -73,7 +73,14 @@ class ScoreQuestion(_Model):
     criteria: list[str] = Field(min_length=2)
 
 
-Question = Annotated[Union[ChoiceQuestion, NoulQuestion, ScoreQuestion], Field(discriminator="type")]
+class TextQuestion(_Model):
+    """A parameter System 2 writes (`author: s2`); never asked of System 1 (tau2-retail.md)."""
+    type: Literal["text"]
+    instructions: str
+    max_chars: int = 2000
+
+
+Question = Annotated[Union[ChoiceQuestion, NoulQuestion, ScoreQuestion, TextQuestion], Field(discriminator="type")]
 
 
 class ChoiceAnswer(_Model):
@@ -136,7 +143,7 @@ class Judgment(_Model):
 # ---------------------------------------------------------------- 3. Handoff
 
 HandoffReason = Literal["no_confident_action", "escalation_requested", "refused_once", "audit", "novelty",
-                        "trigger_conflict", "risk_floor", "observer_error", "s2_only"]
+                        "trigger_conflict", "risk_floor", "observer_error", "s2_only", "s2_writes"]
 
 
 class HandoffCore(_Model):
@@ -319,7 +326,7 @@ UPSTREAM_REASONS = {"goal_reached", "finish_insisted", "environment_terminal", "
                     "provider_error", "cancelled"}
 # contracts §4.2 `status_reason_extra`, plus observer_error (§3.2 handoff reason; an s1_only run ends on it)
 EXTRA_REASONS = {"s2_invalid", "contract_violation", "approval_denied", "handoff_budget", "not_applicable",
-                 "observer_error", "s2_finished", "s2_abandoned", "novelty"}   # last two: System 2 `stop` (finish | abandon)
+                 "observer_error", "s2_finished", "s2_abandoned", "novelty", "s2_writes"}   # last two: System 2 `stop` (finish | abandon)
 
 
 class Run(_Model):

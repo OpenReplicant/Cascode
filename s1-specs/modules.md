@@ -242,6 +242,16 @@ Plan decision 1, decided by the user (option "read both"). `s1pair/skill/standar
 5. `s1pair new-skill` writes the standard by default (`--format s1pair` for the old); `s1pair to-standard`;
    `s1pair pin` after a reviewed edit. The MCP server's `new_skill` still writes the old layout.
 
+### 2026-12-07: parameters System 2 writes (`author: s2`)
+
+For τ² retail (tau2-retail.md), where most turns are replies to a customer. A parameter declared `author: s2` (with
+`max_chars`) is the one exception to "a System 1 chooses; it does not write": it compiles to a `text` question
+(`TextQuestion` in c0) that is kept out of System 1's request (`Compiled.s1_questions`). The gate ignores it. When
+System 1 chooses such an action, the controller routes the step to System 2 with handoff reason `s2_writes`; under
+`s1_only` the run ends `incomplete/s2_writes`. System 2's text is validated for type and length only: what it says is
+preference, not a check (feedback.md §1). `DecisionRequest`'s schema admits the text question type, but the controller
+never sends one. Tests: `tests/test_s2_writes.py`.
+
 ### 2026-12-07: the old layout removed; the standard is the only one
 
 The user: "drop the old format". The three built-in skills are system1-skills v0 now (converted in place, re-pinned,

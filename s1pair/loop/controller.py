@@ -157,7 +157,7 @@ class PairController:
                     run.error = f"hidden key in state: {', '.join(leaks[:5])}"
                     return self._end(run, "failed", "contract_violation", info, judgments)
                 try:
-                    dec = self.provider.decide(enc.state, compiled.questions)
+                    dec = self.provider.decide(enc.state, compiled.s1_questions)
                 except ProviderError as exc:
                     run.error = str(exc)
                     return self._end(run, "failed", "provider_error", info, judgments)
@@ -214,9 +214,18 @@ class PairController:
                     step.note = _join(step.note, f"goal_reached only {goal_p:.2f}; one more step")
                     run.steps.append(step)
                     continue
-                if self.arm in PAIR and verdict.kind in ("escalate", "refused") and not realtime:
+                writes = verdict.kind in ("run", "refused") and verdict.action in self.space.actions \
+                    and self.space.actions[verdict.action].s2_writes
+                if writes:                        # System 1 chose it; System 2 writes it (author: s2)
+                    step.verdict = "refused"
+                    step.note = _join(step.note, f"{verdict.action}: System 2 writes it")
+                    if self.arm not in PAIR:
+                        run.steps.append(step)
+                        return self._end(run, "incomplete", "s2_writes", info, judgments)
+                if self.arm in PAIR and (writes or verdict.kind in ("escalate", "refused")) and not realtime:
                     run.steps.append(step)
-                    reason = "escalation_requested" if verdict.kind == "escalate" else "refused_once"
+                    reason = ("s2_writes" if writes else
+                              "escalation_requested" if verdict.kind == "escalate" else "refused_once")
                     ended = self._pair_handoff(run, reason, info, judgments, compiled, obs, enc)
                     if ended is not None:
                         return ended
@@ -281,7 +290,7 @@ class PairController:
     # ------------------------------------------------------------------ the end
     def _end(self, run: Run, status: str, reason: str, info: EpisodeInfo, judgments: list) -> EpisodeResult:
         run.status, run.reason, run.finished_at = status, reason, time.time()
-        if reason in ("no_confident_action", "escalation_requested", "observer_error", "novelty"):
+        if reason in ("no_confident_action", "escalation_requested", "observer_error", "novelty", "s2_writes"):
             run.handoff = self._packet(run, reason, info, judgments)
         trace = run.to_dict()
         for d, extra in zip(trace["steps"], judgments):
@@ -465,6 +474,8 @@ class PairController:
                 return f"{action}.{pname} must be true/false"
             if q["type"] == "score" and v not in q["criteria"]:
                 return f"{action}.{pname}={v!r} not a level"
+            if q["type"] == "text" and not (isinstance(v, str) and v.strip() and len(v) <= q.get("max_chars", 2000)):
+                return f"{action}.{pname} must be non-empty text of at most {q.get('max_chars', 2000)} characters"
         return ""
 
     def _s2_packet(self, run: Run, state: dict, compiled: Compiled, info: EpisodeInfo, index: int) -> dict:

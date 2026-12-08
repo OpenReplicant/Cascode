@@ -42,6 +42,8 @@ class Gate:
         spec = space.actions[action]
         params, judgments = {}, {NEXT_ACTION: conf}
         for pname, p in spec.params.items():
+            if p.kind == "s2_text":           # System 2 writes it; System 1 was not asked
+                continue
             skey = compiled.stated_keys[action].get(pname)
             if skey:
                 stated = num((answers.get(skey) or {}).get("noul"))

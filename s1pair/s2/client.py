@@ -27,6 +27,8 @@ Reply with exactly one JSON object and nothing else, in one of these forms:
   {"mode": "stop", "outcome": "finish", "why": "..."}    -- the goal is already achieved
   {"mode": "stop", "outcome": "abandon", "why": "..."}   -- the goal cannot or must not be done with these actions
 Take exactly one action per reply. Give every parameter of the chosen action, using only the allowed values.
+A parameter whose question has "type": "text" takes your own words (at most its max_chars); System 1 never
+writes those, so a packet with reason "s2_writes" means System 1 chose that action and you write it.
 An action with no parameters takes "params": {}. The `next_action` question is System 1's choice of action,
 not a parameter: put your action in "action", never in "params".
 "escalate", "hand back" or "refuse" in SKILL.md is not an action here: to do that, reply with stop/abandon.
