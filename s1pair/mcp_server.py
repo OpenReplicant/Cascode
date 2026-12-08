@@ -101,6 +101,27 @@ class Harness:
                 "decisions": self._count(name, "traces"), "outcomes": len(rows),
                 "system1_right_on_outcomes": f"{right}/{len(rows)}" if rows else None}
 
+    def recent(self, name: str, limit: int = 10) -> list[dict]:
+        """The latest decisions, newest first, so an agent in a new session can find the episode_id it needs to
+        record an outcome (graphboard's demo, 2026-12-08: "those two decisions were right" had no way back)."""
+        tdir = self.state / name / "traces"
+        if not tdir.is_dir():
+            return []
+        dfile = self.state / name / "decisions.jsonl"
+        labelled = {json.loads(line)["id"] for line in open(dfile) if line.strip()} if dfile.is_file() else set()
+        out = []
+        for p in sorted(tdir.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:max(1, min(limit, 100))]:
+            t = json.loads(p.read_text())
+            serve, steps = t.get("serve") or {}, t.get("steps") or []
+            last = steps[-1] if steps else {}
+            out.append({"episode_id": serve.get("episode_id") or (t.get("episode") or {}).get("case_id")
+                        or t.get("run_id"),
+                        "situation": (serve.get("situation") or "")[:300], "group": serve.get("group"),
+                        "action": last.get("action"), "params": last.get("params") or {},
+                        "actor": last.get("actor"), "status": t.get("status"), "reason": t.get("reason"),
+                        "at": serve.get("received_at"), "outcome_recorded": t.get("run_id") in labelled})
+        return out
+
     def decide(self, name: str, situation: str, options: list[str] | None = None, fields: dict | None = None,
                episode_id: str = "", group: str = "") -> dict:
         svc = self.service(name)
@@ -185,6 +206,12 @@ def build_server(h: Harness):
         action picks one. Returns who decided (s1 = the fast local model, s2 = the larger model), the action, its
         confidence, and `held` when a person should decide. Decides only; you act."""
         return j(h.decide(skill, situation, options, fields, episode_id, group))
+
+    @mcp.tool()
+    def recent_decisions(skill: str, limit: int = 10) -> str:
+        """The skill's latest decisions, newest first: episode_id, situation, action and params, who decided, and
+        whether an outcome is already recorded. Use it to find the episode_id for record_outcome. Read-only."""
+        return j(h.recent(skill, limit))
 
     @mcp.tool()
     def record_outcome(skill: str, episode_id: str, action: str = "", choice: str = "", label: str = "",

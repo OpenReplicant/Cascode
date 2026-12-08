@@ -150,7 +150,9 @@ class DecisionService:
                                  gate=Gate(self.space.gate), host=self.host, calibration=self.cal,
                                  stop_on_repeat=False, agent_stops=False)
             trace = ctl.run(env.goal, info).trace
-        trace["serve"] = {"group": req.get("group"), "situation": req.get("situation"), "received_at": time.time()}
+        situation = req.get("situation") or (req.get("raw") or {}).get("situation")
+        trace["serve"] = {"episode_id": episode_id, "group": req.get("group"), "situation": situation,
+                          "received_at": time.time()}
         C0Run.model_validate({k: v for k, v in trace.items() if k != "serve"})
         (self.out / "traces" / f"{run_id}.json").write_text(json.dumps(trace, indent=1, default=str))
         s1 = next((s for s in trace["steps"] if s.get("actor") == "s1"), None)

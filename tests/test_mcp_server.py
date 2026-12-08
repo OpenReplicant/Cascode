@@ -79,4 +79,17 @@ def test_held_says_ask_the_person(harness):
 def test_server_lists_its_tools(harness):
     h = harness("billing", 0.95)
     names = {t.name for t in asyncio.run(build_server(h).list_tools())}
-    assert names == {"skills", "skill", "new_skill", "decide", "record_outcome", "refit"}
+    assert names == {"skills", "skill", "new_skill", "decide", "record_outcome", "refit", "recent_decisions"}
+
+
+def test_a_new_session_can_find_past_decisions_to_record_outcomes(harness):
+    h = harness("billing", 0.95)
+    _write_skill(h.skills, "ticket-routing", "Route a support ticket.", "Pick the team.", ACTIONS)
+    h.decide("ticket-routing", "Ticket: charged twice.", options=["billing", "tech"], episode_id="a1")
+    h.decide("ticket-routing", "Ticket: app crashes.", options=["billing", "tech"], episode_id="a2")
+    h.outcome("ticket-routing", "a1", action="route", choice="billing")
+    recent = {r["episode_id"]: r for r in h.recent("ticket-routing")}
+    assert set(recent) == {"a1", "a2"}
+    assert recent["a1"]["outcome_recorded"] and not recent["a2"]["outcome_recorded"]
+    assert recent["a2"]["situation"] == "Ticket: app crashes." and recent["a2"]["action"] == "route"
+    assert h.recent("nothing-yet") == []
