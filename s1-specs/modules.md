@@ -297,3 +297,10 @@ An edge request format reaches `serve` by name only: `serve.REQUEST_ADAPTERS`, f
 - Episodes are to be written in OpenEnv's `EpisodeRecord` fields, so the standard's tools read them (not built yet).
 - An OpenEnv adapter goes under `envs/` as an extra when a public OpenEnv environment is used to train or test.
 - The core never imports `openenv`.
+
+### Departure (2026-12-07): action preconditions (`requires`)
+
+An action may declare `requires: {name: yes/no question}`. Each compiles to a `noul` question
+`<action>__requires__<name>`, asked only when that action is chosen (the lazy binding's prefix rule). The gate counts
+it by its probability of *yes* (not max(p, 1-p)), so a likely "no" refuses the step like any weak judgment. First
+use: τ²'s writes require the customer's explicit confirmation (plan §2d, beliefs from the customer's words).

@@ -53,6 +53,9 @@ class Gate:
                     continue
             key = compiled.param_keys[action][pname]
             params[pname], judgments[key] = read_answer(answers.get(key) or {})
+        for rname in spec.requires:           # a precondition counts by its probability of yes
+            rkey = f"{action}__requires__{rname}"
+            judgments[rkey] = num((answers.get(rkey) or {}).get("noul"))
         weakest = min((v for v in judgments.values() if v is not None), default=0.0)
         threshold = float(self.thresholds.get(spec.risk, 0.7))
         return Verdict(action, params, "run" if weakest >= threshold else "refused", threshold, conf, weakest, judgments)

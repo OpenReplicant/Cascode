@@ -96,3 +96,10 @@ so the adapter, labeller and runner are tested with sockets blocked.
     which is what the belief-state test (plan §2d) and distillation by question target. Agreement with System 2
     is not correctness. Data: the Flash train run's partial traces (38 episodes cut by 429s). Results in
     `runs/knn-baseline-tau2`.
+11. **Belief state (plan §2d), steps 2a-2b.** (a) Certain facts from tool results (`s1pair/envs/tau2_belief.py`;
+    observation field `belief` when `S1PAIR_TAU2_BELIEF=1`): identity, orders with status/items/payment, payment
+    methods, products, orders still to look up, calls already answered. (b) A belief from the customer's words:
+    every write `requires` the customer's explicit confirmation (core `requires`, modules.md), asked of System 1
+    when it chooses the write, by its calibrated probability of yes. Not yet: these answers persisted into the
+    `belief` field across steps, other customer-word beliefs (which item is meant comes from the parameter
+    questions already), and the information-gain chooser (step 3). Runs before this change had no confirmation check.

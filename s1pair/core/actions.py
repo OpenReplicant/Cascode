@@ -116,6 +116,10 @@ class Action:
     description: str
     risk: str = "write"
     params: dict[str, Param] = field(default_factory=dict)
+    # Preconditions (plan §2d, customer-word beliefs): yes/no questions about the situation, asked only when this
+    # action is chosen (key `<action>__requires__<name>`). The action runs only if each is a confident yes: the
+    # probability of yes is the judgment the gate compares, so a likely "no" refuses the step.
+    requires: dict[str, str] = field(default_factory=dict)
 
     @property
     def s2_writes(self) -> bool:
@@ -131,8 +135,12 @@ class Action:
             raise ActionSpaceError(f"action {name!r}: risk must be one of {RISKS}, not {risk!r}")
         if not d.get("description"):
             raise ActionSpaceError(f"action {name!r} has no description; it is what the model reads to choose it")
+        req = d.get("requires") or {}
+        if not isinstance(req, dict) or not all(isinstance(v, str) and v for v in req.values()):
+            raise ActionSpaceError(f"action {name!r}: requires maps a name to a yes/no question")
         return cls(name, str(d["description"]), risk,
-                   {pn: Param.parse(pn, pd) for pn, pd in (d.get("params") or {}).items()})
+                   {pn: Param.parse(pn, pd) for pn, pd in (d.get("params") or {}).items()},
+                   {str(k): v for k, v in req.items()})
 
 
 @dataclass
@@ -221,6 +229,8 @@ class ActionSpace:
                     qs[skey] = {"type": "noul", "instructions": (
                         f"Does the goal or the observation say anything about {pname} for the action {name!r}? "
                         "Answer no when it is left unspecified.")}
+            for rname, text in action.requires.items():
+                qs[f"{name}__requires__{rname}"] = {"type": "noul", "instructions": text}
             if missing is not None:
                 omitted[name] = f"no candidates for {missing!r} this step"
                 continue
@@ -242,7 +252,8 @@ class ActionSpace:
 
     def to_dict(self) -> dict:
         return {"actions": {n: {"description": a.description, "risk": a.risk,
-                                "params": {pn: p.to_dict() for pn, p in a.params.items()}}
+                                "params": {pn: p.to_dict() for pn, p in a.params.items()},
+                                **({"requires": dict(a.requires)} if a.requires else {})}
                             for n, a in self.actions.items()},
                 "gate": dict(self.gate),
                 "guards": {g.name: {"type": g.type, "instructions": g.instructions, "criteria": g.criteria}

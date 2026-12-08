@@ -80,6 +80,9 @@ _PATTERNS = {
 }
 
 
+CONFIRMED = ('Has the customer, in their latest message, explicitly said yes to this exact {d}, after the agent listed its details (order, items, payment, address)? Answer no if they have not been asked yet, hesitated, or asked for something else.')
+
+
 def action_space() -> dict:
     """The skill's actions (system1.yaml `x-s1pair.actions` and the sealed map are generated from this)."""
     out = {RESPOND: {"description": "Reply to the customer (ask, confirm, explain). System 2 writes the words.",
@@ -98,6 +101,10 @@ def action_space() -> dict:
                 if p == "address2":
                     ps[p].update(optional=True, default="")
         out[name] = {"description": name.replace("_", " "), "risk": risk, "params": ps}
+        if risk in ("write", "destructive") and name != "transfer_to_human_agents":
+            # τ² policy: list the details and get an explicit yes before any database write. A belief about
+            # the customer's words, asked of System 1 only when it chooses the write (plan §2d)
+            out[name]["requires"] = {"confirmed": CONFIRMED.format(d=name.replace("_", " "))}
     return out
 
 

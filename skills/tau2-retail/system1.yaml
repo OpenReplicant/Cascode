@@ -301,6 +301,8 @@ x-s1pair:
           instructions: expression
     modify_pending_order_payment:
       description: modify pending order payment
+      requires:
+        confirmed: 'Has the customer, in their latest message, explicitly said yes to this exact modify pending order payment, after the agent listed its details (order, items, payment, address)? Answer no if they have not been asked yet, hesitated, or asked for something else.'
       params:
         order_id:
           from: order_id
@@ -310,6 +312,8 @@ x-s1pair:
           instructions: Which payment_method_id?
     modify_pending_order_address:
       description: modify pending order address
+      requires:
+        confirmed: 'Has the customer, in their latest message, explicitly said yes to this exact modify pending order address, after the agent listed its details (order, items, payment, address)? Answer no if they have not been asked yet, hesitated, or asked for something else.'
       params:
         order_id:
           from: order_id
@@ -342,6 +346,8 @@ x-s1pair:
           instructions: zip
     modify_user_address:
       description: modify user address
+      requires:
+        confirmed: 'Has the customer, in their latest message, explicitly said yes to this exact modify user address, after the agent listed its details (order, items, payment, address)? Answer no if they have not been asked yet, hesitated, or asked for something else.'
       params:
         user_id:
           from: user_id
@@ -374,6 +380,8 @@ x-s1pair:
           instructions: zip
     modify_pending_order_items:
       description: modify pending order items
+      requires:
+        confirmed: 'Has the customer, in their latest message, explicitly said yes to this exact modify pending order items, after the agent listed its details (order, items, payment, address)? Answer no if they have not been asked yet, hesitated, or asked for something else.'
       params:
         order_id:
           from: order_id
@@ -391,6 +399,8 @@ x-s1pair:
           instructions: Which payment_method_id?
     cancel_pending_order:
       description: cancel pending order
+      requires:
+        confirmed: 'Has the customer, in their latest message, explicitly said yes to this exact cancel pending order, after the agent listed its details (order, items, payment, address)? Answer no if they have not been asked yet, hesitated, or asked for something else.'
       params:
         order_id:
           from: order_id
@@ -402,6 +412,8 @@ x-s1pair:
           instructions: Which reason?
     exchange_delivered_order_items:
       description: exchange delivered order items
+      requires:
+        confirmed: 'Has the customer, in their latest message, explicitly said yes to this exact exchange delivered order items, after the agent listed its details (order, items, payment, address)? Answer no if they have not been asked yet, hesitated, or asked for something else.'
       params:
         order_id:
           from: order_id
@@ -419,6 +431,8 @@ x-s1pair:
           instructions: Which payment_method_id?
     return_delivered_order_items:
       description: return delivered order items
+      requires:
+        confirmed: 'Has the customer, in their latest message, explicitly said yes to this exact return delivered order items, after the agent listed its details (order, items, payment, address)? Answer no if they have not been asked yet, hesitated, or asked for something else.'
       params:
         order_id:
           from: order_id
