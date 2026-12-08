@@ -218,7 +218,9 @@ is. Architectures not yet tried, beside the candidates above:
 
 **Baselines for τ² retail** (each run on the same train and test tasks):
 1. NIM alone (System 2 ceiling at its cost), with and without prompt caching of the policy prefix.
-2. Haiku as System 1 under NIM (the same-family baseline).
+2. A small free NIM model as System 1 under the large one (the same-family baseline; the user, 2026-12-07: tests
+   that called for Haiku use a free NIM model instead). Candidates in the NIM catalog (listed 2026-12-07):
+   `nvidia/nemotron-3.5-lightning-30b-a3b`, `nvidia/nemotron-3.5-bolt-e4b`, `google/gemma-3-12b-it`.
 3. Nearest neighbours over NIM's train-split decisions as System 1.
 4. Flash as System 1 (the decision-model arm).
 5. Later: a model distilled from System 2's train decisions.
@@ -304,6 +306,16 @@ keyboard"?), another by a decision model or a classifier, and the rest stay with
 - **It connects existing pieces:** System 2 writing questions (methodology B3; prior-art.md "What looks new" item 1,
   harness-spec item 32), QA-Emb (questions as features), §2a's compile rule (a question is compiled when its answers
   are consistent and graded right), and the split mode (a question whose answers vary splits the situation).
+- **Questions as actions, and gaps as capabilities** (the user, 2026-12-07; examples, not rules). The LLM can be
+  prompted to reason by asking questions, and asking a question can itself be an action. A question nothing can
+  answer yet is a gap, and closing the gap may need a new capability. Examples of where a gap may lead:
+  - "What am I looking at?" may be a disambiguation question for a vision-language decision model, or need a new
+    observer or module;
+  - "How can I affect X?" may need a new action or controller;
+  - "Which one?" or "Is it so?" may be a rule, a lookup, a classifier or a decision model.
+
+  So distillation by question can drive the environment profile (observers, actions, modules), not only the
+  decider. The first test's tags (`scripts/question_distill.py`) are one provisional coding of this, to revise.
 - **First test (τ² retail):** from NIM's train traces, have System 2 list the questions it answered before each write;
   check how many are rules over the transcript, how many are id lookups, and how many need judgment. That share is the
   ceiling on what can leave System 2.
