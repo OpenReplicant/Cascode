@@ -488,7 +488,7 @@ x-s1pair:
     skill_md_sha256: 5cf44756b303051266919217c1076543a81baec9db3e9f0811e130e991cf31ff
     files:
       evals/cases.jsonl: cb06fca68d91d91ab510d0531d16028fb1acd3fd60d956bb97a1a5ded900b7ce
-      graph/client.yaml: f292452c730a92e3a5f908d32ac417c7e4a7100bf24ad4991efc67f7fe622f9e
+      graph/client.yaml: bebb772dc64ccac1bce3059cf0814b039389cd8003246210b890e66bfbd5d6c9
       graph/map.yaml: a55614d7608eefaedb7939102557c5bc5bf6d49768fbd36162dc1ed0dedb72c7
       graph/queries.yaml: b351b52518248e381262207ae9096611708aaa96ce2edfc30dd6a9b8c61d91d9
       observers/next-action.s1pair.yaml: e5ebda824d6ebd43ffe16bb78a6897662f7487c94b033297a29480e07312d262

@@ -1,3 +1,4 @@
 name: tau2-retail rules
 pack: general
 web: false
+sealed: true
