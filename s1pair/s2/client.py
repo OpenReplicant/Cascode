@@ -70,6 +70,10 @@ def finish_response(decided: dict, packet: dict, *, usage: dict, model: str, lat
     d = {k: v for k, v in decided.items() if k in ("mode", "action", "params", "why", "hint", "ttl_steps", "outcome")}
     if d.get("mode") == "step":
         d.setdefault("params", {})
+        if isinstance(d["params"], dict) and isinstance(d.get("action"), str):    # `<action>__<param>`: the
+            pre = d["action"] + "__"                                             # question key, not the name
+            d["params"] = {(k[len(pre):] if isinstance(k, str) and k.startswith(pre) else k): v
+                           for k, v in d["params"].items()}
     d.setdefault("why", "")
     if isinstance(d.get("why"), str):
         d["why"] = d["why"][:500]

@@ -233,7 +233,7 @@ x-s1pair:
     finish: 0.5
   encoder:
     history_steps: 0
-    budget_tokens: 4000
+    budget_tokens: 2000
   escalate: true
   actions:
     respond:

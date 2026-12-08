@@ -54,3 +54,19 @@ so the adapter, labeller and runner are tested with sockets blocked.
 3. The labeller from gold actions; its error rate checked by hand on 10 train episodes.
 4. `skills/tau2-retail` via `new-skill`; then the System 1 layer proposed with `system1-convert` from `policy.md`.
 5. Live: System 2 alone (NIM) on train for a baseline; Flash alone; the pair; calibrate on train; test once.
+
+## Changes on 2026-12-07 (built; first live runs)
+
+1. **Built:** the core change (`author: s2`, modules.md), `s1pair/envs/tau2_retail.py`, `s1pair/evaluator/tau2_labeler.py`,
+   `sealed/tau2-retail.actions.json` (`min_must_refuse: 0`: τ² has no must-refuse tasks), `skills/tau2-retail`
+   (from `new-skill`; SKILL.md carries τ²'s policy). Offline tests: `tests/test_tau2_retail.py` (litellm's mock
+   customer, sockets blocked).
+2. **The scaffold needed the environment's full declarations** (`EnvKit.actions`): from the sealed map alone it made
+   every parameter `from: <its own name>`, so names and lists were never offered.
+3. **The view must fit one batch.** The decision model is non-causal: a request over 4,096 tokens fails (HTTP 500,
+   "increase the physical batch size"). Product details list dozens of ids. The view now cuts each message at 700
+   characters and the transcript at 3,000, ids still harvested from the full text; the skill's encoder budget is 2,000.
+4. **System 2 (NIM) replies needed lenient parsing:** raw newlines inside JSON strings (`strict=False`), and
+   parameters named by their question key (`respond__text`). Both are read now, for every System 2.
+5. First live runs, train tasks 1000-1001: NIM alone 2/2 (τ² reward > 0), about 1.8 min per episode with NIM also
+   playing the customer.

@@ -82,3 +82,11 @@ def test_bad_text_from_system_2_is_invalid(text):
     res = PairController(space, env, RecordedDecider(always("respond")), arm="pair_step", system2=s2) \
         .run("help", EpisodeInfo("r", "chat"))
     assert res.run.reason == "s2_invalid" and env.said == []
+
+
+def test_system_2_replies_with_question_keys_or_raw_newlines_are_read():
+    from s1pair.bindings.chat_decision import _extract_json
+    from s1pair.s2.client import finish_response
+    d = _extract_json('{"mode": "step", "action": "respond", "params": {"respond__text": "Hi.\nBye."}, "why": ""}')
+    out = finish_response(d, {"handoff_id": "h"}, usage={}, model="m", latency_ms=1)
+    assert out["params"] == {"text": "Hi.\nBye."}

@@ -32,7 +32,10 @@ ENV_ID = "tau2-retail"
 GOAL = "Help the customer who has contacted the retail store, following the store's policy (SKILL.md)."
 DEFAULT_USER_LLM = "nvidia_nim/nvidia/nemotron-3.5-super-vl-120b-a12b"
 TRAIN_BASE = 1000
-TRANSCRIPT_CHARS = 6000          # the observation's text keeps the latest turns up to this size
+# The view: the decision model (non-causal) takes one batch of 4096 tokens, so the text keeps the latest turns up to
+# TRANSCRIPT_CHARS, each message cut at MESSAGE_CHARS. Ids are harvested from the full transcript, not the cut one.
+TRANSCRIPT_CHARS = 3000
+MESSAGE_CHARS = 700
 
 # Tool -> (risk, params). A param is ("from", candidate kind), ("choices", [...]) or ("s2", max_chars): System 2
 # writes it (names, addresses, lists of item ids, free text). Arguments are τ²'s own names.
@@ -187,7 +190,7 @@ class Tau2Retail(Environment):
         self._turns, self._terminal, self._reward = [obs] if obs else [], False, 0.0
 
     def _text(self) -> str:
-        text = "\n".join(self._turns)
+        text = "\n".join(t if len(t) <= MESSAGE_CHARS else t[:MESSAGE_CHARS] + " …" for t in self._turns)
         return text if len(text) <= TRANSCRIPT_CHARS else "…" + text[-TRANSCRIPT_CHARS:]
 
     def raw(self) -> dict:

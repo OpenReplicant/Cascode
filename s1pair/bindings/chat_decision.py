@@ -45,7 +45,7 @@ def _extract_json(text: str) -> dict:
     start, end = text.find("{"), text.rfind("}")
     if start < 0 or end <= start:
         raise ValueError("no JSON object in the reply")
-    obj = json.loads(text[start:end + 1])
+    obj = json.loads(text[start:end + 1], strict=False)     # raw newlines inside strings, as models write them
     if not isinstance(obj, dict):
         raise ValueError("reply is not a JSON object")
     return obj
