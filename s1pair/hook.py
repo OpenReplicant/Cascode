@@ -53,6 +53,9 @@ def context(cwd: str = ".") -> str:
     from .mcp_server import recent_decisions
     skills, state = _paths(cwd)
     if not skills or not skills.is_dir():
+        # silent to the model, visible to whoever runs it: an inline --mcp-config leaves no .mcp.json to read
+        print("s1pair hook: no skills folder found (set S1PAIR_SKILLS and S1PAIR_STATE, or S1PAIR_MCP_CONFIG)"
+              + (f": {skills} does not exist" if skills else ""), file=sys.stderr)
         return ""
     found = sorted(p.parent for p in skills.glob("*/SKILL.md"))[:MAX_SKILLS]
     if not found:
