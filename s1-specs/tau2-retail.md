@@ -121,3 +121,9 @@ so the adapter, labeller and runner are tested with sockets blocked.
     preconditions go to graphboard (`POST <map>/v1/systemone`, state carrying this step's certain facts from the
     environment's `facts()`), the rest to the decider; graph answers carry `source: graph`. Checked against
     graphboard f32c90f: pending+owner yes, delivered no, identity missing left out; 8 ms after the first call.
+15. **Question distillation, first result** (`scripts/question_distill.py`, OpenRouter `nvidia/nemotron-3.5-super-vl:free`;
+    train traces only; `runs/question-distill-tau2`). 53 writes, 670 questions (12.6 per write): a rule over the
+    transcript 35%, copying a value already there 30%, judgment about the customer's words 25%, a better view of the
+    state 8%, a missing action 2%. The mix is similar for every write type. About two thirds are queries rather
+    than model calls, which is what graph first (item 14) and the belief state target. The kinds are one provisional
+    coding (plan §2c), tagged by a model, not checked by a person.
