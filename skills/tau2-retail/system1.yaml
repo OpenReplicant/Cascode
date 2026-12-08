@@ -234,6 +234,8 @@ x-s1pair:
   encoder:
     history_steps: 0
     budget_tokens: 2000
+    keep: tail
+    summary_max: 6000
   escalate: true
   actions:
     respond:

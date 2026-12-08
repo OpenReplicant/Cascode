@@ -32,10 +32,9 @@ ENV_ID = "tau2-retail"
 GOAL = "Help the customer who has contacted the retail store, following the store's policy (SKILL.md)."
 DEFAULT_USER_LLM = "nvidia_nim/nvidia/nemotron-3.5-super-vl-120b-a12b"
 TRAIN_BASE = 1000
-# The view: the decision model (non-causal) takes one batch of 4096 tokens, so the text keeps the latest turns up to
-# TRANSCRIPT_CHARS, each message cut at MESSAGE_CHARS. Ids are harvested from the full transcript, not the cut one.
-TRANSCRIPT_CHARS = 3000
-MESSAGE_CHARS = 700
+# The view is the whole transcript (up to TRANSCRIPT_CHARS). System 1's encoder keeps its tail within the decision
+# model's batch (skill config: encoder keep: tail); System 2's packet gets it uncut (controller s2_encoder).
+TRANSCRIPT_CHARS = 60000
 
 # Tool -> (risk, params). A param is ("from", candidate kind), ("choices", [...]) or ("s2", max_chars): System 2
 # writes it (names, addresses, lists of item ids, free text). Arguments are τ²'s own names.
@@ -192,7 +191,7 @@ class Tau2Retail(Environment):
         self._since_customer: set[str] = set()
 
     def _text(self) -> str:
-        text = "\n".join(t if len(t) <= MESSAGE_CHARS else t[:MESSAGE_CHARS] + " …" for t in self._turns)
+        text = "\n".join(self._turns)
         return text if len(text) <= TRANSCRIPT_CHARS else "…" + text[-TRANSCRIPT_CHARS:]
 
     def raw(self) -> dict:

@@ -110,3 +110,12 @@ def test_text_system_2_writes_does_not_use_up_the_handoff_budget():
     res = PairController(space, env, RecordedDecider(always("respond")), arm="pair_step", system2=s2,
                          max_handoffs=2).run("help", EpisodeInfo("r", "chat"))
     assert res.run.reason == "environment_terminal" and len(env.said) == 5
+
+
+def test_system_1_keeps_the_latest_turns_and_system_2_sees_them_all():
+    from s1pair.core import StateEncoder
+    obs = Observation(text="first turn " + "x" * 5000 + " latest turn", fields={}, candidates={})
+    s1 = StateEncoder(budget_tokens=300, history_steps=0, keep="tail", summary_max=500).encode("g", obs, [])
+    assert s1.state["observation"]["summary"].endswith("latest turn") and "first turn" not in s1.state["observation"]["summary"]
+    s2 = StateEncoder(budget_tokens=24000, keep="tail").encode("g", obs, [])
+    assert "first turn" in s2.state["observation"]["summary"]

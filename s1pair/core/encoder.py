@@ -21,8 +21,12 @@ class Encoded:
 
 
 class StateEncoder:
-    def __init__(self, budget_tokens: int = 24000, history_steps: int = 8, instructions: str = ""):
+    def __init__(self, budget_tokens: int = 24000, history_steps: int = 8, instructions: str = "",
+                 keep: str = "head", summary_max: int = SUMMARY_MAX):
+        """`keep`: which end of a long observation text survives a clip: `head` (default) or `tail` (a
+        transcript, whose latest turns matter most)."""
         self.budget, self.history_steps, self.instructions = budget_tokens, history_steps, instructions
+        self.keep, self.summary_max = keep, summary_max
 
     def encode(self, goal: str, observation, steps: list, memory: dict | None = None,
                task_instructions: str = "") -> Encoded:
@@ -38,7 +42,7 @@ class StateEncoder:
             state["memory"] = memory
         cuts: list[str] = []
         tokens = estimate_tokens(state)
-        for cut in _cuts(state):
+        for cut in _cuts(state, self.keep, self.summary_max):
             if tokens <= self.budget:
                 break
             note = cut()
@@ -48,7 +52,7 @@ class StateEncoder:
         return Encoded(state, tokens, cuts)
 
 
-def _cuts(state: dict):
+def _cuts(state: dict, keep: str = "head", summary_max: int = SUMMARY_MAX):
     obs = state["observation"]
 
     def oldest_line():
@@ -59,10 +63,12 @@ def _cuts(state: dict):
         yield oldest_line
 
     def clip():
-        if len(obs.get("summary", "")) <= SUMMARY_MAX:
+        if len(obs.get("summary", "")) <= summary_max:
             return None
-        obs["summary"] = obs["summary"][:SUMMARY_MAX] + " …"
-        return f"clipped the observation summary to {SUMMARY_MAX} characters"
+        s = obs["summary"]
+        obs["summary"] = ("… " + s[-summary_max:]) if keep == "tail" else (s[:summary_max] + " …")
+        return (f"clipped the observation summary to its last {summary_max} characters" if keep == "tail"
+                else f"clipped the observation summary to {summary_max} characters")
 
     def drop(key, note):
         def f():

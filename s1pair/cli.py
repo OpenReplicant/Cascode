@@ -38,6 +38,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="OpenRouter chat model id, or claude-code/<haiku|sonnet|opus> for a Claude Code session on your plan")
     r.add_argument("--env-file", default=None, help="load KEY=VALUE lines (e.g. .env) before a live run")
     r.add_argument("--workers", type=int, default=1, help="episodes in parallel")
+    r.add_argument("--stop-early", choices=("auto", "yes", "no"), default="auto",
+                   help="stop when the run monitor sees a systematic failure (auto: live runs only)")
     r.add_argument("--skill", default=str(DEFAULT_SKILL))
     r.add_argument("--out", default="runs/latest")
     r.add_argument("--max-steps", type=int, default=40)
@@ -142,7 +144,8 @@ def main(argv: list[str] | None = None) -> int:
         summary = run_arm(a.arm, parse_seeds(a.seeds), a.out, policy=a.policy, skill_dir=a.skill, live=a.live,
                           s1_model=a.s1_model, s2_model=a.s2_model, max_steps=a.max_steps, workers=a.workers,
                           s1_wire=a.s1_wire, host_policy=a.host_policy,
-                          calibration=None if a.calibration == "none" else a.calibration, novelty_from=a.novelty_from)
+                          calibration=None if a.calibration == "none" else a.calibration, novelty_from=a.novelty_from,
+                          stop_early=None if a.stop_early == "auto" else a.stop_early == "yes")
     except (StaleSkillError, ContractTestFailure) as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 3

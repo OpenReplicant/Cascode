@@ -82,6 +82,10 @@ class PairController:
         self.space, self.env, self.provider, self.arm = space, env, provider, arm
         self.observer = observer
         self.encoder = encoder or StateEncoder(instructions=space.instructions)
+        # System 2 reads the same observation with a large budget: what System 1's budget cuts, it still sees
+        self.s2_encoder = StateEncoder(budget_tokens=max(24000, self.encoder.budget),
+                                       history_steps=max(8, self.encoder.history_steps),
+                                       instructions=self.encoder.instructions, keep=self.encoder.keep)
         self.gate = gate or Gate(space.gate)
         self.max_steps, self.refusal_streak = max_steps, refusal_streak
         self.hidden_keys = tuple(hidden_keys)
@@ -385,7 +389,7 @@ class PairController:
                     return self._end(run, "incomplete", "handoff_budget", info, extras)
                 compiled = self.space.compile(obs.candidates)
                 self._last_compiled = compiled
-                enc = self.encoder.encode(goal, obs, run.steps, None, "")
+                enc = self.s2_encoder.encode(goal, obs, run.steps, None, "")
                 index = len(run.steps)
                 packet = self._s2_packet(run, enc.state, compiled, info, index)
                 leaks = find_forbidden(packet, self.hidden_keys)
@@ -508,6 +512,7 @@ class PairController:
         if reason != "s2_writes" and sum(h["reason"] not in ("audit", "s2_writes") for h in self._handoffs) >= self.max_handoffs:
             return self._end(run, "incomplete", "handoff_budget", info, extras)
         packet = self._packet(run, reason, info, extras)
+        packet["state"] = self.s2_encoder.encode(run.goal, obs, run.steps, None, "").state
         packet["mode_requested"] = "hint" if self.arm == "pair_hint" else "step"
         if self.host is not None:
             packet["budget"]["max_output_tokens"] = self.host.s2_max_output_tokens

@@ -102,10 +102,12 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
             skill_dir: str | Path = DEFAULT_SKILL, live: bool = False, s1_model: str = DEFAULT_S1_MODEL,
             s2_model: str = DEFAULT_S2_MODEL, max_steps: int = 40, workers: int = 1, s1_wire: str = "decisions",
             host_policy: str | Path | None = None, calibration: str | Path | None = "auto",
-            novelty_from: str | Path | None = None) -> dict:
+            novelty_from: str | Path | None = None, stop_early: bool | None = None) -> dict:
     """`calibration`: "auto" loads the skill's calibration.json if it is bound to this run's
     binding, model, config, observer and SKILL.md; a path loads that file under the same check; None
-    uses no calibration. `novelty_from`: a run directory whose traces (dev seeds) fit the novelty detector."""
+    uses no calibration. `novelty_from`: a run directory whose traces (dev seeds) fit the novelty detector.
+    `stop_early`: stop when the run monitor sees a systematic failure (default: for live runs only); its alerts
+    go to `<out>/monitor.jsonl` and the summary either way (experiment/monitor.py)."""
     if arm not in ("s1_only", "s2_only", "pair_step", "pair_hint"):
         raise ValueError(f"unknown arm {arm!r}")
     skill = load(skill_dir)
@@ -161,7 +163,13 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
 
     builtin = kit.env_id in envkit.BUILTIN        # their recorded results predate plan-progress tracking
 
-    def episode(seed: int) -> tuple[dict, object]:
+    from .monitor import RunMonitor
+    monitor = RunMonitor(out)
+    stop = live if stop_early is None else stop_early
+
+    def episode(seed: int) -> tuple[dict, object] | None:
+        if stop and monitor.stopped.is_set():
+            return None
         obs = observer()
         env = kit.make(seed)                 # evaluator's handle
         view = kit.view(env)                 # decision path's handle
@@ -179,7 +187,9 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
             kw = dict(observer=obs, max_steps=max_steps, config_version=skill.config.version,
                       encoder=StateEncoder(budget_tokens=int(enc_cfg.get("budget_tokens", 24000)),
                                            history_steps=int(enc_cfg.get("history_steps", 8)),
-                                           instructions=skill.space.instructions),
+                                           instructions=skill.space.instructions,
+                                           keep=str(enc_cfg.get("keep", "head")),
+                                           summary_max=int(enc_cfg.get("summary_max", 2000))),
                       gate=Gate(skill.space.gate), host=host, calibration=cal, novelty=novelty)
             s2 = None if arm == "s1_only" else (system2 or (oracle_system2(env, skill.space) if kit.env_id == "order-desk"
                                                      else plan_system2(kit.oracle_plan(seed, skill.space))))
@@ -199,6 +209,7 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
             trace = ctl.run(view.goal, info).trace
         C0Run.model_validate(trace)
         (out / "traces" / f"{run_id}.json").write_text(json.dumps(trace, indent=1, default=str))
+        monitor.observe(trace)
         return trace, evaluator.judge(run_id, env, trace)
 
     try:
@@ -212,6 +223,8 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
         isolation = observers[0].isolation if observers else ""
         for o in observers:
             o.close()
+    skipped = sum(r is None for r in results)
+    results = [r for r in results if r is not None]
 
     summary = _summarise(arm, results, kind_of=kit.kind_of, live=live, policy=policy, s1_model=s1_model if arm != "s2_only" else None,
                          s2_model=s2_model if arm != "s1_only" else None, binding=binding, skill=skill)
@@ -227,6 +240,7 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
     summary["handoffs_per_episode"] = round(sum(len(t.get("handoffs") or []) for t, _ in results) / max(len(results), 1), 2)
     summary["contract_tests"] = [{"n": c.n, "ok": c.ok, "detail": c.detail} for c in checks]
     summary["observer"] = {"max_call_ms": round(max_ms, 2), "isolation": isolation}
+    summary["monitor"] = {**monitor.summary(), "skipped": skipped}
     summary["provenance"] = provenance(seeds)
     (out / "summary.json").write_text(json.dumps(summary, indent=1))
     return summary

@@ -75,3 +75,10 @@ so the adapter, labeller and runner are tested with sockets blocked.
    failures); (b) System 1 repeated the same lookup up to four times (the repeat check never fires because the
    transcript grows): the adapter now refuses a call identical to one made since the customer's last message, and
    writes the refusal into the transcript; (c) a NIM reply with two JSON objects ("Extra data"): the first is read.
+7. **The cut view hid items from System 2.** NIM alone fell from 2/2 to 0/6 once messages were cut at 700
+   characters: its exchanges and returns named the right order but missed items listed further down. Fix: the view
+   is the whole transcript again; System 1's encoder keeps its *tail* (`encoder.keep: tail`, `summary_max`), and
+   System 2's packets are encoded separately with a large budget (controller `s2_encoder`). Two budgets, one view.
+8. **Run monitor** (`s1pair/experiment/monitor.py`): the checks done by hand above (systematic termination reason,
+   provider errors, invalid System 2 replies, repeated calls) run after each episode; alerts go to
+   `<run>/monitor.jsonl`, and a live run stops early on a systematic failure (`--stop-early`).
