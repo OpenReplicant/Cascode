@@ -55,7 +55,8 @@ Open: ε per risk level stays at the defaults for now; `p_choice` on uncalibrate
   unavailable or unsupported.
 - Never print the values in `.env` (only key names). Git is local only (no remote); commit when asked.
 - Scope frozen until prerequisites exist: OpenEnv (dropped; plan.md decision 2 proposes it at the edge only),
-  c0 duplication, manifest staleness (plan.md decision 3), trigger layer 3, the ladder. GEPA is no longer
+  c0 duplication, manifest staleness (plan.md decision 3), the ladder. Trigger layer 3 was unfrozen
+  by the user on 2026-12-08 (plan §2c "Skill triggering"): stage 1 hook built; stage 2 must be benchmarked first. GEPA is no longer
   frozen on its own: it is one generator behind the judge (plan.md section 5).
 - Generate and judge are separate procedures (the user, 2026-12-06): Morphogen is the judge only; this
   harness and any coding agent generate; the objective is a person's. Nothing here may grade its own output.

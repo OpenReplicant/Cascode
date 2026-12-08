@@ -104,23 +104,7 @@ class Harness:
     def recent(self, name: str, limit: int = 10) -> list[dict]:
         """The latest decisions, newest first, so an agent in a new session can find the episode_id it needs to
         record an outcome (graphboard's demo, 2026-12-08: "those two decisions were right" had no way back)."""
-        tdir = self.state / name / "traces"
-        if not tdir.is_dir():
-            return []
-        dfile = self.state / name / "decisions.jsonl"
-        labelled = {json.loads(line)["id"] for line in open(dfile) if line.strip()} if dfile.is_file() else set()
-        out = []
-        for p in sorted(tdir.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:max(1, min(limit, 100))]:
-            t = json.loads(p.read_text())
-            serve, steps = t.get("serve") or {}, t.get("steps") or []
-            last = steps[-1] if steps else {}
-            out.append({"episode_id": serve.get("episode_id") or (t.get("episode") or {}).get("case_id")
-                        or t.get("run_id"),
-                        "situation": (serve.get("situation") or "")[:300], "group": serve.get("group"),
-                        "action": last.get("action"), "params": last.get("params") or {},
-                        "actor": last.get("actor"), "status": t.get("status"), "reason": t.get("reason"),
-                        "at": serve.get("received_at"), "outcome_recorded": t.get("run_id") in labelled})
-        return out
+        return recent_decisions(self.state, name, limit)
 
     def decide(self, name: str, situation: str, options: list[str] | None = None, fields: dict | None = None,
                episode_id: str = "", group: str = "") -> dict:
@@ -169,6 +153,26 @@ class Harness:
         for s in self._svc.values():
             s.close()
 
+
+
+def recent_decisions(state: Path, name: str, limit: int = 10) -> list[dict]:
+    """A skill's latest decisions from its serve traces, newest first (also read by the prompt hook, s1pair/hook.py)."""
+    tdir = Path(state) / name / "traces"
+    if not tdir.is_dir():
+        return []
+    dfile = Path(state) / name / "decisions.jsonl"
+    labelled = {json.loads(line)["id"] for line in open(dfile) if line.strip()} if dfile.is_file() else set()
+    out = []
+    for p in sorted(tdir.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:max(1, min(limit, 100))]:
+        t = json.loads(p.read_text())
+        serve, steps = t.get("serve") or {}, t.get("steps") or []
+        last = steps[-1] if steps else {}
+        out.append({"episode_id": serve.get("episode_id") or (t.get("episode") or {}).get("case_id") or t.get("run_id"),
+                    "situation": (serve.get("situation") or "")[:300], "group": serve.get("group"),
+                    "action": last.get("action"), "params": last.get("params") or {},
+                    "actor": last.get("actor"), "status": t.get("status"), "reason": t.get("reason"),
+                    "at": serve.get("received_at"), "outcome_recorded": t.get("run_id") in labelled})
+    return out
 
 def build_server(h: Harness):
     from mcp.server import MCPServer

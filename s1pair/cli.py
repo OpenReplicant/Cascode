@@ -21,8 +21,12 @@ def main(argv: list[str] | None = None) -> int:
     if argv[:1] == ["mcp"]:                     # the harness as an MCP server (s1pair/mcp_server.py)
         from .mcp_server import main as mcp_main
         return mcp_main(argv[1:])
+    if argv[:1] == ["hook"]:                    # Claude Code UserPromptSubmit hook (s1pair/hook.py)
+        from .hook import main as hook_main
+        return hook_main()
     ap = argparse.ArgumentParser(prog="s1pair")
     sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("hook", help="Claude Code prompt hook: the skills and their recent decisions, as context")
     sub.add_parser("mcp", help="the harness as an MCP server: an agent grows and uses skills (s1pair mcp --help)")
     r = sub.add_parser("run", help="run an experiment arm over seeds")
     r.add_argument("--arm", default="s1_only", choices=["s1_only", "s2_only", "pair_step", "pair_hint"])

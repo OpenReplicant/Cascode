@@ -316,6 +316,14 @@ keyboard"?), another by a decision model or a classifier, and the rest stay with
 - **It connects existing pieces:** System 2 writing questions (methodology B3; prior-art.md "What looks new" item 1,
   harness-spec item 32), QA-Emb (questions as features), §2a's compile rule (a question is compiled when its answers
   are consistent and graded right), and the split mode (a question whose answers vary splits the situation).
+- **Skill triggering without relying on the LLM** (the user, 2026-12-08; trigger layer 3 unfrozen). Stage 1, built:
+  a Claude Code `UserPromptSubmit` hook in the plugin (`s1pair hook`, `plugin/hooks/hooks.json`) adds every skill and
+  its latest decisions with episode_ids to each prompt; files only, about 0.25 s. Stage 2 is layer 3: the decision
+  model chooses which skill a message concerns, with a calibrated abstain threshold. The user's condition: calibrate
+  and benchmark it against alternatives before relying on it, on published benchmarks where they exist (ask before
+  downloading). Arms: no trigger (descriptions only), always inject (stage 1), keyword/BM25, embedding similarity,
+  the decider with abstain. Measures: right skill chosen, false triggers on messages that need none, latency, added
+  context. Not yet checked: that plugin hooks load under graphboard's launch flags.
 - **Questions become queries** (the user, 2026-12-07) [P]. Many questions found by distillation, or asked by System 2
   online, are answered by an operation, not a model: a graph query over the belief state or the skill graph
   (skill-graph.md: Cypher on the property graph, SPARQL on the RDF projection), a tool lookup, or a reasoning query
