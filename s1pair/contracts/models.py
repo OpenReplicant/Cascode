@@ -143,7 +143,7 @@ class Judgment(_Model):
 # ---------------------------------------------------------------- 3. Handoff
 
 HandoffReason = Literal["no_confident_action", "escalation_requested", "refused_once", "audit", "novelty",
-                        "trigger_conflict", "risk_floor", "observer_error", "s2_only", "s2_writes"]
+                        "trigger_conflict", "risk_floor", "observer_error", "s2_only", "s2_writes", "surprise"]
 
 
 class HandoffCore(_Model):

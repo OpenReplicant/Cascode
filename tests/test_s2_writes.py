@@ -119,3 +119,20 @@ def test_system_1_keeps_the_latest_turns_and_system_2_sees_them_all():
     assert s1.state["observation"]["summary"].endswith("latest turn") and "first turn" not in s1.state["observation"]["summary"]
     s2 = StateEncoder(budget_tokens=24000, keep="tail").encode("g", obs, [])
     assert "first turn" in s2.state["observation"]["summary"]
+
+
+def test_an_error_after_a_system_1_action_hands_the_next_step_to_system_2():
+    space = ActionSpace.from_dict(SPACE)
+
+    class Failing(Chat):
+        def execute(self, action, params):
+            if action == "lookup":
+                return Result(ok=False, text="Error: not found")
+            return super().execute(action, params)
+
+    env = Failing()
+    s2 = ScriptedSystem2(lambda p, md: {"mode": "step", "action": "respond", "params": {"text": "Sorry."}, "why": ""})
+    res = PairController(space, env, RecordedDecider(always("lookup")), arm="pair_step", system2=s2) \
+        .run("help", EpisodeInfo("r", "chat"))
+    assert [h["reason"] for h in res.trace["handoffs"]] == ["surprise"] and env.said == ["Sorry."]
+    Run.model_validate(res.trace)

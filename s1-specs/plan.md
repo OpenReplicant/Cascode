@@ -434,6 +434,27 @@ uphold. Let the potential Φ_k(s) = −d(e(s), e(goal_k)) for each k.
 - **Goodhart:** a learner optimising the proxy can move closer in embedding space without real progress. So the
   judge's metric stays the sealed success, never the proxy.
 
+### Novelty, surprise and free energy (the user, 2026-12-07) [P]
+
+Three signals, only the first of which existed:
+
+| Signal | Asks | Status | Use |
+|---|---|---|---|
+| **Novelty** | have I seen a state like this? (distance to dev states) | built (M3, `s1pair/novelty.py`); not yet on τ² | gate: an unfamiliar state goes to System 2 |
+| **Surprise** (prediction error) | did what I expected happen? | first form built 2026-12-07 | gate: the outcome was not expected, so hand over; monitor: rising surprise over episodes means shift |
+| **Free energy** (active inference: surprise with an explicit model of uncertainty) | which action would most reduce my uncertainty? | not built | choose which question to ask or lookup to do next: questions as actions, closing gaps on purpose (§2c) |
+
+- **Surprise, first form (model-free):** an action System 1 ran, confidently, came back as an error. In the pair the
+  next step goes to System 2 (handoff reason `surprise`). Why first: on τ² train traces (2026-12-07), **57 of 143
+  actions System 1 executed returned errors**, nearly all the adapter's "already called" refusal, and System 1 then
+  repeated the same lookup: writing the refusal into the transcript did not change its choice.
+- **Later forms predict the outcome:** a forward model (s, a) → s′ (the graph reasoning above) gives prediction error
+  on successful steps too: the lookup returned an order in an unexpected status, the customer refused.
+- **For the compile rule (§2a):** compile only where surprise stays low; a situation whose outcomes keep surprising is
+  not ready.
+- **Expected information gain** is the free-energy route to choosing questions: ask the question whose answer most
+  narrows the decision. That is distillation by question (§2c) run forward, at decision time.
+
 ### The front, first look (2026-12-06), `runs/fronts/pet-spacy.json`
 
 - **PET-spaCy test, System 2 assumed right** (a best case for the pair). The table gives the share of spans wrong at

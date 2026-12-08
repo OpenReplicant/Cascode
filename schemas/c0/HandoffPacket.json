@@ -540,7 +540,8 @@
     "risk_floor",
     "observer_error",
     "s2_only",
-    "s2_writes"
+    "s2_writes",
+    "surprise"
    ],
    "title": "Reason",
    "type": "string"

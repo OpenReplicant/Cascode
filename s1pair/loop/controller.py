@@ -68,7 +68,8 @@ class PairController:
                  encoder: StateEncoder | None = None, gate: Gate | None = None, max_steps: int = 40,
                  refusal_streak: int = 3, hidden_keys: tuple[str, ...] = (), config_version: int = 0,
                  system2=None, skill_md: str = "", max_handoffs: int = 10, host: HostPolicy | None = None,
-                 calibration=None, novelty=None, stop_on_repeat: bool = True, agent_stops: bool = True):
+                 calibration=None, novelty=None, stop_on_repeat: bool = True, agent_stops: bool = True,
+                 surprise: bool = True):
         if arm not in ARMS:
             raise ValueError(f"unknown arm {arm!r}")
         if arm != "s1_only" and system2 is None:
@@ -98,6 +99,10 @@ class PairController:
             self.gate = CalibratedGate(self.gate, calibration)
             self.calibration_id = calibration.calibration_id
         self.novelty = novelty                     # M3: NoveltyDetector or None
+        # Surprise (plan §2d): an action System 1 ran, confidently, came back as an error. In the pair the next
+        # step goes to System 2 (handoff reason `surprise`) instead of letting System 1 continue from a state it
+        # did not expect. The first, model-free form: an error result. Later forms predict the outcome.
+        self.surprise = surprise
 
     # ------------------------------------------------------------------ observation
     def _observe(self, goal: str, prev: dict | None) -> tuple[Observation, dict]:
@@ -283,6 +288,14 @@ class PairController:
                 step.result = result.to_dict()
                 run.artifacts.extend(a for a in result.artifacts if a not in run.artifacts)
                 run.steps.append(step)
+                if not result.ok and self.surprise and self.arm in PAIR and not realtime and not result.terminal:
+                    step.note = _join(step.note, "surprise: the action returned an error")
+                    ended = self._pair_handoff(run, "surprise", info, judgments, compiled, obs, enc)
+                    if ended is not None:
+                        return ended
+                    refusals = finish_insist = 0
+                    last_sig = None
+                    continue
                 if audit == "after":           # non-blocking: the step has run; System 2 sees it afterwards
                     agree, *_ = self._audit(run, info, judgments, compiled, step)
                     step.note = _join(step.note, f"audit: System 2 {'agreed' if agree else 'did not agree'}")
