@@ -1,7 +1,10 @@
 # System 1 skills and a dual-process harness: design specs
 
-> Status (2026-12-07): this is the original design, amended in each file's Changes. The harness no longer uses
-> SystemOneHarness; its own contracts are `modules.md` and `s1pair/core/`. `[E]` still marks a format's origin.
+> Status (2026-12-07): this is the original design, amended in each file's Changes. Much of it is history:
+> SystemOneHarness is removed (the harness's contracts are `modules.md` and `s1pair/core/`), and skills use the
+> system1-skills v0 layout (`SKILL.md` + `system1.yaml`), not the `system1/` folder described below. What is
+> current: **[plan.md](plan.md) (start with §0, scope)**, [modules.md](modules.md), [feedback.md](feedback.md),
+> [architecture.md](architecture.md). `[E]` still marks a format's origin.
 
 Two separate projects that share four contracts.
 
@@ -87,4 +90,9 @@ Acceptance criteria: harness-spec §11, M0 and M1.
 | [contracts.md](contracts.md) | Observation, Decision, Handoff, Trace, Calibration, Ledger schemas; existing vs added fields |
 | [harness-spec.md](harness-spec.md) | Project B: what exists, architecture, trust, handoff, environments, safety boundary, improvement loop, ladder, experiment, milestones, non-goals |
 | [skill-spec.md](skill-spec.md) | Project A: draft v0 of the skill format and the definition of a reflex |
+| [plan.md](plan.md) | the current plan: scope (§0), neighbours, the cascade, feedback, build order, open decisions |
+| [modules.md](modules.md) | the module contracts of `s1pair/core/` |
+| [feedback.md](feedback.md) | graders, empirical vs preference reward, the adversary (Morphogen) |
+| [architecture.md](architecture.md) | the big picture and the environment declaration |
+| [methodology.md](methodology.md), [prior-art.md](prior-art.md), [doclabel-format.md](doclabel-format.md) | methods, related work, the doclabel format |
 | [research-world-modeler.md](research-world-modeler.md) | Research direction [R], not core: a recursive graph world model with ontologies and catalogs, as a System 1 provider, memory and workspace |

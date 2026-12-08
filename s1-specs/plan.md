@@ -4,6 +4,28 @@ Written after a design session with the user. It supersedes the build order in a
 where they differ, and replaces the first draft of architecture.md section 9 written earlier the same day.
 Tags as in the other specs: [P] proposal, [U] unverified, [R] research, **[D]** a decision for the user.
 
+## 0. Scope (the user, 2026-12-07) [P]
+
+This is an old field (reinforcement learning, cascades and learning to defer, selective prediction, dual-process
+theory, skill compilation; prior-art.md) done in a new way: with language models as System 2 and decision models as
+System 1. Nothing below is out of scope, but most of it is research to visit later, not work for the paper.
+
+**The claim the paper makes:** a skill compiles itself behind a judge it cannot edit. Its System 1 acts only where a
+calibrated, per-risk gate allows, and the share of steps that reach System 2 falls over episodes at fixed success, on
+public benchmarks. The grader it is calibrated against is declared and bound (feedback.md).
+
+| Tier | What | Where |
+|---|---|---|
+| **Core: the paper needs it** | runner, gate, calibration, sealing (done); the standard layout (done); a second public environment; the first cheap tiers (exact cache, kNN) for the headline curve; graders bound to calibrations | §7 steps 2 and 7, feedback.md §4.1 |
+| **Next: after the paper's runs** | `s1pair distill` (an existing `SKILL.md` to a System 1 skill); counterfactual replay as a labeller; the adversary contract for Morphogen; the cost model and the front | feedback.md §4.2-4.3, §2d steps 1-2 |
+| **Research, parked** | situations (§2a), searching over backends (§2c), RL backends, MORL and embedding progress (§2d beyond steps 1-2), System 2 artifacts (§2e), graph reasoning, the world modeler, voice and turn-taking (§7a), TextWorld, the browser task | each section keeps its notes; none is built until a core result asks for it |
+
+**The second environment [D]:** τ² retail (recommended: public, MIT, a written policy over bounded tools, exercises
+`distill` and an end-state grader) or Mario (§7 step 6: a second game, needs the ROM decision). One of them, not both,
+before the paper.
+
+A new idea goes into the Research row with a line saying which core result would make it worth building.
+
 ## 1. What this project is, among its neighbours
 
 The neighbours in `../` already hold most of the ideas this session arrived at. Their scopes move (the user,

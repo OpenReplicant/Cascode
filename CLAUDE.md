@@ -21,7 +21,7 @@ decided ...)". Build in this order:
 4. `s1pair watch`: the grid as text per step with actor (System 1 or System 2), confidence, hint. The user wants to watch it play.
 5. Arms: local Flash v1.3 alone, Haiku alone, the pairs; BALROG leaderboard (balrogai.com) as reference.
 
-**The plan (2026-12-06): `s1-specs/plan.md`.** This harness is the measured test bed for System 1 skills
+**The plan (2026-12-06): `s1-specs/plan.md`; its §0 (2026-12-07) sets scope: core, next, research parked.** Feedback and graders: `s1-specs/feedback.md`. This harness is the measured test bed for System 1 skills
 among the neighbours in `../` (system1-skills standard, MetaSoar, Morphogen as judge, Substrate). Headline:
 System 2 call rate over episodes as a skill compiles itself (cascade: cache, rules, kNN, decision model,
 System 2). Build order and the user's open decisions are in its sections 7-8; it overrides the list above
