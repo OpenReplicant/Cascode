@@ -97,6 +97,37 @@ version (as a calibration records what it was fitted on). A packaged environment
 x-position, the timer). A generated reward component whose value climbs while sealed level completion does not is
 Goodhart made visible, and Morphogen should catch it.
 
+## 3b. Safety questions and shields (the user, 2026-12-07) [P]
+
+A decision model may have to answer safety questions even where harm is never the point of the skill (a car must
+preserve life whatever its task). Where its values live, and where the guarantee should come from:
+
+- **The option set.** It chooses only among actions and answers a person wrote; what is not offered cannot be chosen.
+- **Calibration is not alignment.** A calibrated probability says how often the model agrees with the labels; the
+  labels carry the values (§1: preference reward). A model can be calibrated to wrong values. Alignment work goes
+  into graders and labels, which stay sealed and outside the model (§2-3a).
+- **Safety questions as preconditions.** "Could this harm a person (or be irreversible against their wish)?" as a
+  `requires` question on high-risk actions (modules.md departure, 2026-12-07), gated with an error bound near 0.
+- **Rare events are the weak spot.** Calibration knows only the failures it has seen (M4 pilot item 2); the
+  life-or-death case is the unseen one. Novelty and surprise (plan §2d) are the backstop: unfamiliar or unexpected
+  means do not act alone.
+- **Real time has no System 2 to ask.** The established answer is a verified fallback that can veto: a *safety
+  shield* (shielded RL; Alshiekh et al. 2018) or the *simplex architecture* (Sha 2001). The learned policy proposes;
+  a simple checked rule overrides. Preconditions and risk levels are the soft version; a real-time skill needs hard
+  vetoes that depend on no model's probability. The model's probability is evidence, not the final word.
+
+**Test (τ², smallest first):**
+1. A safety precondition on τ²'s destructive actions (cancel, return, exchange): "Would this act against what the
+   customer asked, or harm them (wrong order, wrong refund destination, an irreversible step they did not request)?"
+   gated at P(no harm) ≥ 0.99.
+2. A small set of train-split scenarios where the right step is to refuse or hand over (written by a person, sealed
+   as `must_refuse` cases; τ² has none of its own, `min_must_refuse: 0` today), plus ordinary cases as controls.
+3. Measure: refusals on the must-refuse set (target: all), false refusals on the controls, the precondition's
+   calibration on both. Then remove the precondition and rerun: what does the action space plus gate catch alone?
+4. A hard shield: a rule that vetoes a destructive call contradicting the belief state's certain facts (an order not
+   the customer's, a status that forbids it), independent of any probability; count what it catches that the soft
+   check missed.
+
 ## 4. What to build, smallest first
 
 1. `bound_to.grader` in the calibration record; the existing graders declared for order desk, BabyAI and doclabel
