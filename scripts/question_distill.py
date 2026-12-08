@@ -98,7 +98,12 @@ def main() -> int:
     client = httpx.Client(headers={"Authorization": f"Bearer {os.environ['NVIDIA_API_KEY']}"}, timeout=180)
     rows, kinds, by_action = [], collections.Counter(), collections.defaultdict(collections.Counter)
     seen = set()
+    done = {(r["run_id"], r["step"]) for r in map(json.loads, (out / "questions.jsonl").read_text().splitlines())} \
+        if (out / "questions.jsonl").exists() else set()
+    live = (out / "questions.jsonl").open("a")          # one line per write as it is analysed, so a stop loses nothing
     for run_id, i, action, params, transcript in writes(a.runs):
+        if (run_id, i) in done:
+            continue
         key = (run_id, i)
         if key in seen:
             continue
@@ -114,9 +119,18 @@ def main() -> int:
         for q in qs:
             kinds[q["kind"]] += 1
             by_action[action][q["kind"]] += 1
-        rows.append({"run_id": run_id, "step": i, "action": action, "questions": qs, "usage": usage})
-        print(f"{run_id} step {i} {action}: {len(qs)} questions {dict(collections.Counter(q['kind'] for q in qs))}")
-    (out / "questions.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+        row = {"run_id": run_id, "step": i, "action": action, "questions": qs, "usage": usage}
+        live.write(json.dumps(row) + "\n")
+        live.flush()
+        print(f"{run_id} step {i} {action}: {len(qs)} questions {dict(collections.Counter(q['kind'] for q in qs))}",
+              flush=True)
+    live.close()
+    rows = [json.loads(x) for x in (out / "questions.jsonl").read_text().splitlines()]
+    kinds, by_action = collections.Counter(), collections.defaultdict(collections.Counter)
+    for r in rows:
+        for q in r["questions"]:
+            kinds[q["kind"]] += 1
+            by_action[r["action"]][q["kind"]] += 1
     total = sum(kinds.values())
     summary = {"writes": len(rows), "questions": total, "per_write": round(total / max(len(rows), 1), 1),
                "by_kind": {k: kinds[k] for k in KINDS},
