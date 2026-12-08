@@ -69,8 +69,9 @@ kind: Component
 metadata:
   name: s1pair-harness
   description: >-
-    The harness code (controller, parsing, adapters, monitor). Structure only for now: to be judged by rerunning
-    fixed seeds, old against new, with no recalibration (docs/integrations/morphogen-live-monitor.md).
+    The harness code (controller, parsing, adapters, monitor). Judged offline for health: the BabyAI pair with
+    recorded policies on fixed seeds, old against new; better = more episodes run to an end without the harness
+    failing (docs/integrations/morphogen-live-monitor.md). Task success and prompts are the τ² cell's (to come).
 spec:
   type: library
   lifecycle: experimental
@@ -78,3 +79,10 @@ spec:
   system: s1pair
   morphogen:
     change: s1pair/**
+    run: PYTHONPATH=. "$S1PAIR_PYTHON" scripts/morphogen/harness_run.py
+    score: python3 scripts/morphogen/harness_score.py   # the judge's code: standard library, no harness import
+    better:
+      completed: {higher: true, min: 0.05, gain: absolute, aggregate: mean}
+    rounds: {warmup: 0, repeats: 1, max_repeats: 1}     # recorded policies: deterministic; the test is across seeds
+    timeout: 1800
+    optimizers: [worker]
