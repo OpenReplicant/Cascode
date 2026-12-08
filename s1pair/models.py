@@ -47,6 +47,11 @@ def make_s1(s1_wire: str, s1_model: str):
                                               model, headers=gateway.headers())), "B1"
     if s1_wire == "decisions":     # the Jev wire, any decision model OpenRouter serves on it
         return CostRecordingProvider(OpenRouterProvider(_key(), s1_model)), "B1"
+    if s1_model.startswith("nim/"):            # a chat LLM on NVIDIA NIM directly, key NVIDIA_API_KEY
+        key = os.environ.get("NVIDIA_API_KEY")
+        if not key:
+            raise ValueError("NVIDIA_API_KEY is not set: put it in .env and pass --env-file .env")
+        return ChatDecisionProvider(s1_model.split("/", 1)[1], key, url=NIM_CHAT), "B6"
     return ChatDecisionProvider(s1_model, _key()), "B6"      # a chat LLM prompted into the decision contract
 
 
