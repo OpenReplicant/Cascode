@@ -120,9 +120,11 @@ class DecisionService:
                 except ValueError as exc:
                     raise RequestError(str(exc)) from exc
                 return RequestEnv(obs, raw, goal or adapter_goal, env_id)
-        if not isinstance(req.get("raw"), dict) or not isinstance(req.get("observation"), dict):
-            raise RequestError('a request needs "span", or both "raw" and "observation" objects')
-        o = req["observation"]
+        if not isinstance(req.get("raw"), dict):
+            raise RequestError('a request needs "span", or a "raw" object (what the skill\'s observer reads)')
+        if req.get("observation") is not None and not isinstance(req["observation"], dict):
+            raise RequestError('"observation", when given, is an object')
+        o = req.get("observation") or {}            # optional: the skill's observer builds the state from raw
         obs = Observation(text=str(o.get("text") or ""), fields=dict(o.get("fields") or {}),
                           candidates=dict(o.get("candidates") or {}))
         return RequestEnv(obs, req["raw"], goal, str(req.get("env_id") or self.env_id))

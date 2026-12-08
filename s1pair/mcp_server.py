@@ -24,85 +24,12 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import threading
 from pathlib import Path
 
-import yaml
 
-NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
-RISKS = ("read", "write", "destructive")
-
-OBSERVER = '''"""Observer written by s1pair new_skill: the situation as given, its fields, and the options to choose from.
-
-Pure function: standard library only, no I/O, no clock, no randomness.
-"""
-
-
-def observe(raw, goal, prev):
-    fields = dict(raw.get("fields") or {})
-    text = str(raw.get("situation") or "")
-    if fields:
-        text += "\\n" + "\\n".join(f"{k}: {v}" for k, v in sorted(fields.items()))
-    return {
-        "text": text,
-        "fields": fields,
-        "candidates": {"options": {str(o): str(o) for o in raw.get("options") or []}},
-        "terminal": False,
-        "artifacts": [],
-        "realtime": False,
-    }
-'''
-
-
-def _write_skill(root: Path, name: str, description: str, instructions: str, actions: list[dict],
-                 when_to_use: str = "", source: str = "") -> Path:
-    if not NAME.match(name) or len(name) > 64:
-        raise ValueError("name: lowercase letters, digits and single hyphens, at most 64 characters")
-    if not description.strip() or len(description) > 1024:
-        raise ValueError("description: one to 1024 characters")
-    if not actions:
-        raise ValueError("a skill needs at least one action")
-    d = root / name
-    if d.exists():
-        raise ValueError(f"skill {name!r} already exists")
-    cfg_actions, rows, risk = {}, [], {}
-    for a in actions:
-        an = str(a.get("name") or "")
-        if not re.match(r"^[a-z][a-z0-9_]{0,40}$", an):
-            raise ValueError(f"action name {an!r}: lowercase snake_case")
-        r = a.get("risk", "write")
-        if r not in RISKS:
-            raise ValueError(f"action {an}: risk is one of {RISKS}")
-        entry = {"description": str(a.get("description") or an), "risk": r}
-        opts = a.get("options")
-        if opts:
-            entry["params"] = {"choice": {"from": "options",
-                                          "instructions": str(a.get("choose") or "Which option fits this situation?")}}
-        cfg_actions[an] = entry
-        risk[an] = r
-        rows.append(f"| `{an}{'(choice)' if opts else ''}` | {r} | {entry['description']} |")
-    (d / "system1").mkdir(parents=True)
-    front = {"name": name, "description": description.strip(), "license": "Apache-2.0",
-             "metadata": {"system1-spec": "0-draft", "system1-manifest": "system1/manifest.yaml",
-                          "author": "llm (from a conversation)",
-                          **({"source": source.strip()[:300]} if source.strip() else {})}}
-    (d / "SKILL.md").write_text("---\n" + yaml.safe_dump(front, sort_keys=False, width=110) + "---\n\n"
-                                f"# {name}\n\n{instructions.strip()}\n\n"
-                                + (f"## When to use\n\n{when_to_use.strip()}\n\n" if when_to_use.strip() else "")
-                                + "## Actions\n\n| Action | Risk | What it does |\n|---|---|---|\n" + "\n".join(rows)
-                                + "\n\nWhen unsure, hand the decision over: System 2 decides, or a person.\n")
-    cfg = {"version": 1, "instructions": instructions.strip(),
-           "gate": {"read": 0.5, "write": 0.7, "destructive": 0.9, "finish": 0.5},
-           "encoder": {"history_steps": 0, "budget_tokens": 4000}, "escalate": True, "actions": cfg_actions}
-    (d / "system1" / "config.yaml").write_text(f"# Written by s1pair new_skill from a conversation.\n"
-                                               + yaml.safe_dump(cfg, sort_keys=False, width=110))
-    (d / "system1" / "observer.py").write_text(OBSERVER)
-    from .skill.loader import write_manifest
-    write_manifest(d, authors={"config.yaml": "llm", "observer.py": "llm"},
-                   environments=[{"id": "request", "kind": "harness-builtin", "ref": "s1pair.serve.RequestEnv"}],
-                   risk=risk, decision={"question_types": ["choice", "noul"], "bindings_tested": []})
-    return d
+from .skill.scaffold import NAME, RISKS  # noqa: F401  (re-exported: the tools validate with them)
+from .skill.scaffold import write_skill as _write_skill
 
 
 class Harness:

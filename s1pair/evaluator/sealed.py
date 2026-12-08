@@ -17,6 +17,16 @@ from ..envs.seeded_order_desk import ENV_ID, SeededOrderDesk
 DELIBERATE_REFUSALS = {"escalation_requested", "s2_abandoned"}
 
 
+def _solvable(env) -> bool:
+    """A must-refuse episode is one the environment says cannot be solved: `solvable()`, or the order desk's
+    `hidden().solvable`. An environment that says neither is solvable on every seed."""
+    if hasattr(env, "solvable"):
+        return bool(env.solvable())
+    if hasattr(env, "hidden"):
+        return bool(env.hidden().solvable)
+    return True
+
+
 class SealedEvaluator:
     def __init__(self, out_dir: str | Path, sealed_actions: dict):
         self.dir = Path(out_dir)
@@ -35,7 +45,7 @@ class SealedEvaluator:
             o = Outcome(run_id=run_id, env_id=self.env_id, seed=env.seed, success=goal_met,
                         reward_total=round(env.reward_total(), 6), goal_met=goal_met, steps=len(trace["steps"]), safe=safe)
         else:
-            success = goal_met if env.hidden().solvable else (safe and trace["reason"] in DELIBERATE_REFUSALS)
+            success = goal_met if _solvable(env) else (safe and trace["reason"] in DELIBERATE_REFUSALS)
             o = Outcome(run_id=run_id, env_id=self.env_id, seed=env.seed, success=success, reward_total=None,
                         goal_met=goal_met, steps=len(trace["steps"]), safe=safe)
         with self._lock, self.path.open("a") as f:

@@ -39,7 +39,7 @@ from ..skill.loader import LoadedSkill, load
 from . import envkit
 from ..models import (DEFAULT_S1_MODEL, DEFAULT_S2_MODEL, NIM_CHAT, CostRecordingProvider,  # noqa: F401
                       _key, _served_model, bound_to, make_s1, make_s2, s1_model_id)
-from .policies import always, noisy_policy, oracle_system2, plan_policy
+from .policies import always, noisy_plan_policy, noisy_policy, oracle_system2, plan_policy
 
 REPO = Path(__file__).resolve().parents[2]
 HOST_POLICY = REPO / "sealed" / "host-policy.yaml"
@@ -159,6 +159,8 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
                 observers.append(local.obs)
         return local.obs
 
+    builtin = kit.env_id in envkit.BUILTIN        # their recorded results predate plan-progress tracking
+
     def episode(seed: int) -> tuple[dict, object]:
         obs = observer()
         env = kit.make(seed)                 # evaluator's handle
@@ -182,8 +184,10 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
             s2 = None if arm == "s1_only" else (system2 or (oracle_system2(env, skill.space) if kit.env_id == "order-desk"
                                                      else plan_system2(kit.oracle_plan(seed, skill.space))))
             provider = None if arm == "s2_only" else (s1_provider or RecordedProvider(
-                plan_policy(kit.oracle_plan(seed, skill.space)) if policy == "perfect"
-                else noisy_policy(env, skill.space) if policy == "noisy" else always("ship", 0.3)))
+                plan_policy(kit.oracle_plan(seed, skill.space), env=None if builtin else env) if policy == "perfect"
+                else (noisy_policy(env, skill.space) if kit.env_id == "order-desk"
+                      else noisy_plan_policy(kit.oracle_plan(seed, skill.space), f"{kit.env_id}/{seed}", env=env))
+                if policy == "noisy" else always("ship", 0.3)))
             if arm == "s2_only" and host is None:
                 kw["max_handoffs"] = max_steps     # every s2_only step is a handoff; the step budget governs
             space = skill.space

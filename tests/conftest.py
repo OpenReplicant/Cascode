@@ -28,7 +28,7 @@ def _offline(monkeypatch):
     yield
 
 
-# Tests over 1 s, marked `slow` in one place: `pytest -m "not slow"` is the quick check (about 35 s, against 2 min 20 s).
+# Tests over 1 s, marked `slow` in one place: `pytest -m "not slow"` is the quick check (about 35 s, against about 3 min).
 SLOW = {
     "test_m3_trust.py": None,                       # its fixtures label and calibrate 100 traces
     "test_babyai_skill.py": {"test_s2_only_is_not_capped_by_the_handoff_budget",

@@ -81,7 +81,9 @@ def test_bad_requests_are_refused_without_deciding(make):
     with pytest.raises(RequestError):
         svc.decide({"span": dict(SPAN, start=40, end=50)})
     with pytest.raises(RequestError):
-        svc.decide({"raw": {}})
+        svc.decide({"raw": "not an object"})
+    with pytest.raises(RequestError):
+        svc.decide({"raw": {}, "observation": "not an object"})
     with pytest.raises(RequestError):
         svc.outcome({"episode_id": "nope", "label_source": "human", "label": "wrong"})
     with pytest.raises(RequestError):

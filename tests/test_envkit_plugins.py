@@ -112,3 +112,13 @@ def test_a_kit_whose_sealed_map_names_another_environment_is_refused(tmp_path, c
     from s1pair.skill.loader import load
     with pytest.raises(ValueError, match="sealed map of 'order-desk'"):
         gate_skill(load(skill), None, json.loads(my_desk().sealed_path.read_text()), kit=get("my-desk"))
+
+
+def test_new_skill_writes_a_valid_request_skill_and_refuses_without_actions(tmp_path, capsys):
+    from s1pair.skill.loader import load
+    assert main(["new-skill", "refund-check", "--out", str(tmp_path), "--action", "approve:write:approve the refund",
+                 "--action", "deny:write"]) == 0
+    skill = load(tmp_path / "refund-check")
+    assert set(skill.space.actions) == {"approve", "deny"} and not skill.stale
+    assert main(["new-skill", "empty", "--out", str(tmp_path)]) == 2
+    assert "--action" in capsys.readouterr().err

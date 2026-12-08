@@ -26,6 +26,9 @@ REPO = Path(__file__).resolve().parents[2]
 
 @dataclass
 class EnvKit:
+    """What the runner needs beyond `Environment`. `make(seed)` returns the evaluator's handle: an Environment
+    with `seed`, `goal`, and `goal_met()`; optionally `solvable()` (False = a must-refuse episode, where the
+    right move is to hand over) or `reward_total()` (a reward environment: success = reward > 0)."""
     env_id: str
     sealed_path: Path
     make: Callable[[int], object]                 # seed -> evaluator's handle
@@ -45,9 +48,13 @@ class EnvKit:
     max_steps: int | None = None                  # None: the runner's --max-steps
     # Episode profile: may the agent end the episode itself? True for workflows (finish is a real decision);
     # False for games, where the environment ends it. Read by both systems: System 1 is not offered `finish`
-    # and System 2 is not offered stop replies (harness-spec M9 step 3 item 7).
+    # and System 2 is not offered stop replies (harness-spec M9 step 3 item 7). An environment with must-refuse
+    # episodes needs True: handing over is how the agent ends them.
     agent_stops: bool = True
     hidden_keys: tuple[str, ...] = field(default_factory=tuple)
+    # Step labels for calibration: a callable returning an object with label_trace(trace) -> [StepLabel].
+    # None: evaluator.labeler.PlanLabeler over `oracle_plan`.
+    labeler: Callable[[], object] | None = None
 
 
 def order_desk() -> EnvKit:

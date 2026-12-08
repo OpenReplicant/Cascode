@@ -90,12 +90,23 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument("--host-policy", default=None)
     v.add_argument("--out", default="runs/serve")
     v.add_argument("--host", default="127.0.0.1")
-    v.add_argument("--port", type=int, default=8095)
+    v.add_argument("--port", type=int, default=8095, help="default 8095")
     v.add_argument("--env-file", default=None)
+    ns = sub.add_parser("new-skill", help="write a new skill: from an environment's sealed map and oracle (--env), "
+                                          "or a request skill from --action flags")
+    ns.add_argument("name")
+    ns.add_argument("--env", default=None, help="environment id (see `s1pair envs`)")
+    ns.add_argument("--action", action="append", default=[], metavar="NAME:RISK[:DESCRIPTION]",
+                    help="a request skill's actions (without --env)")
+    ns.add_argument("--description", default=None)
+    ns.add_argument("--instructions", default=None, help="how to decide, in plain words (the reflex's instructions)")
+    ns.add_argument("--out", default="skills", help="the folder the skill is written into (default: skills)")
     sub.add_parser("envs", help="list the environments the runner can drive, and where each comes from")
     s = sub.add_parser("schemas", help="write the c0 JSON Schemas")
     s.add_argument("--out", default="schemas/c0")
     a = ap.parse_args(argv)
+    if a.cmd == "new-skill":
+        return _new_skill(a)
     if a.cmd == "envs":
         from .experiment.envkit import available
         for name, source in sorted(available().items()):
@@ -148,10 +159,59 @@ def _label(a) -> int:
     from .skill.loader import load
     from .experiment.envkit import for_skill
     skill = load(a.skill)
-    risk = {n: x["risk"] for n, x in json.loads(for_skill(skill).sealed_path.read_text())["actions"].items()}
+    kit = for_skill(skill)
+    risk = {n: x["risk"] for n, x in json.loads(kit.sealed_path.read_text())["actions"].items()}
     for d in a.runs:
-        print(d, json.dumps(label_run_dir(d, skill.space, risk)))
+        print(d, json.dumps(label_run_dir(d, skill.space, risk, kit)))
     return 0
+
+
+def _new_skill(a) -> int:
+    from .skill.scaffold import cases_from_oracle, write_skill
+    description = a.description or f"Decides the next step in {a.env or a.name}, and hands over when unsure."
+    instructions = a.instructions or "Choose the action that moves toward the goal. When the situation is unclear " \
+                                     "or the goal cannot be met safely, escalate."
+    try:
+        if a.env:
+            from .core import ActionSpace
+            from .experiment.envkit import get
+            kit = get(a.env)
+            sealed = json.loads(kit.sealed_path.read_text())
+            actions = [{"name": n, "risk": x["risk"], "params": list(x.get("params") or []),
+                        "description": x.get("description") or n.replace("_", " ")}
+                       for n, x in sealed["actions"].items()]
+            space = ActionSpace.from_dict({"instructions": instructions, "actions": {
+                x["name"]: {"risk": x["risk"], "description": x["description"],
+                            **({"params": {p: {"from": p} for p in x["params"]}} if x["params"] else {})}
+                for x in actions}})
+            seeds = range(kit.sample_seeds.start, kit.sample_seeds.start + 200)
+            cases = cases_from_oracle(kit.env_id, seeds, kit.goal_for_seed, kit.oracle_plan, space)
+            d = write_skill(Path(a.out), a.name, description, instructions, actions,
+                            environment={"id": kit.env_id, "kind": "plugin", "ref": available_ref(kit.env_id)},
+                            cases=cases, author="s1pair new-skill")
+        else:
+            if not a.action:
+                print("refused: give --env ID, or one --action NAME:RISK[:DESCRIPTION] per action", file=sys.stderr)
+                return 2
+            actions = []
+            for spec in a.action:
+                name, _, rest = spec.partition(":")
+                risk, _, desc = rest.partition(":")
+                actions.append({"name": name, "risk": risk or "write", "description": desc or name})
+            d = write_skill(Path(a.out), a.name, description, instructions, actions, author="s1pair new-skill")
+    except ValueError as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 2
+    print(f"wrote {d}: SKILL.md, system1/ (config, observer, manifest"
+          + (", triggers, evals/cases.jsonl" if a.env else "") + "). Read them, edit, then check with:")
+    print(f"  s1pair run --arm s1_only --skill {d} --seeds 0-9 --policy perfect --out runs/{a.name}-check"
+          if a.env else f"  agentskills validate {d}")
+    return 0
+
+
+def available_ref(env_id: str) -> str:
+    from .experiment.envkit import available
+    return available().get(env_id, "")
 
 
 def _calibrate(a) -> int:

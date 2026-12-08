@@ -5,6 +5,7 @@ steps it is unsure of to a **System 2** LLM. Skills follow the System 1 skills s
 (`SKILL.md`) plus a `system1/` folder that declares the reflex: its actions with a risk level each, its observer,
 its questions and its calibration.
 
+- **Start here: `docs/tutorial.md`**, your first skill on your own environment, offline in a few seconds.
 - Design: `s1-specs/` (start at `s1-specs/README.md`; the contracts are `contracts.md` and `modules.md`).
 - Results: `results/`, and how to rerun each one: `REPRODUCE.md`.
 - License: MIT (`LICENSE`). `tests/upstream_policy.py` is Apache-2.0, copied from SystemOneHarness's tests.
@@ -13,7 +14,7 @@ its questions and its calibration.
 
 ```sh
 uv venv .venv -p 3.12 && uv pip install -p .venv -e ".[dev,claude,babyai]"
-.venv/bin/pytest -q                 # offline: sockets blocked, no keys (about 2 min 20 s)
+.venv/bin/pytest -q                 # offline: sockets blocked, no keys (about 3 min)
 .venv/bin/pytest -q -m "not slow"   # the quick check (about 35 s)
 ```
 
@@ -33,9 +34,9 @@ Extras: `serve` (HTTP), `mcp` (MCP server), `claude` (Claude as System 2 through
 Arms: `s1_only`, `s2_only`, `pair_step` (System 2 takes the refused step, System 1 resumes),
 `pair_hint` (System 2 leaves a hint for the next System 1 steps).
 
-### Add an environment
+### Add an environment, then a skill for it
 
-No change to this repo. Write an `Environment` (`s1pair.core.env`: `reset`, `observe`, `execute`, `raw`, `close`)
+No change to this repo; `docs/tutorial.md` walks through it with `examples/ticket-triage`. Write an `Environment` (`s1pair.core.env`: `reset`, `observe`, `execute`, `raw`, `close`)
 and an `EnvKit` (`s1pair/experiment/envkit.py`: how to make an episode from a seed, its public view, its oracle,
 its sealed action map), then declare it in your own package:
 
@@ -47,6 +48,10 @@ my-env = "my_package.s1:kit"      # a callable returning EnvKit(env_id="my-env",
 `s1pair envs` lists what is installed. A skill picks its environment by id in `system1/manifest.yaml`
 (`environments`), and its triggers and eval cases name the same id. In a notebook or test,
 `envkit.register("my-env", factory)` does the same for one process. Ids are unique; a clash is an error.
+
+`s1pair new-skill NAME --env my-env` writes the skill: actions from your sealed map, triggers naming your
+environment, eval cases from your oracle. Without `--env`, `--action NAME:RISK` writes a request skill for
+`serve` or `mcp`.
 
 ### Calibration
 
@@ -117,6 +122,7 @@ Edges and test bed:
 | `s1pair/evaluator/` | the sealed side: oracles, step labels, outcomes (the only code that sees reward or `goal_met`) |
 | `s1pair/experiment/` | runner, arms grid, BALROG's own agent loop for reference |
 | `skills/` | `order-desk`, `babyai`, `doclabel` |
+| `examples/ticket-triage/` | the tutorial's environment, a package of its own |
 | `plugin/` | the `system1-skills` Agent Skill, for an agent that grows skills |
 | `sealed/` | host-owned: the sealed action map and host policy |
 | `scripts/` | the local decision server, studies, `collect_results.py` |

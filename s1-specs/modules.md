@@ -203,6 +203,30 @@ The user asked how this works as a developer framework; the first gap was that a
 6. Found on the way, and right as it is: a skill names its environment in three places (manifest, triggers, eval
    cases), and contract tests 1 and 5 refuse a skill whose copies disagree.
 
+### 2026-12-07: the scaffold and the tutorial
+
+`s1pair new-skill` and `docs/tutorial.md`, with `examples/ticket-triage` (its own package, found by entry point)
+and `tests/test_tutorial.py`, which runs the tutorial as written. Building them found five places where a plugin
+environment did not work, now fixed:
+1. **The scaffold** (`s1pair/skill/scaffold.py`, moved out of the MCP server, which uses it): for `--env`, actions
+   and risks come from the sealed map, triggers name the environment, and eval cases come from the oracle (at least
+   4 must-refuse when the seeds hold them, and 3 anti-trigger cases from another environment id).
+2. **Step labels** for any environment: `PlanLabeler` over the kit's oracle plan, or the kit's own `labeler`.
+   Conservative where the task has more than one right path.
+3. **Must-refuse** for any environment: the sealed evaluator reads `solvable()`, or the order desk's
+   `hidden().solvable`; neither means solvable on every seed. Such an environment needs `agent_stops=True`.
+4. **Offline policies** for any environment: `noisy_plan_policy`. Mistakes are another action, or (half the time)
+   the right action with a wrong parameter; without the second kind, a routing task never routes wrong and
+   calibration has nothing to measure. Both replay policies now advance their plan only when the environment
+   changed (a refused step used to advance it, so the next answer was `finish`). Built-in environments keep the
+   old replay so their recorded results stay comparable.
+5. **`serve` requests** need only `raw`; `observation` is optional. The skill's observer builds the state from `raw`
+   anyway.
+
+The tutorial's result on 200 test tickets (noisy System 1, oracle System 2): uncalibrated alone 164 with 7 wrong
+routes run; calibrated alone 100 with none; calibrated pair 190 with none. Calibration needed 4,000 dev episodes;
+from 1,000 the held-back bound (3.4%) stays above the 3% target and the gate stays shut.
+
 ## 10. The line: the module and its edges (2026-12-07)
 
 The user: keep this "scoped down ... so it can drop into other projects". The module is small; everything else is an

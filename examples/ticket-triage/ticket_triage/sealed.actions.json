@@ -1,0 +1,7 @@
+{
+ "env_id": "ticket-triage",
+ "source": "s1pair tutorial (docs/tutorial.md)",
+ "actions": {
+  "route": {"params": ["team"], "risk": "write"}
+ }
+}

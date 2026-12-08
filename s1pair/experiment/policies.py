@@ -33,19 +33,46 @@ def _fill(questions: dict, answers: dict) -> dict:
     return answers
 
 
-def plan_policy(plan: list[tuple[str, dict]] | None, p: float = 0.97) -> Policy:
-    """Replays a plan (from the oracle) as confident answers; no plan -> escalate at once."""
+class _Progress:
+    """Advances a replayed plan only when the environment changed since the last decision (a refused or failed
+    step leaves it as it was). Without an environment, every decision advances (the order desk's tests)."""
+
+    def __init__(self, env):
+        self.env, self.last, self.pending = env, None, False
+
+    def advance(self, queue: list) -> None:
+        if self.env is None:
+            return
+        now = json.dumps(self.env.raw(), sort_keys=True, default=str)
+        if self.pending and now != self.last and queue:
+            queue.pop(0)
+        self.last, self.pending = now, False
+
+    def took(self, queue: list) -> None:
+        if self.env is None:
+            queue.pop(0)
+        else:
+            self.pending = True
+
+
+def plan_policy(plan: list[tuple[str, dict]] | None, p: float = 0.97, env=None) -> Policy:
+    """Replays a plan (from the oracle) as confident answers; no plan -> escalate at once. `env`: advance only
+    when the environment changed (see `_Progress`)."""
     queue = list(plan) if plan is not None else None
+    progress = _Progress(env)
 
     def policy(state: dict, questions: dict) -> dict:
         crit = questions["next_action"]["criteria"]
+        if queue is not None:
+            progress.advance(queue)
         if queue is None:
             return _fill(questions, {"next_action": choice_answer(crit, "escalate", p),
                                      "goal_reached": {"type": "noul", "noul": 0.02}})
         if not queue:
             return _fill(questions, {"next_action": choice_answer(crit, "finish", p),
                                      "goal_reached": {"type": "noul", "noul": 0.98}})
-        action, params = queue.pop(0)
+        action, params = queue[0]
+        progress.took(queue)
         a = {"next_action": choice_answer(crit, action, p), "goal_reached": {"type": "noul", "noul": 0.02}}
         for pname, value in params.items():
             key = f"{action}__{pname}"
@@ -108,6 +135,54 @@ def noisy_policy(env, space, error_rate: float = 0.15, seed: int = 0) -> Policy:
             key = f"{pick}__{pname}"
             if key in questions and value in questions[key]["criteria"]:
                 a[key] = choice_answer(questions[key]["criteria"], value, conf)
+        return _fill(questions, a)
+
+    return policy
+
+
+def noisy_plan_policy(plan: list[tuple[str, dict]] | None, key: str, error_rate: float = 0.15, env=None) -> Policy:
+    """`noisy_policy` for any environment with an oracle plan (plugin environments): replays the plan, and with
+    probability `error_rate` makes a mistake instead: another offered action, or (half the time, when the action
+    has parameters) the right action with a wrong value. Same confidence ranges:
+    right U(0.55, 1.0), wrong U(0.35, 0.9); with a hint, no mistake at U(0.9, 1.0). `key` seeds the noise."""
+    import random
+
+    rng = random.Random(f"noisy-plan/{key}/{error_rate}")
+    queue = list(plan) if plan is not None else None
+    progress = _Progress(env)
+
+    def policy(state: dict, questions: dict) -> dict:
+        crit = questions["next_action"]["criteria"]
+        if queue is not None:
+            progress.advance(queue)
+        if queue is None:
+            pick, params = "escalate", {}
+        elif not queue:
+            pick, params = "finish", {}
+        else:
+            pick, params = queue[0]
+        hinted = bool((state.get("memory") or {}).get("hint"))
+        wrong = rng.random() < error_rate and not hinted
+        others = [k for k in crit if k != pick]
+        # a mistake is another action, or the right action with another value for one parameter
+        slips = [(pick, pn, v) for pn, val in params.items() if f"{pick}__{pn}" in questions
+                 for v in questions[f"{pick}__{pn}"]["criteria"] if v != val]
+        if wrong and slips and (not others or rng.random() < 0.5):
+            _, pn, v = rng.choice(slips)
+            params = {**params, pn: v}
+        elif wrong and others:
+            pick = rng.choice(others)
+            params = {key.split("__", 1)[1]: rng.choice(list(q["criteria"]))
+                      for key, q in questions.items() if key.startswith(f"{pick}__") and q["type"] == "choice"}
+        elif queue:
+            progress.took(queue)
+        conf = rng.uniform(0.9, 1.0) if hinted else rng.uniform(0.35, 0.9) if wrong else rng.uniform(0.55, 1.0)
+        a = {"next_action": choice_answer(crit, pick, conf) if pick in crit else choice_answer(crit, next(iter(crit)), conf),
+             "goal_reached": {"type": "noul", "noul": 0.98 if pick == "finish" else 0.02}}
+        for pname, value in params.items():
+            k = f"{pick}__{pname}"
+            if k in questions and value in questions[k]["criteria"]:
+                a[k] = choice_answer(questions[k]["criteria"], value, conf)
         return _fill(questions, a)
 
     return policy

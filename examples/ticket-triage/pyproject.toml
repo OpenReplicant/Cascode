@@ -1,0 +1,18 @@
+[project]
+name = "ticket-triage"
+version = "0.1.0"
+description = "Tutorial environment for s1pair: route support tickets, and hand over the ones a person must see."
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = ["s1pair"]
+
+# This line is the whole integration: s1pair finds the environment by its id.
+[project.entry-points."s1pair.environments"]
+ticket-triage = "ticket_triage:kit"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.package-data]
+ticket_triage = ["sealed.actions.json"]
