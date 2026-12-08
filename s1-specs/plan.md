@@ -20,9 +20,10 @@ public benchmarks. The grader it is calibrated against is declared and bound (fe
 | **Next: after the paper's runs** | `s1pair distill` (an existing `SKILL.md` to a System 1 skill); counterfactual replay as a labeller; the adversary contract for Morphogen; the cost model and the front | feedback.md §4.2-4.3, §2d steps 1-2 |
 | **Research, parked** | situations (§2a), searching over backends (§2c), RL backends, MORL and embedding progress (§2d beyond steps 1-2), System 2 artifacts (§2e), graph reasoning, the world modeler, voice and turn-taking (§7a), TextWorld, the browser task | each section keeps its notes; none is built until a core result asks for it |
 
-**The second environment [D]:** τ² retail (recommended: public, MIT, a written policy over bounded tools, exercises
-`distill` and an end-state grader) or Mario (§7 step 6: a second game, needs the ROM decision). One of them, not both,
-before the paper.
+**The second environment, decided 2026-12-07 (the user):** τ² retail first, with a NIM model (design:
+[tau2-retail.md](tau2-retail.md)). Then Mario, with a different purpose: to prove that System 2 can change the
+environment's observers and controllers (choose vision components or any other tool), not only decide steps. The
+user will supply the ROM.
 
 A new idea goes into the Research row with a line saying which core result would make it worth building.
 
