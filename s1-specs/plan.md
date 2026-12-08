@@ -373,6 +373,41 @@ keyboard"?), another by a decision model or a classifier, and the rest stay with
   check how many are rules over the transcript, how many are id lookups, and how many need judgment. That share is the
   ceiling on what can leave System 2.
 
+## 2c-bis. Integration routes: implementation options, one measured (the user, 2026-12-08) [P]
+
+Two ways to put Cascode into a system. Both are implementation options with different trade-offs; **the paper
+measures one: Cascode owns the loop.**
+
+| | **A: Cascode owns the loop** (built; measured) | **B: Cascode hooks into a harness's loop** (option) |
+|---|---|---|
+| Tools and actions | declared by the skill | the harness's |
+| Gate coverage | every step | where the harness asks (ACP `session/request_permission`) or a hook fires |
+| Outcomes | Cascode's (labels, `record_outcome`, events) | none in ACP, UHP, A2A or AG-UI |
+| Fits | declared-action tasks: τ², BabyAI, order desk, live services behind gates | open-ended work in a person's interactive session (coding) |
+
+**A: the System 2 executor slot.** System 2 is a headless call: a packet in, a c0 `HandoffResponse` out. Adapters,
+each an option: model APIs (NIM today), Claude Code headless (Agent SDK, `--s2-model claude-code/...`, today),
+`codex exec`, `gemini -p`, any UHP server (HarnessRouter Community Edition). **Confined:** an agent harness used as
+System 2 gets no tools or read-only ones, an empty config and working directory, and only its reply is used;
+otherwise it acts outside the gate. For UHP: `disabledTools` and narrowing per-request grants.
+
+**B: a hook contract of Cascode's own** (prompt, before tool, after tool, stop; decisions allow, deny, rewrite,
+ask) with adapters: ACP first (one adapter for Gemini CLI, OpenCode, Copilot CLI natively, Claude and Codex via
+adapters; its gate is optional for the agent), native hooks for full coverage (Claude Code, Codex, Gemini CLI,
+Cline). Stage 1 of the trigger hook (§2c) is the first piece of this route.
+
+**Protocols checked 2026-12-08** (docs read; details in prior-art.md): UHP runs whole tasks on harnesses, sees
+tool calls only after they run, no hooks, no gate; ACP has the only client-side tool gate; AG-UI gates by a draft
+interrupt; A2A keeps tools opaque. None has an outcome message. Proposals after real use: to ACP, client-edited
+tool input and an outcome message.
+
+**Fallback (the user):** if HarnessRouter Community Edition does not work out, Cascode becomes a UHP server
+itself, serving each LLM harness as a base the way it does (UHP's "facade" pattern; conformance classes Core,
+Extended, Full), with the cascade deciding when a task needs the expensive harness at all.
+
+Built order: route A's executor adapters as needed by experiments; route B after Morphogen 8g, starting from the
+trigger hook.
+
 ## 2d. Reward, feedback and credit assignment: a space to search, not one choice (the user, 2026-12-06) [P]
 
 **Why.** Today the harness learns from per-step labels (oracle, gold, System 2) and keeps reward sealed. That suits
