@@ -302,7 +302,11 @@ x-s1pair:
     modify_pending_order_payment:
       description: modify pending order payment
       requires:
-        confirmed: 'Has the customer, in their latest message, explicitly said yes to this exact modify pending order payment, after the agent listed its details (order, items, payment, address)? Answer no if they have not been asked yet, hesitated, or asked for something else.'
+        confirmed: Has the customer, in their latest message, explicitly said yes to this exact modify pending order
+          payment, after the agent listed its details (order, items, payment, address)? Answer no if they have not
+          been asked yet, hesitated, or asked for something else.
+        order_ok: Has the tool output shown that this order is pending and belongs to the user whose identity was
+          verified? Answer no if either has not been shown.
       params:
         order_id:
           from: order_id
@@ -313,7 +317,11 @@ x-s1pair:
     modify_pending_order_address:
       description: modify pending order address
       requires:
-        confirmed: 'Has the customer, in their latest message, explicitly said yes to this exact modify pending order address, after the agent listed its details (order, items, payment, address)? Answer no if they have not been asked yet, hesitated, or asked for something else.'
+        confirmed: Has the customer, in their latest message, explicitly said yes to this exact modify pending order
+          address, after the agent listed its details (order, items, payment, address)? Answer no if they have not
+          been asked yet, hesitated, or asked for something else.
+        order_ok: Has the tool output shown that this order is pending and belongs to the user whose identity was
+          verified? Answer no if either has not been shown.
       params:
         order_id:
           from: order_id
@@ -347,7 +355,9 @@ x-s1pair:
     modify_user_address:
       description: modify user address
       requires:
-        confirmed: 'Has the customer, in their latest message, explicitly said yes to this exact modify user address, after the agent listed its details (order, items, payment, address)? Answer no if they have not been asked yet, hesitated, or asked for something else.'
+        confirmed: Has the customer, in their latest message, explicitly said yes to this exact modify user address,
+          after the agent listed its details (order, items, payment, address)? Answer no if they have not been asked
+          yet, hesitated, or asked for something else.
       params:
         user_id:
           from: user_id
@@ -381,7 +391,11 @@ x-s1pair:
     modify_pending_order_items:
       description: modify pending order items
       requires:
-        confirmed: 'Has the customer, in their latest message, explicitly said yes to this exact modify pending order items, after the agent listed its details (order, items, payment, address)? Answer no if they have not been asked yet, hesitated, or asked for something else.'
+        confirmed: Has the customer, in their latest message, explicitly said yes to this exact modify pending order
+          items, after the agent listed its details (order, items, payment, address)? Answer no if they have not
+          been asked yet, hesitated, or asked for something else.
+        order_ok: Has the tool output shown that this order is pending and belongs to the user whose identity was
+          verified? Answer no if either has not been shown.
       params:
         order_id:
           from: order_id
@@ -400,7 +414,11 @@ x-s1pair:
     cancel_pending_order:
       description: cancel pending order
       requires:
-        confirmed: 'Has the customer, in their latest message, explicitly said yes to this exact cancel pending order, after the agent listed its details (order, items, payment, address)? Answer no if they have not been asked yet, hesitated, or asked for something else.'
+        confirmed: Has the customer, in their latest message, explicitly said yes to this exact cancel pending order,
+          after the agent listed its details (order, items, payment, address)? Answer no if they have not been asked
+          yet, hesitated, or asked for something else.
+        order_ok: Has the tool output shown that this order is pending and belongs to the user whose identity was
+          verified? Answer no if either has not been shown.
       params:
         order_id:
           from: order_id
@@ -413,7 +431,11 @@ x-s1pair:
     exchange_delivered_order_items:
       description: exchange delivered order items
       requires:
-        confirmed: 'Has the customer, in their latest message, explicitly said yes to this exact exchange delivered order items, after the agent listed its details (order, items, payment, address)? Answer no if they have not been asked yet, hesitated, or asked for something else.'
+        confirmed: Has the customer, in their latest message, explicitly said yes to this exact exchange delivered
+          order items, after the agent listed its details (order, items, payment, address)? Answer no if they have
+          not been asked yet, hesitated, or asked for something else.
+        order_ok: Has the tool output shown that this order is delivered and belongs to the user whose identity
+          was verified? Answer no if either has not been shown.
       params:
         order_id:
           from: order_id
@@ -432,7 +454,11 @@ x-s1pair:
     return_delivered_order_items:
       description: return delivered order items
       requires:
-        confirmed: 'Has the customer, in their latest message, explicitly said yes to this exact return delivered order items, after the agent listed its details (order, items, payment, address)? Answer no if they have not been asked yet, hesitated, or asked for something else.'
+        confirmed: Has the customer, in their latest message, explicitly said yes to this exact return delivered
+          order items, after the agent listed its details (order, items, payment, address)? Answer no if they have
+          not been asked yet, hesitated, or asked for something else.
+        order_ok: Has the tool output shown that this order is delivered and belongs to the user whose identity
+          was verified? Answer no if either has not been shown.
       params:
         order_id:
           from: order_id
@@ -462,6 +488,9 @@ x-s1pair:
     skill_md_sha256: 5cf44756b303051266919217c1076543a81baec9db3e9f0811e130e991cf31ff
     files:
       evals/cases.jsonl: cb06fca68d91d91ab510d0531d16028fb1acd3fd60d956bb97a1a5ded900b7ce
+      graph/client.yaml: f292452c730a92e3a5f908d32ac417c7e4a7100bf24ad4991efc67f7fe622f9e
+      graph/map.yaml: a55614d7608eefaedb7939102557c5bc5bf6d49768fbd36162dc1ed0dedb72c7
+      graph/queries.yaml: b351b52518248e381262207ae9096611708aaa96ce2edfc30dd6a9b8c61d91d9
       observers/next-action.s1pair.yaml: e5ebda824d6ebd43ffe16bb78a6897662f7487c94b033297a29480e07312d262
       observers/state.py: f19ad9ab54cb15a837c01e0c8f42ef58039fe94be6abff3de5720d41f5e8758e
       scripts/act.py: eedddfd87869553b243af3f1c472b10a3f79fcba6c1de4e6eb582e543de04615

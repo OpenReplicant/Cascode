@@ -113,3 +113,11 @@ so the adapter, labeller and runner are tested with sockets blocked.
     environment's `remember()`; the τ² belief field shows them under `customer`, marked as about the latest customer
     message or an earlier one (a confirmation goes stale once the customer speaks again). Uncertain beliefs, unlike
     the tool-result facts beside them.
+14. **Graph first (plan §2c "questions become queries"; skill-graph.md).** τ²'s six order writes also `require`
+    `order_ok` (the order is in the status the write needs and belongs to the verified user), a policy rule over
+    certain facts. The skill ships it as a registered SPARQL query in a graphboard map (`skills/tau2-retail/graph/`,
+    pinned), with a `known` guard so a missing fact leaves the question to the decision model instead of answering
+    no. `S1PAIR_GRAPH_URL` wraps System 1 in `GraphFirst` (`s1pair/bindings/graph_first.py`): the chosen action's
+    preconditions go to graphboard (`POST <map>/v1/systemone`, state carrying this step's certain facts from the
+    environment's `facts()`), the rest to the decider; graph answers carry `source: graph`. Checked against
+    graphboard f32c90f: pending+owner yes, delivered no, identity missing left out; 8 ms after the first call.

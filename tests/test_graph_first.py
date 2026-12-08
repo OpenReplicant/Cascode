@@ -1,0 +1,52 @@
+"""Graph first (bindings/graph_first.py): preconditions go to a graph before the decider; what it leaves out goes on."""
+import json
+
+import httpx
+
+from s1pair.bindings.graph_first import GraphFirst
+from s1pair.core import RecordedDecider
+
+QS = {"next_action": {"type": "choice", "criteria": {"cancel": "c", "look": "l"}},
+      "cancel__order_id": {"type": "choice", "criteria": {"#W1": "#W1"}},
+      "cancel__requires__order_ok": {"type": "noul", "instructions": "ok?"},
+      "cancel__requires__confirmed": {"type": "noul", "instructions": "yes?"}}
+
+
+def test_the_graph_answers_its_rules_and_the_decider_the_rest():
+    asked, sent = [], []
+
+    def s1(state, questions):
+        asked.append(sorted(questions))
+        out = {}
+        if "next_action" in questions:
+            out["next_action"] = {"type": "choice", "choice": "cancel", "confidence": 0.99}
+            out["cancel__order_id"] = {"type": "choice", "choice": "#W1", "confidence": 0.99}
+        for k in questions:
+            if "__requires__" in k:
+                out[k] = {"type": "noul", "noul": 0.97}
+        return out
+
+    def graph(request):
+        body = json.loads(request.content)
+        sent.append(body)
+        return httpx.Response(200, json={"answers": {"cancel__requires__order_ok": {"type": "noul", "noul": 1.0}}})
+
+    g = GraphFirst(RecordedDecider(s1), "http://g/c/m", client=httpx.Client(transport=httpx.MockTransport(graph)))
+    g.facts = {"nodes": [{"id": "#W1", "type": "order", "fields": {"status": "pending"}}], "edges": []}
+    d = g.decide({}, QS)
+    assert d.answers["cancel__requires__order_ok"] == {"type": "noul", "noul": 1.0, "source": "graph"}
+    assert d.answers["cancel__requires__confirmed"]["noul"] == 0.97            # left out by the graph: the decider
+    assert sent[0]["state"]["order_id"] == "#W1" and sent[0]["state"]["facts"]["nodes"][0]["id"] == "#W1"
+    assert asked == [["cancel__order_id", "next_action"], ["cancel__requires__confirmed"]]
+    assert d.raw["graph"] == ["cancel__requires__order_ok"] and g.graph_answers == 1
+
+
+def test_no_graph_call_when_the_choice_has_no_preconditions():
+    def s1(state, questions):
+        return {"next_action": {"type": "choice", "choice": "look", "confidence": 0.9}}
+
+    def graph(request):
+        raise AssertionError("the graph was called")
+
+    g = GraphFirst(RecordedDecider(s1), "http://g/c/m", client=httpx.Client(transport=httpx.MockTransport(graph)))
+    assert g.decide({}, QS).answers["next_action"]["choice"] == "look"

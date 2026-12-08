@@ -1,0 +1,8 @@
+domain: tau2-retail
+ontology:
+  types:
+    order:
+      note: a retail order; per-step facts come with each request, none are stored here
+    identity:
+      note: the customer whose identity a lookup verified
+items: {}

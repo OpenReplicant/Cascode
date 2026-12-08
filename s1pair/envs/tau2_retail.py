@@ -83,6 +83,13 @@ _PATTERNS = {
 CONFIRMED = ('Has the customer, in their latest message, explicitly said yes to this exact {d}, after the agent listed its details (order, items, payment, address)? Answer no if they have not been asked yet, hesitated, or asked for something else.')
 
 
+ORDER_STATUS = {"cancel_pending_order": "pending", "modify_pending_order_items": "pending",
+                "modify_pending_order_address": "pending", "modify_pending_order_payment": "pending",
+                "exchange_delivered_order_items": "delivered", "return_delivered_order_items": "delivered"}
+ORDER_OK = ("Has the tool output shown that this order is {s} and belongs to the user whose identity was verified? "
+            "Answer no if either has not been shown.")
+
+
 def action_space() -> dict:
     """The skill's actions (system1.yaml `x-s1pair.actions` and the sealed map are generated from this)."""
     out = {RESPOND: {"description": "Reply to the customer (ask, confirm, explain). System 2 writes the words.",
@@ -105,6 +112,8 @@ def action_space() -> dict:
             # τ² policy: list the details and get an explicit yes before any database write. A belief about
             # the customer's words, asked of System 1 only when it chooses the write (plan §2d)
             out[name]["requires"] = {"confirmed": CONFIRMED.format(d=name.replace("_", " "))}
+            if name in ORDER_STATUS:          # a policy rule over certain facts: a graph query can answer it
+                out[name]["requires"]["order_ok"] = ORDER_OK.format(s=ORDER_STATUS[name])
     return out
 
 
@@ -255,6 +264,11 @@ class Tau2Retail(Environment):
         ok = not (obs or "").startswith(("tool: Error", "Invalid action"))
         return Result(ok=ok, text=(obs or "")[:500], terminal=self._terminal)
 
+    def facts(self) -> dict:
+        """This step's certain facts (tool results) for a graph answer source (bindings/graph_first.py)."""
+        from .tau2_belief import BeliefState
+        return BeliefState.from_turns(self._turns).facts()
+
     def propose(self) -> tuple[str, dict, str] | None:
         """The lookup with the highest information gain, when the belief state is on (plan §2d step 3)."""
         if os.environ.get("S1PAIR_TAU2_BELIEF") != "1" or self._terminal:
@@ -292,3 +306,6 @@ class PublicView(Environment):
 
     def remember(self, beliefs: dict) -> None:
         self._env.remember(beliefs)
+
+    def facts(self) -> dict:
+        return self._env.facts()

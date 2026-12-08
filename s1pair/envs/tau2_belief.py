@@ -77,7 +77,7 @@ class BeliefState:
             self.user_id = (data if isinstance(data, str) else result).strip('"')
         elif isinstance(data, dict) and "order_id" in data and "items" in data:    # details, or a write's result
             self.orders[data["order_id"]] = {
-                "status": data.get("status"),
+                "status": data.get("status"), "user": data.get("user_id"),
                 "items": [(i.get("item_id"), i.get("name"), i.get("options") or {}) for i in data.get("items") or []],
                 "paid": [p.get("payment_method_id") for p in data.get("payment_history") or []]}
         elif action == "get_user_details" and isinstance(data, dict):
@@ -117,6 +117,21 @@ class BeliefState:
     def best(self) -> tuple[str, dict, str] | None:
         g = self.gains()
         return (g[0][1], g[0][2], f"information gain {g[0][0]:g}: {g[0][3]}") if g else None
+
+    def facts(self) -> dict:
+        """The certain facts as a graph in graphboard's interchange rows (its per-request `facts`)."""
+        nodes, edges = [], []
+        if self.user_id:
+            nodes.append({"id": "me", "type": "identity", "fields": {"user": self.user_id}})
+        for oid, o in self.orders.items():
+            fields = {"status": o["status"], "items": [i for i, _, _ in o["items"]],
+                      "paid": [p for p in o["paid"] if p]}
+            if o.get("user"):
+                fields["user"] = o["user"]
+            nodes.append({"id": oid, "type": "order", "fields": fields})
+        for pm in self.payment_methods:
+            nodes.append({"id": pm, "type": "payment_method", "fields": {"user": self.user_id}})
+        return {"nodes": nodes, "edges": edges}
 
     def view(self) -> dict:
         def order(o):

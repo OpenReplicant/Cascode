@@ -1,0 +1,33 @@
+# Registered queries (graphboard answers.py): the τ² policy rules over this step's certain facts, sent with each
+# request. `known` guards each rule: if a fact it reads is missing, the question is left out (for the decider),
+# not answered no. Keys are the harness's question keys.
+cancel_pending_order__requires__order_ok:
+  type: noul
+  params: [order_id]
+  known: 'ASK { ?order_id mk:status ?s ; mk:user ?u . ?me mk:type "identity" ; mk:user ?v }'
+  sparql: 'ASK { ?order_id mk:type "order" ; mk:status "pending" ; mk:user ?u . ?me mk:type "identity" ; mk:user ?u }'
+modify_pending_order_items__requires__order_ok:
+  type: noul
+  params: [order_id]
+  known: 'ASK { ?order_id mk:status ?s ; mk:user ?u . ?me mk:type "identity" ; mk:user ?v }'
+  sparql: 'ASK { ?order_id mk:type "order" ; mk:status "pending" ; mk:user ?u . ?me mk:type "identity" ; mk:user ?u }'
+modify_pending_order_address__requires__order_ok:
+  type: noul
+  params: [order_id]
+  known: 'ASK { ?order_id mk:status ?s ; mk:user ?u . ?me mk:type "identity" ; mk:user ?v }'
+  sparql: 'ASK { ?order_id mk:type "order" ; mk:status "pending" ; mk:user ?u . ?me mk:type "identity" ; mk:user ?u }'
+modify_pending_order_payment__requires__order_ok:
+  type: noul
+  params: [order_id]
+  known: 'ASK { ?order_id mk:status ?s ; mk:user ?u . ?me mk:type "identity" ; mk:user ?v }'
+  sparql: 'ASK { ?order_id mk:type "order" ; mk:status "pending" ; mk:user ?u . ?me mk:type "identity" ; mk:user ?u }'
+exchange_delivered_order_items__requires__order_ok:
+  type: noul
+  params: [order_id]
+  known: 'ASK { ?order_id mk:status ?s ; mk:user ?u . ?me mk:type "identity" ; mk:user ?v }'
+  sparql: 'ASK { ?order_id mk:type "order" ; mk:status "delivered" ; mk:user ?u . ?me mk:type "identity" ; mk:user ?u }'
+return_delivered_order_items__requires__order_ok:
+  type: noul
+  params: [order_id]
+  known: 'ASK { ?order_id mk:status ?s ; mk:user ?u . ?me mk:type "identity" ; mk:user ?v }'
+  sparql: 'ASK { ?order_id mk:type "order" ; mk:status "delivered" ; mk:user ?u . ?me mk:type "identity" ; mk:user ?u }'

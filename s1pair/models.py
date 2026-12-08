@@ -29,6 +29,17 @@ DEFAULT_S2_MODEL = "nim/nvidia/nemotron-3.5-super-vl-120b-a12b"   # NVIDIA NIM: 
 NIM_CHAT = "https://integrate.api.nvidia.com/v1/chat/completions"
 
 def make_s1(s1_wire: str, s1_model: str):
+    """(provider, binding); with S1PAIR_GRAPH_URL set (a graphboard map's base, e.g.
+    http://127.0.0.1:8750/c/tau2-retail), preconditions are asked of the graph first (bindings/graph_first.py)."""
+    provider, binding = _make_s1(s1_wire, s1_model)
+    graph = os.environ.get("S1PAIR_GRAPH_URL")
+    if graph:
+        from .bindings.graph_first import GraphFirst
+        return GraphFirst(provider, graph), f"{binding}+graph"
+    return provider, binding
+
+
+def _make_s1(s1_wire: str, s1_model: str):
     """(provider, binding) for a live System 1: shared by `run_arm` and the decision service (`s1pair serve`)."""
     if s1_wire == "local":         # a local GGUF on llama-server, letter logprobs (B7); s1_model = server URL
         from .bindings.local_logprob import LocalLogprobProvider
