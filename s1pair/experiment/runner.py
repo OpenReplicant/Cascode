@@ -237,6 +237,15 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
                           "fired": sum("novelty:" in (s.get("note") or "") for t, _ in results for s in t["steps"])} \
         if novelty is not None else None
     summary["audits"] = sum(h.get("reason") == "audit" for t, _ in results for h in t.get("handoffs") or [])
+    s2 = [s.get("usage") or {} for t, _ in results for s in t["steps"] if s.get("actor") == "s2"]
+    s2_in = sum(int(u.get("input_tokens") or 0) for u in s2)
+    s2_cached = sum(int(u.get("cached_input_tokens") or 0) for u in s2)
+    s2_cost = [u.get("cost_usd") for u in s2 if u.get("cost_usd") is not None]
+    summary["system2_usage"] = {        # the user, 2026-12-08: watch cache hits and costs (plan §2b objectives)
+        "steps": len(s2), "input_tokens": s2_in, "output_tokens": sum(int(u.get("output_tokens") or 0) for u in s2),
+        "cached_input_tokens": s2_cached, "cache_hit_rate": round(s2_cached / s2_in, 3) if s2_in else None,
+        "cost_usd_reported": round(sum(s2_cost), 6) if s2_cost else None,
+        "cost_reported_on": f"{len(s2_cost)}/{len(s2)} steps"}
     summary["handoffs_per_episode"] = round(sum(len(t.get("handoffs") or []) for t, _ in results) / max(len(results), 1), 2)
     summary["contract_tests"] = [{"n": c.n, "ok": c.ok, "detail": c.detail} for c in checks]
     summary["observer"] = {"max_call_ms": round(max_ms, 2), "isolation": isolation}

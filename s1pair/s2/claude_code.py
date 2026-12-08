@@ -118,6 +118,7 @@ class ClaudeCodeSystem2:
                 usage = {"input_tokens": int(u.get("input_tokens") or 0) + int(u.get("cache_read_input_tokens") or 0)
                          + int(u.get("cache_creation_input_tokens") or 0),
                          "output_tokens": int(u.get("output_tokens") or 0),
+                         "cached_input_tokens": int(u.get("cache_read_input_tokens") or 0),
                          # notional: what the call would cost on the API; plan usage is not billed per token
                          "cost_usd": getattr(msg, "total_cost_usd", None)}
                 ms = int(getattr(msg, "duration_ms", 0) or 0)

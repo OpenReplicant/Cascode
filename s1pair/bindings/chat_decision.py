@@ -169,7 +169,11 @@ class ChatDecisionProvider:
         d, ms = self._post(messages)
         u = d.get("usage") or {}
         usage = {"input_tokens": int(u.get("prompt_tokens") or 0), "output_tokens": int(u.get("completion_tokens") or 0),
-                 "cost_usd": float(u["cost"]) if u.get("cost") is not None else None}
+                 "cost_usd": float(u["cost"]) if u.get("cost") is not None else None,
+                 # prompt-cache hits (the user, 2026-12-08: watch cache hits and costs): OpenAI-style
+                 # prompt_tokens_details.cached_tokens, or Anthropic-style cache_read_input_tokens
+                 "cached_input_tokens": int((u.get("prompt_tokens_details") or {}).get("cached_tokens")
+                                            or u.get("cache_read_input_tokens") or 0)}
         content = (d["choices"][0].get("message") or {}).get("content") or ""
         return content, usage, str(d.get("model") or self.model), str(d.get("id") or ""), ms
 
