@@ -167,7 +167,12 @@ class PairController:
                     return self._end(run, "failed", "contract_violation", info, judgments)
                 proposed = _proposal(self.env, compiled, self.space)
                 if hasattr(self.provider, "facts") and callable(getattr(self.env, "facts", None)):
-                    self.provider.facts = self.env.facts()     # certain facts for a graph answer source
+                    facts = self.env.facts()                   # certain facts for a graph answer source
+                    leaks = find_forbidden(facts, self.hidden_keys)
+                    if leaks:                                  # the same sealing as the decision state
+                        run.error = f"hidden key in graph facts: {', '.join(leaks[:5])}"
+                        return self._end(run, "failed", "contract_violation", info, judgments)
+                    self.provider.facts = facts
                 try:
                     # the rule tier (plan §2d step 3): a read the environment's belief state settles, run without
                     # asking System 1. Only reads, only with every parameter among the offered candidates

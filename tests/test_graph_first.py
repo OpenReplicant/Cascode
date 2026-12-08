@@ -50,3 +50,27 @@ def test_no_graph_call_when_the_choice_has_no_preconditions():
 
     g = GraphFirst(RecordedDecider(s1), "http://g/c/m", client=httpx.Client(transport=httpx.MockTransport(graph)))
     assert g.decide({}, QS).answers["next_action"]["choice"] == "look"
+
+
+def test_facts_with_a_hidden_key_end_the_episode():
+    from s1pair.core import ActionSpace, Environment, Observation, Result
+    from s1pair.loop.controller import EpisodeInfo, PairController
+
+    class Env(Environment):
+        def reset(self, goal=None):
+            pass
+
+        def observe(self):
+            return Observation(text="x", fields={}, candidates={})
+
+        def execute(self, action, params):
+            return Result(ok=True, text="")
+
+        def facts(self):
+            return {"nodes": [{"id": "o", "type": "order", "fields": {"goal_met": True}}], "edges": []}
+
+    g = GraphFirst(RecordedDecider(lambda s, q: {}), "http://g", client=httpx.Client(
+        transport=httpx.MockTransport(lambda r: httpx.Response(500))))
+    space = ActionSpace.from_dict({"actions": {"look": {"description": "l", "risk": "read"}}})
+    res = PairController(space, Env(), g).run("g", EpisodeInfo("r", "t"))
+    assert res.run.reason == "contract_violation" and "graph facts" in res.run.error
