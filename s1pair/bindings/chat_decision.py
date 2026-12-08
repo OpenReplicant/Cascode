@@ -42,10 +42,11 @@ def _extract_json(text: str) -> dict:
     m = re.search(r"```(?:json)?\s*(\{.*\})\s*```", text, flags=re.S)
     if m:
         text = m.group(1)
-    start, end = text.find("{"), text.rfind("}")
-    if start < 0 or end <= start:
+    start = text.find("{")
+    if start < 0:
         raise ValueError("no JSON object in the reply")
-    obj = json.loads(text[start:end + 1], strict=False)     # raw newlines inside strings, as models write them
+    # the first object (a model may write two, or text after it); raw newlines inside strings allowed
+    obj, _end = json.JSONDecoder(strict=False).raw_decode(text[start:])
     if not isinstance(obj, dict):
         raise ValueError("reply is not a JSON object")
     return obj

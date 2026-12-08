@@ -70,3 +70,8 @@ so the adapter, labeller and runner are tested with sockets blocked.
    parameters named by their question key (`respond__text`). Both are read now, for every System 2.
 5. First live runs, train tasks 1000-1001: NIM alone 2/2 (τ² reward > 0), about 1.8 min per episode with NIM also
    playing the customer.
+6. **Three more from the first pair traces (train 1000-1005):** (a) every pair episode ended `handoff_budget`: replies
+   are handoffs by design, so `s2_writes` handoffs no longer count against `max_handoffs` (it bounds System 1's
+   failures); (b) System 1 repeated the same lookup up to four times (the repeat check never fires because the
+   transcript grows): the adapter now refuses a call identical to one made since the customer's last message, and
+   writes the refusal into the transcript; (c) a NIM reply with two JSON objects ("Extra data"): the first is read.

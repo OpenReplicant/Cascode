@@ -90,3 +90,23 @@ def test_system_2_replies_with_question_keys_or_raw_newlines_are_read():
     d = _extract_json('{"mode": "step", "action": "respond", "params": {"respond__text": "Hi.\nBye."}, "why": ""}')
     out = finish_response(d, {"handoff_id": "h"}, usage={}, model="m", latency_ms=1)
     assert out["params"] == {"text": "Hi.\nBye."}
+
+
+def test_two_objects_in_a_reply_read_the_first():
+    from s1pair.bindings.chat_decision import _extract_json
+    assert _extract_json('{"mode": "step", "action": "a"}\n{"mode": "stop"}') == {"mode": "step", "action": "a"}
+
+
+def test_text_system_2_writes_does_not_use_up_the_handoff_budget():
+    space = ActionSpace.from_dict(SPACE)
+
+    class Long(Chat):
+        def observe(self):
+            return Observation(text=f"said={len(self.said)}", fields={"turns": len(self.said)}, candidates={},
+                               terminal=len(self.said) >= 5)
+
+    env = Long()
+    s2 = ScriptedSystem2(lambda p, md: {"mode": "step", "action": "respond", "params": {"text": "ok"}, "why": ""})
+    res = PairController(space, env, RecordedDecider(always("respond")), arm="pair_step", system2=s2,
+                         max_handoffs=2).run("help", EpisodeInfo("r", "chat"))
+    assert res.run.reason == "environment_terminal" and len(env.said) == 5

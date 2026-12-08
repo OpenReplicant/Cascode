@@ -504,7 +504,8 @@ class PairController:
     def _pair_handoff(self, run: Run, reason: str, info: EpisodeInfo, extras: list, compiled: Compiled,
                       obs: Observation, enc) -> EpisodeResult | None:
         """One handoff in pair_step / pair_hint. Returns an EpisodeResult if the episode ends, else None."""
-        if sum(h["reason"] != "audit" for h in self._handoffs) >= self.max_handoffs:
+        # the budget bounds System 1's failures; text System 2 writes by design (s2_writes) and audits do not count
+        if reason != "s2_writes" and sum(h["reason"] not in ("audit", "s2_writes") for h in self._handoffs) >= self.max_handoffs:
             return self._end(run, "incomplete", "handoff_budget", info, extras)
         packet = self._packet(run, reason, info, extras)
         packet["mode_requested"] = "hint" if self.arm == "pair_hint" else "step"

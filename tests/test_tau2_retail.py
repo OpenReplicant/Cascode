@@ -73,3 +73,13 @@ def test_the_pair_runs_offline_and_system_2_writes_the_exchange(tmp_path, mock_c
     assert any(a == "exchange_delivered_order_items" and actor == "s2" for a, actor, _ in by)
     assert {h["reason"] for h in trace["handoffs"]} >= {"s2_writes"}
     assert not load(SKILL).stale and s["episodes"] == 1
+
+
+def test_a_repeated_lookup_is_refused_until_the_customer_speaks(mock_customer):
+    env = Tau2Retail(1000)
+    env.reset()
+    assert env.execute("get_order_details", {"order_id": "#W2378156"}).ok
+    again = env.execute("get_order_details", {"order_id": "#W2378156"})
+    assert not again.ok and "already called" in again.text and "already called" in env.raw()["text"]
+    env.execute("respond", {"text": "Which items?"})                      # the customer answers
+    assert env.execute("get_order_details", {"order_id": "#W2378156"}).ok

@@ -178,6 +178,7 @@ class Tau2Retail(Environment):
         self._turns: list[str] = []
         self._terminal = False
         self._reward = 0.0
+        self._since_customer: set[str] = set()
 
     def reset(self, goal: str | None = None) -> None:
         os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
@@ -188,6 +189,7 @@ class Tau2Retail(Environment):
                                 max_steps=200)
         obs, _info = self._gym.reset(seed=self.seed)       # _info carries the task: it stays here
         self._turns, self._terminal, self._reward = [obs] if obs else [], False, 0.0
+        self._since_customer: set[str] = set()
 
     def _text(self) -> str:
         text = "\n".join(t if len(t) <= MESSAGE_CHARS else t[:MESSAGE_CHARS] + " …" for t in self._turns)
@@ -207,11 +209,19 @@ class Tau2Retail(Environment):
         if self._gym is None:
             self.reset()
         call = tool_call(action, params)
+        if action != RESPOND and call in self._since_customer:     # nothing new can come of it
+            note = (f"harness: {action} was already called with these arguments since the customer's last message; "
+                    "its result is above.")
+            self._turns.append(note)                                # visible, so the next decision sees it
+            return Result(ok=False, text=note)
+        self._since_customer.add(call)
         self._turns.append("assistant: " + (call if action == RESPOND else
                                             f"{action}({json.dumps(json.loads(call)['arguments'])})"))
         obs, reward, terminated, _trunc, _info = self._gym.step(call)
         if obs:
             self._turns.append(obs)
+            if "user:" in obs:
+                self._since_customer = set()
         self._terminal, self._reward = bool(terminated), float(reward or 0.0) if terminated else 0.0
         ok = not (obs or "").startswith(("tool: Error", "Invalid action"))
         return Result(ok=ok, text=(obs or "")[:500], terminal=self._terminal)
