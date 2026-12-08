@@ -485,6 +485,16 @@ question (§2c): the questions System 2 answers before a write are the facts.
    preconditions; System 1 or System 2 only decides what the beliefs leave open.
 4. Compare with the plain pair on the same train tasks: repeated lookups, System 2 calls per episode, wrong writes,
    success (the §2b objectives together).
+5. **Learn transition probabilities in the same graph** (the user, 2026-12-07): edges across a step, labelled by action,
+   P(fact′ | relevant facts, action), as a dynamic Bayesian network (a factored MDP). Each edge holds counts (a
+   Dirichlet posterior), so it carries the probability and how sure it is. Tool transitions are nearly deterministic
+   (learned from a few examples, or declared); the customer's are stochastic (confirms, changes their mind) and
+   need many traces. Learn from train traces; measure prediction on held-out train tasks (log-likelihood of the next
+   facts, and calibration of the predicted outcome). Uses: surprise in its full form (a low-probability outcome, not
+   only an error), planning the shortest route to a write's preconditions, and the compile rule (a situation whose
+   transitions are well estimated and stable is ready). Depends on a small fact set; when surprises show a fact is
+   missing, the fact set grows (the split mode, §2a). It joins §2b item 7 (context trees) and the forward model
+   above into one structure.
 
 Cost and scope: full active inference is expensive and easy to over-build; this stays in plan §0's research row until
 the test shows a gain on the core objectives.
