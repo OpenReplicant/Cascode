@@ -133,6 +133,17 @@ reads before the paper cites them.
    recurs and is confirmed by verdicts becomes a rule), and every repair passes a deterministic judge on held-out
    cases (Morphogen). Proposed, not built (`docs/integrations/morphogen-live-monitor.md`).
 
+**Is this just a router? (the user, 2026-12-08).** Partly, and the paper should say so: routing each request to the
+cheapest capable model is established (RouteLLM, FrugalGPT, learning to defer, cascades). What is not a plain
+router: the unit routed is one decision inside a skill, gated per risk level on calibrated confidence; the cheap
+routes are compiled from the expensive route's own output (cache, rules, kNN, System 2's questions), so the pool
+grows instead of being fixed; and a judge it cannot edit admits each new route. In one line: a router whose cheap
+routes are compiled from its expensive one, behind a judge. **HarnessRouter** (harnessrouter.ai, Community
+Edition Apache-2.0 as stated, licence files not read; its Unified Harness Protocol, OpenAI Responses-compatible)
+routes whole tasks among 30 agent harnesses, with the caller choosing (`harness_id`); no learned or cost routing
+on its open-source page. Not a competitor: a candidate interface for the System 2 executor slot (and for the
+proxy CLAUDE.md lists under "Later"), behind our own interface.
+
 Not new, and to be cited: the cascade with a calibrated gate, probability contracts (§9.7 of the Guide), IIA and the
 pinned option set, the falling System 2 call rate (JevRSI), option menus
 by retrieval (AdaMenu), human-in-the-loop deferral (Fanconi), questions as features (QA-Emb).
