@@ -26,6 +26,9 @@ environment's observers and controllers (choose vision components or any other t
 whether feedback and reward can be manipulated, and who may change what (feedback.md §3a). The user will supply
 the ROM.
 
+**Terms:** standard RL and ML terms throughout ([glossary.md](glossary.md)); the parked research are other policy
+classes and learners in the same framework, to complement or compete with the ladder.
+
 A new idea goes into the Research row with a line saying which core result would make it worth building.
 
 ## 1. What this project is, among its neighbours

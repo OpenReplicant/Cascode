@@ -92,6 +92,7 @@ Acceptance criteria: harness-spec §11, M0 and M1.
 | [skill-spec.md](skill-spec.md) | Project A: draft v0 of the skill format and the definition of a reflex |
 | [plan.md](plan.md) | the current plan: scope (§0), neighbours, the cascade, feedback, build order, open decisions |
 | [modules.md](modules.md) | the module contracts of `s1pair/core/` |
+| [glossary.md](glossary.md) | the harness in standard RL terms (use these) |
 | [feedback.md](feedback.md) | graders, empirical vs preference reward, the adversary (Morphogen) |
 | [architecture.md](architecture.md) | the big picture and the environment declaration |
 | [methodology.md](methodology.md), [prior-art.md](prior-art.md), [doclabel-format.md](doclabel-format.md) | methods, related work, the doclabel format |
