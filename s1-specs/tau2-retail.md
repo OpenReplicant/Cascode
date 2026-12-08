@@ -109,3 +109,7 @@ so the adapter, labeller and runner are tested with sockets blocked.
     they matter depends on intent, not a certain fact). The environment's `propose()` offers the best lookup and the
     controller's **rule tier** runs it without asking System 1, only for reads whose parameters are among the
     offered candidates (trace actor `rule`, note `rule: information gain ...`). On with `S1PAIR_TAU2_BELIEF=1`.
+13. **Precondition answers persist** (plan §2d): the controller passes each `requires` answer (P(yes)) to the
+    environment's `remember()`; the τ² belief field shows them under `customer`, marked as about the latest customer
+    message or an earlier one (a confirmation goes stale once the customer speaks again). Uncertain beliefs, unlike
+    the tool-result facts beside them.

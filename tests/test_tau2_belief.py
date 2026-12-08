@@ -80,3 +80,18 @@ def test_the_rule_tier_runs_the_proposed_read_without_asking_system_1():
     res = PairController(space, env, RecordedDecider(s1), stop_on_repeat=False).run("g", EpisodeInfo("r", "t"))
     assert env.done[0] == ("get_order_details", {"order_id": "#W1"}) and len(asked) == 1
     assert res.trace["steps"][0]["actor"] == "rule" and "rule: unknown order" in res.trace["steps"][0]["note"]
+
+
+def test_precondition_answers_persist_and_age(monkeypatch):
+    import pytest
+    pytest.importorskip("tau2")
+    from s1pair.envs.tau2_retail import Tau2Retail
+    monkeypatch.setenv("S1PAIR_TAU2_USER_MOCK", "Hi, I need help with order #W2378156.")
+    monkeypatch.setenv("S1PAIR_TAU2_BELIEF", "1")
+    env = Tau2Retail(1000)
+    env.reset()
+    env.remember({"cancel_pending_order__requires__confirmed": 0.12})
+    c = env.observe().fields["belief"]["customer"]
+    assert c == {"confirmed: cancel_pending_order": {"p_yes": 0.12, "about": "the latest customer message"}}
+    env.execute("respond", {"text": "Shall I cancel it?"})                 # the customer answers
+    assert "earlier" in env.observe().fields["belief"]["customer"]["confirmed: cancel_pending_order"]["about"]

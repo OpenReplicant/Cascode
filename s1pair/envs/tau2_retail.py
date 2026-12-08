@@ -185,6 +185,23 @@ class Tau2Retail(Environment):
         self._terminal = False
         self._reward = 0.0
         self._since_customer: set[str] = set()
+        self._customer_beliefs: dict[str, tuple[float, int]] = {}
+
+    def remember(self, beliefs: dict[str, float]) -> None:
+        """Precondition answers (P(yes)) from System 1, kept with the customer message they were about."""
+        said = sum(t.startswith("user:") for t in self._turns)
+        for k, p in beliefs.items():
+            self._customer_beliefs[k] = (float(p), said)
+
+    def _beliefs_about_customer(self) -> dict:
+        said = sum(t.startswith("user:") for t in self._turns)
+        out = {}
+        for k, (p, at) in self._customer_beliefs.items():
+            action, _, name = k.partition("__requires__")
+            out[f"{name}: {action}"] = {"p_yes": round(p, 3),
+                                        "about": "the latest customer message" if at == said
+                                        else f"an earlier customer message ({said - at} since)"}
+        return out
 
     def reset(self, goal: str | None = None) -> None:
         os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
@@ -196,6 +213,7 @@ class Tau2Retail(Environment):
         obs, _info = self._gym.reset(seed=self.seed)       # _info carries the task: it stays here
         self._turns, self._terminal, self._reward = [obs] if obs else [], False, 0.0
         self._since_customer: set[str] = set()
+        self._customer_beliefs = {}
 
     def _text(self) -> str:
         text = "\n".join(self._turns)
@@ -208,6 +226,7 @@ class Tau2Retail(Environment):
         if os.environ.get("S1PAIR_TAU2_BELIEF") == "1":     # plan §2d belief state (off by default, for comparison)
             from .tau2_belief import BeliefState
             fields["belief"] = BeliefState.from_turns(self._turns).view()
+            fields["belief"]["customer"] = self._beliefs_about_customer()   # uncertain: from System 1's answers
         return {"text": self._text(), "fields": fields,
                 "candidates": harvest(full), "terminal": self._terminal}
 
@@ -270,3 +289,6 @@ class PublicView(Environment):
 
     def propose(self):
         return self._env.propose()
+
+    def remember(self, beliefs: dict) -> None:
+        self._env.remember(beliefs)

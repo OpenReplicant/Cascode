@@ -192,6 +192,11 @@ class PairController:
                 cal = getattr(verdict, "calibrated", None) or {}
                 if proposed:
                     step.note = _join(step.note, proposed[1])
+                remember = getattr(self.env, "remember", None)
+                if callable(remember):            # precondition answers persist in the environment's belief state
+                    held = {k: v for k, v in verdict.judgments.items() if "__requires__" in k and v is not None}
+                    if held:
+                        remember(held)
                 judgments.append({"actor": "rule" if proposed else "s1", "binding": info.binding, "memory_hint": hint,
                                   "judgments": [
                     {"key": k, "raw": float(v), "calibrated": cal.get(k),
