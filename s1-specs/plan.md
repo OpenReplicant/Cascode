@@ -344,6 +344,11 @@ keyboard"?), another by a decision model or a classifier, and the rest stay with
   **First offline result** (`scripts/trigger_bench.py`, `runs/trigger-metatool`): BM25 with its threshold fitted for
   ≤10% false triggers: test false triggers 12.7%, trigger recall 28%, right skill on messages that need one 21.5%;
   right skill over all 199 when one is needed 41%. Always-list costs about 5.3k tokens per message for 199 skills.
+  **Embeddings (Qwen3-Embedding-0.6B via Substrate's local Ollama; no download):** cosine top-1 with a fitted
+  threshold: test false triggers 10.0%, trigger recall 87%, right skill when one is needed 70%, right skill over all
+  199 71%. A logistic need-classifier on the same embeddings (cross-fitted threshold): false triggers 11.9%, recall
+  89%, right skill 68%: no better than the similarity threshold here. BM25's weakness on MetaTool is consistent with
+  the literature's caveat (BM25 is strong over *full* documentation; MetaTool's descriptions are one or two lines).
 - **Questions become queries** (the user, 2026-12-07) [P]. Many questions found by distillation, or asked by System 2
   online, are answered by an operation, not a model: a graph query over the belief state or the skill graph
   (skill-graph.md: Cypher on the property graph, SPARQL on the RDF projection), a tool lookup, or a reasoning query

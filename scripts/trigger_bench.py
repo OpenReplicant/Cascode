@@ -15,7 +15,10 @@ Arms:
   bm25     keyword match over the descriptions; triggers when the top score clears the threshold
   decider  the decision model (llama.cpp /v1/systemone) chooses among the bm25 top --k skills plus "none";
            triggers when P(chosen skill) clears the threshold; abstains when it picks "none"
-  (embedding similarity waits for a local embedding model: MetaTool's tool embeddings come from an API model.)
+  embed    nearest skill by cosine over a local embedding model (Ollama, --embed-model, default qwen3-embedding:0.6b;
+           messages carry Qwen3's retrieval instruction); triggers when the top similarity clears the threshold
+  clf      embed's choice of skill, but whether to trigger at all is a logistic-regression classifier on the message
+           embedding, trained on the fit half (the narrow head on frozen features, plan §2b; cf. WHEN2TOOL's probes)
 
   python scripts/trigger_bench.py --arms none always bm25 --out runs/trigger-metatool
   python scripts/trigger_bench.py --arms decider --limit 200 --out runs/trigger-metatool-decider   # needs the decider
@@ -95,6 +98,44 @@ def decider_arm(url: str, k: int, bm: BM25, docs: dict[str, str]):
     return score
 
 
+class Embedder:
+    """Ollama embeddings, cached on disk by (model, text)."""
+    INSTRUCT = "Instruct: Given a user message, retrieve the tool that can help with it\nQuery: "
+
+    def __init__(self, model: str, url: str, cache: Path):
+        import hashlib
+        import httpx
+        self.model, self.url, self.cache = model, url.rstrip("/"), cache
+        self._h, self._http = hashlib.sha1, httpx.Client(timeout=300)
+        self.store: dict = json.loads(cache.read_text()) if cache.exists() else {}
+
+    def __call__(self, texts: list[str]):
+        import numpy as np
+        keys = [self._h(f"{self.model}\0{t}".encode()).hexdigest() for t in texts]
+        todo = [(k, t) for k, t in zip(keys, texts) if k not in self.store]
+        for i in range(0, len(todo), 64):
+            batch = todo[i:i + 64]
+            r = self._http.post(f"{self.url}/api/embed", json={"model": self.model, "input": [t for _, t in batch]})
+            r.raise_for_status()
+            for (k, _), v in zip(batch, r.json()["embeddings"]):
+                self.store[k] = v
+        if todo:
+            self.cache.write_text(json.dumps(self.store))
+        m = np.array([self.store[k] for k in keys], dtype=np.float32)
+        return m / np.maximum(np.linalg.norm(m, axis=1, keepdims=True), 1e-9)
+
+
+def logistic(x, y, steps: int = 2000, lr: float = 0.5, l2: float = 1e-3):
+    import numpy as np
+    w, b = np.zeros(x.shape[1]), 0.0
+    for _ in range(steps):
+        p = 1 / (1 + np.exp(-(x @ w + b)))
+        g = p - y
+        w -= lr * (x.T @ g / len(y) + l2 * w)
+        b -= lr * g.mean()
+    return lambda z: 1 / (1 + np.exp(-(z @ w + b)))
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--metatool", default="../metatool-dl/src")
@@ -104,6 +145,8 @@ def main() -> int:
     ap.add_argument("--k", type=int, default=10)
     ap.add_argument("--limit", type=int, default=0, help="at most this many messages per set (0: all)")
     ap.add_argument("--decider", default="http://127.0.0.1:8092")
+    ap.add_argument("--embed-model", default="qwen3-embedding:0.6b")
+    ap.add_argument("--ollama", default="http://127.0.0.1:11434")
     a = ap.parse_args()
     root = Path(a.metatool) / "dataset"
     docs = json.loads((root / "plugin_des.json").read_text())
@@ -120,7 +163,7 @@ def main() -> int:
     bm = BM25(docs)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    report = {"data": {"library": len(docs), "fit": len(fit), "test": len(test), "selection": len(sel),
+    report = {"embed_model": a.embed_model, "data": {"library": len(docs), "fit": len(fit), "test": len(test), "selection": len(sel),
                        "metatool_commit": "35e81bb"}, "max_false": a.max_false, "arms": {}}
     list_chars = sum(len(n) + len(d) + 4 for n, d in docs.items())
     for arm in a.arms:
@@ -140,6 +183,34 @@ def main() -> int:
                 return s, n, int((time.time() - t0) * 1000)
         elif arm == "decider":
             score = decider_arm(a.decider, a.k, bm, docs)
+        elif arm in ("embed", "clf"):
+            emb = Embedder(a.embed_model, a.ollama, out.parent / f".embed-cache-{a.embed_model.replace(':', '_')}.json")
+            names = list(docs)
+            dmat = emb([f"{n}: {d}" for n, d in docs.items()])
+            allq = [r["query"] for r in fit + test + sel]
+            qmat = dict(zip(allq, emb([Embedder.INSTRUCT + q for q in allq])))
+            need = None
+            if arm == "clf":
+                import numpy as np
+                x = np.array([qmat[r["query"]] for r in fit])
+                y = np.array([1.0 if r["label"] == "positive" else 0.0 for r in fit])
+                # cross-fitting: a fit message is scored by a classifier that did not train on it, so the threshold
+                # fitted on those scores is honest; test messages use the classifier trained on the whole fit half
+                folds = np.arange(len(fit)) % 5
+                oof = {}
+                for k in range(5):
+                    f_k = logistic(x[folds != k], y[folds != k])
+                    for i in np.where(folds == k)[0]:
+                        oof[fit[i]["query"]] = float(f_k(x[i][None, :])[0])
+                full = logistic(x, y)
+                need = lambda z, q=None: oof[q] if q in oof else float(full(z)[0])
+
+            def score(q, qmat=qmat, dmat=dmat, names=names, need=need):
+                t0 = time.time()
+                sims = dmat @ qmat[q]
+                i = int(sims.argmax())
+                s_ = need(qmat[q][None, :], q) if need is not None else float(sims[i])
+                return s_, names[i], int((time.time() - t0) * 1000)
         else:
             raise SystemExit(f"unknown arm {arm}")
         rows = []
