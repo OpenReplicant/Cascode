@@ -128,6 +128,24 @@ reliability and no decision model where rules recognise the situation. Report co
 at a fixed error rate, and whether calibration error differs by situation. The "goal not in view" group also
 measures the label rule's partial-observability problem (section 6).
 
+### When to compile, and the other two modes (the user, 2026-12-07) [P]
+
+Rule of thumb: **System 2 is prompted to write a rule, a cache entry or a question for System 1 when it has succeeded
+repeatedly in the same situation.** In RL terms this is the trigger for distillation (glossary.md). Per situation
+(the state abstraction above), from the episodes System 2 handled:
+
+| Mode | Evidence | Response |
+|---|---|---|
+| **Compile** | grader-confirmed successes whose lower confidence bound clears the target for the action's risk, *and* System 2 chose consistently | System 2 writes the cheaper tier (cache entry, rule, a question for the decision model); judged on held-out cases (§5) before it is promoted |
+| **Split** | successes, but System 2's choices differ, or mixed success | the situation is too coarse: System 2 writes a question that separates it; then each part is counted on its own |
+| **Diagnose** | repeated failure | compile nothing. Either the view hides what the decision needs (fix the observer), System 2 lacks knowledge (fix the skill), or the case is outside the skill or its objective (a person). System 2 may propose the diagnosis; changes to the objective or the grader stay a person's (feedback.md §3a) |
+
+- "Succeeded" is the grader's verdict, never System 2's claim (generate and judge are separate, §5).
+- The count is not a fixed k: the same bound the gate uses, so a read compiles on fewer cases than an
+  irreversible action.
+- First data: τ² retail (tau2-retail.md), whose situations repeat (authenticate, look up, confirm before a write)
+  and whose grader is τ²'s own.
+
 ## 2b. Every backend earns its slot, and can be disqualified (the user, 2026-12-06)
 
 **The case that prompted this.** Flash v1.3 is pre-trained and frozen. On BabyAI it won 12/200 dev episodes, 74%
