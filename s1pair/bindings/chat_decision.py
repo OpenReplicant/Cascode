@@ -115,6 +115,7 @@ class ChatDecisionProvider:
     def __init__(self, model: str, api_key: str, *, url: str = OPENROUTER_CHAT, timeout: float = 300.0,
                  max_tokens: int = 8000, retries: int = 4, client: httpx.Client | None = None):
         self.model, self.url, self.max_tokens, self.retries = model, url, max_tokens, retries
+        self.rate_waits = 8                 # HTTP 429 waits, on top of `retries`
         self.headers = {"authorization": f"Bearer {api_key}", "content-type": "application/json",
                         "X-Title": "s1pair"}
         self._client = client or httpx.Client(timeout=timeout)
@@ -122,8 +123,10 @@ class ChatDecisionProvider:
 
     def _post(self, messages: list[dict]) -> tuple[dict, int]:
         body = {"model": self.model, "messages": messages, "max_tokens": self.max_tokens, "temperature": 0}
-        delay, last = 2.0, None
-        for _ in range(self.retries + 1):
+        delay, last, waits = 2.0, None, 0
+        attempt = 0
+        while attempt <= self.retries:
+            attempt += 1
             t0 = time.time()
             try:
                 r = self._client.post(self.url, json=body, headers=self.headers)
@@ -133,6 +136,18 @@ class ChatDecisionProvider:
                 delay *= 2
                 continue
             ms = int((time.time() - t0) * 1000)
+            if r.status_code == 429 and waits < self.rate_waits:
+                # a rate limit is a wait, not a failure: per-minute windows (NIM: 40/min) need longer than the
+                # backoff below. Retry-After if given, else 15 s rising to 60 s; these waits do not use up retries
+                last = ProviderError(f"HTTP 429: {r.text[:300]}", 429, r.text[:300])
+                waits += 1
+                attempt -= 1
+                try:
+                    pause = float(r.headers.get("retry-after") or 0)
+                except ValueError:
+                    pause = 0.0
+                time.sleep(min(max(pause, 15.0 * waits), 60.0))
+                continue
             if r.status_code == 429 or r.status_code >= 500:
                 last = ProviderError(f"HTTP {r.status_code}: {r.text[:300]}", r.status_code, r.text[:300])
                 time.sleep(delay)
