@@ -197,7 +197,11 @@ class Tau2Retail(Environment):
     def raw(self) -> dict:
         full = "\n".join(self._turns)
         last = self._turns[-1].split(":", 1)[0] if self._turns else ""
-        return {"text": self._text(), "fields": {"turns": len(self._turns), "last_from": last},
+        fields = {"turns": len(self._turns), "last_from": last}
+        if os.environ.get("S1PAIR_TAU2_BELIEF") == "1":     # plan §2d belief state (off by default, for comparison)
+            from .tau2_belief import BeliefState
+            fields["belief"] = BeliefState.from_turns(self._turns).view()
+        return {"text": self._text(), "fields": fields,
                 "candidates": harvest(full), "terminal": self._terminal}
 
     def observe(self) -> Observation:

@@ -71,11 +71,11 @@ def writes(run_dirs: list[str]):
 
 
 def ask(client: httpx.Client, prompt: str) -> tuple[dict, dict]:
-    for attempt in range(5):
+    for attempt in range(10):
         r = client.post(URL, json={"model": MODEL, "messages": [{"role": "user", "content": prompt}],
                                    "temperature": 0.0, "max_tokens": 4000})
         if r.status_code in (429, 500, 502, 503):
-            time.sleep(5 * (attempt + 1))
+            time.sleep(min(15 * (attempt + 1), 60))      # NIM: 40/min; wait out the window
             continue
         r.raise_for_status()
         body = r.json()
@@ -90,12 +90,20 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--runs", nargs="+", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--provider", choices=["nim", "openrouter"], default="nim",
+                    help="openrouter: the same Nemotron VL model, NVIDIA-served, with its own rate limits")
     ap.add_argument("--policy", default="../tau2-bench/data/tau2/domains/retail/policy.md")
     a = ap.parse_args()
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     policy = Path(a.policy).read_text()
-    client = httpx.Client(headers={"Authorization": f"Bearer {os.environ['NVIDIA_API_KEY']}"}, timeout=180)
+    global URL, MODEL
+    if a.provider == "openrouter":
+        URL, MODEL = "https://openrouter.ai/api/v1/chat/completions", "nvidia/nemotron-3.5-super-vl:free"
+        key = os.environ["OPENROUTER_API_KEY"]
+    else:
+        key = os.environ["NVIDIA_API_KEY"]
+    client = httpx.Client(headers={"Authorization": f"Bearer {key}"}, timeout=180)
     rows, kinds, by_action = [], collections.Counter(), collections.defaultdict(collections.Counter)
     seen = set()
     done = {(r["run_id"], r["step"]) for r in map(json.loads, (out / "questions.jsonl").read_text().splitlines())} \
