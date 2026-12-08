@@ -35,3 +35,11 @@ def test_runner_stops_early_and_says_so(tmp_path):
     s = run_arm("s1_only", list(range(8)), tmp_path / "r", policy="ship-0.3", stop_early=True)
     assert s["monitor"]["stopped_early"] and s["monitor"]["skipped"] == 8 - s["episodes"]
     assert (tmp_path / "r" / "monitor.jsonl").exists()
+
+
+def test_provider_errors_mixed_with_successes_still_stop_the_run():
+    m = RunMonitor(echo=False)
+    for rid, reason in zip("abcde", ["environment_terminal", "provider_error", "environment_terminal",
+                                     "provider_error", "provider_error"]):
+        m.observe(trace(rid, reason, "failed" if reason == "provider_error" else "completed", error="HTTP 429"))
+    assert m.stopped.is_set() and m.alerts[-1].kind == "error_rate"

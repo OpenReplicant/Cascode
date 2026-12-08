@@ -8,6 +8,8 @@ Off unless a gateway is named. On, every client routes through it with the run's
 Environment (Morphogen sets the first two for a judged run; docs/integrations/morphogen-cells.md "Metering"):
   MORPHOGEN_GATEWAY or S1PAIR_GATEWAY_URL   the gateway's base URL
   S1PAIR_GATEWAY_KEY                       the run's virtual key (from the meter's `open`)
+  S1PAIR_S2_DIRECT=1                       System 2 calls its provider directly even when a gateway is named (the
+                                           gateway's own request limit then applies to System 1 only)
   S1PAIR_S2_GATEWAY_URL                    System 2 chat calls only, through this gateway (System 1 stays direct): for
                                            providers whose key lives only in the gateway, e.g. `groq/openai/gpt-oss-120b`
   S1PAIR_DECIDER_MODEL                     the decision model's id, pinned by the operator: through the gateway a
@@ -64,6 +66,6 @@ def chat_target(model: str, direct_url: str) -> tuple[str, str]:
     """(url, model) for a System 2 chat call. Through a gateway: bifrost's chat endpoint and a provider-prefixed
     model name (a bare OpenRouter id gets `openrouter/`; `groq/...` and the like are kept)."""
     g = os.environ.get("S1PAIR_S2_GATEWAY_URL", "").rstrip("/") or url()
-    if not g:
+    if not g or os.environ.get("S1PAIR_S2_DIRECT") == "1":       # System 2 direct, System 1 may still use the gateway
         return direct_url, model
     return f"{g}/v1/chat/completions", model if model.startswith(GATEWAY_PROVIDERS) else f"openrouter/{model}"

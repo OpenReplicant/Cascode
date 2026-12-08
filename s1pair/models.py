@@ -62,7 +62,8 @@ def make_s2(s2_model: str):
         return ClaudeCodeSystem2(s2_model.split("/", 1)[1])
     if s2_model.startswith("nim/"):            # NVIDIA NIM directly (build.nvidia.com), key NVIDIA_API_KEY
         from . import gateway as _gw
-        if _gw.url() or os.environ.get("S1PAIR_S2_GATEWAY_URL"):     # through the operator's gateway: its nim provider
+        direct = os.environ.get("S1PAIR_S2_DIRECT") == "1"           # System 1 through the gateway, System 2 not
+        if not direct and (_gw.url() or os.environ.get("S1PAIR_S2_GATEWAY_URL")):     # the gateway's nim provider
             system2 = OpenRouterSystem2(s2_model, "via-gateway")
         else:
             key = os.environ.get("NVIDIA_API_KEY")

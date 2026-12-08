@@ -11,6 +11,7 @@ Signatures:
   s2_invalid         System 2's reply could not be used (the parse or validation error)
   near_token_limit   a state used 90% or more of `token_limit` (the decision model's request limit)
   systematic         after `min_episodes`, every episode so far ended with the same non-success reason: stop
+  error_rate         after 5 episodes, 30% or more failed on a provider (e.g. a rate limit): stop
 """
 from __future__ import annotations
 
@@ -60,6 +61,9 @@ class RunMonitor:
         with self._lock:
             self.reasons[f"{trace.get('status')}/{reason}"] += 1
             n = sum(self.reasons.values())
+            errors = sum(v for k, v in self.reasons.items() if k.endswith("/provider_error"))
+            if reason == "provider_error" and n >= 5 and errors / n >= 0.3 and not self.stopped.is_set():
+                found.append(Alert("error_rate", rid, f"{errors} of {n} episodes failed on the provider: {err}", stop=True))
             if n >= self.min_episodes and len(self.reasons) == 1 and reason not in ENDED_WELL:
                 found.append(Alert("systematic", rid, f"all {n} episodes so far ended {trace.get('status')}/{reason}"
                                    + (f": {err}" if err else ""), stop=True))

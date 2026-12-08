@@ -8,6 +8,7 @@ the compiled criteria) happens in the controller, so an invalid response is coun
 from __future__ import annotations
 
 import json
+import os
 from typing import Callable, Protocol
 
 from pydantic import TypeAdapter, ValidationError
@@ -109,7 +110,9 @@ class OpenRouterSystem2:
         from ..bindings.chat_decision import OPENROUTER_CHAT
         url, routed = gateway.chat_target(model, kw.pop("url", OPENROUTER_CHAT))
         self._chat = ChatDecisionProvider(routed, api_key, url=url, **kw)
-        self._chat.headers.update(gateway.headers())
+        g = (os.environ.get("S1PAIR_S2_GATEWAY_URL", "").rstrip("/") or gateway.url() or "")
+        if g and url.startswith(g):
+            self._chat.headers.update(gateway.headers())     # the gateway's key goes only to the gateway
         self.last_prompt: list[dict] | None = None
         self.repair = True              # one repair turn on an invalid reply; False restores c0's no-retry rule
 
