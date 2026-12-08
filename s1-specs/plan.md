@@ -215,6 +215,14 @@ is. Architectures not yet tried, beside the candidates above:
 | **Proposing and verifying** (System 1 proposes, System 2 only checks: audit mode as a tier) | checking is cheaper than generating, as in speculative decoding | still a System 2 call |
 | **Conformal action sets** (System 1 returns a short set with a coverage guarantee; System 2 picks within it) | narrows System 2's work, with a guarantee | needs exchangeable calibration data |
 | **Deterministic policy checks as a guard** (e.g. τ²: only pending orders cancel; identity before any write) | catches violations whatever decides | covers only what can be stated |
+| **A narrow policy on frozen pretrained features** (classic RL or a small head, e.g. PPO or a linear probe over an LLM's or decision model's embedding of the state), trusted only inside its calibrated region | cheap, fast, precise where it has been shown to work | overfits and fails silently outside it (Procgen): usable only behind the gate, novelty and surprise |
+
+Why the last row matters (the user, 2026-12-07): traditional RL policies are narrow and overfit, which is part of why the
+field moved to large pretrained models; but a pretrained decision model, or an LLM, cannot be trusted outside what it
+knows well either. The harness does not need any component to generalise: generality comes from System 2,
+efficiency from narrow parts, and safety from knowing which one applies (calibration per situation, novelty,
+surprise). A narrow policy is then a legitimate leaf of the cascade, compiled only where the §2a rule says the
+situation is stable and well covered.
 
 **Baselines for τ² retail** (each run on the same train and test tasks):
 1. NIM alone (System 2 ceiling at its cost), with and without prompt caching of the policy prefix.
@@ -224,6 +232,8 @@ is. Architectures not yet tried, beside the candidates above:
 3. Nearest neighbours over NIM's train-split decisions as System 1.
 4. Flash as System 1 (the decision-model arm).
 5. Later: a model distilled from System 2's train decisions.
+6. Classic RL as the reference on BabyAI rather than τ² (74 text tasks are too few to learn from scratch): PPO, the
+   agent BabyAI was built for, with its sample count beside a skill compiled from a few System 2 demonstrations.
 
 **Objectives (KPIs), reported together, never one alone** (§2d, MORL):
 - success (τ² reward > 0), with pass^k over trials;
@@ -306,6 +316,14 @@ keyboard"?), another by a decision model or a classifier, and the rest stay with
 - **It connects existing pieces:** System 2 writing questions (methodology B3; prior-art.md "What looks new" item 1,
   harness-spec item 32), QA-Emb (questions as features), §2a's compile rule (a question is compiled when its answers
   are consistent and graded right), and the split mode (a question whose answers vary splits the situation).
+- **Questions become queries** (the user, 2026-12-07) [P]. Many questions found by distillation, or asked by System 2
+  online, are answered by an operation, not a model: a graph query over the belief state or the skill graph
+  (skill-graph.md: Cypher on the property graph, SPARQL on the RDF projection), a tool lookup, or a reasoning query
+  (a rule or an expression evaluated over facts). So a question System 2 asks can be routed like an action: to a
+  query first, to a decision model when the answer is a judgment, to System 2 only when neither can. Distillation
+  then records, per question, the query that answers it, and a recurring query becomes a compiled test (§2a). The
+  first τ² distillation result (one exchange, 18 questions: 9 copy a value, 6 a rule could decide, 2 judgment, 1 a
+  missing action) suggests most write questions are queries.
 - **Questions as actions, and gaps as capabilities** (the user, 2026-12-07; examples, not rules). The LLM can be
   prompted to reason by asking questions, and asking a question can itself be an action. A question nothing can
   answer yet is a gap, and closing the gap may need a new capability. Examples of where a gap may lead:
