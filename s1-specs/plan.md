@@ -349,6 +349,8 @@ keyboard"?), another by a decision model or a classifier, and the rest stay with
   199 71%. A logistic need-classifier on the same embeddings (cross-fitted threshold): false triggers 11.9%, recall
   89%, right skill 68%: no better than the similarity threshold here. BM25's weakness on MetaTool is consistent with
   the literature's caveat (BM25 is strong over *full* documentation; MetaTool's descriptions are one or two lines).
+  Qwen3-Embedding-4B is not better: similarity arm 7.3% false triggers, recall 74%, right skill 60%; classifier
+  10.0%, 82%, 62%; right skill over all 199 72%. The 0.6B model stays the embedding arm (smaller, faster, as good).
 - **Questions become queries** (the user, 2026-12-07) [P]. Many questions found by distillation, or asked by System 2
   online, are answered by an operation, not a model: a graph query over the belief state or the skill graph
   (skill-graph.md: Cypher on the property graph, SPARQL on the RDF projection), a tool lookup, or a reasoning query
