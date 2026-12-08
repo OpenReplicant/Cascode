@@ -54,15 +54,23 @@ kind: Component
 metadata:
   name: tau2-retail-skill
   description: >-
-    System 1 skill for τ²-bench retail (skills/tau2-retail). Structure only for now: named so the run monitor's
-    events (event.v1) route to it; not judged until it has a `run`, a scorer and a held-out task set.
+    System 1 skill for τ²-bench retail (skills/tau2-retail) and the System 2 client whose prompt it is read
+    through (s1pair/s2/). Judged live: the pair on fixed τ² tasks; better = more tasks solved, the reward
+    recomputed by τ²'s own evaluator from the run's record (scripts/morphogen/tau2_score.py). Costs GPU and NIM time.
 spec:
   type: skill
   lifecycle: experimental
   owner: operator
   system: s1pair
   morphogen:
-    change: skills/tau2-retail/**
+    change: [skills/tau2-retail/**, s1pair/s2/**]
+    run: PYTHONPATH=. "$S1PAIR_PYTHON" scripts/morphogen/tau2_run.py
+    score: '"${S1PAIR_TAU2_PYTHON:-python3}" scripts/morphogen/tau2_score.py'   # judge's code: tau2-bench, no harness import
+    better:
+      solved: {higher: true, min: 0.05, gain: absolute, aggregate: mean}
+    rounds: {warmup: 0, repeats: 1, max_repeats: 1}   # one run per task; the test is across tasks
+    timeout: 36000
+    optimizers: [worker]
 ---
 apiVersion: backstage.io/v1alpha1
 kind: Component

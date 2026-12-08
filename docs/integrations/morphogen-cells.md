@@ -31,6 +31,11 @@ cells:
 env: {file: /outside/run.env, pass: [S1PAIR_PYTHON, S1PAIR_DECIDER_URL], public: [S1PAIR_PYTHON, S1PAIR_DECIDER_URL]}
 ```
 
+Later cells (2026-12-08, docs/integrations/morphogen-live-monitor.md): `s1pair-harness` (offline BabyAI; inputs
+`seeds.json` 0-59, private `cases.json` seeds 0-39, search 40-59) and `tau2-retail-skill` (live; inputs `seeds.json`,
+private and search `cases.json` of task seeds; `S1PAIR_S2_MODEL` and the NIM key in `run.env`, and
+`S1PAIR_TAU2_PYTHON` exported in the shell that runs the judge, for the scorer).
+
 - `inputs/`: `corpus.jsonl` (both splits, in document order) and `ontology.json`.
 - `private/` and `search/`: one split each, test and dev. Each holds `gold.jsonl` and `cases.json` (the case ids
   `<doc_id>#<candidate id>` of that split). Verdicts score against private; probes and optimizers score against

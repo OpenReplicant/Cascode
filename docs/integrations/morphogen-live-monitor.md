@@ -121,3 +121,24 @@ right request on the right cell, and would the Judge have passed the fix?
    `repeated_call` to the event's `babyai-skill`) stopped the whole batch.
 4. The `repeated_call` rule here routes to the event's cell, and no skill other than doclabel is a cell yet;
    until they are, run with `--min-severity error`.
+
+## Changes on 2026-12-08 (the τ² cell, built, not yet run live)
+
+1. **`tau2-retail-skill` is a judged cell, live.** `change`: `skills/tau2-retail/**` and `s1pair/s2/**` (System 2's
+   prompt lives in `s1pair/s2/client.py`, where bug (b) was fixed; Morphogen accepts the overlap with
+   `s1pair-harness`). Workload `scripts/morphogen/tau2_run.py`: the pair, live (decider at `S1PAIR_DECIDER_URL`,
+   System 2 `S1PAIR_S2_MODEL`), one run per seed in `MORPHOGEN_INPUTS/seeds.json`.
+2. **The reward is recomputed outside the candidate.** `Tau2Retail` writes τ²'s own `SimulationRun` with its
+   `reward_info` removed to `$S1PAIR_TAU2_SIMS/<seed>.json` when τ² ends; the workload prints it. The scorer
+   (`scripts/morphogen/tau2_score.py`, base side, tau2-bench and no harness import, run by
+   `${S1PAIR_TAU2_PYTHON:-python3}` from the operator's environment, which Morphogen passes under `sandbox: none`)
+   looks the task up itself and calls τ²'s `evaluate_simulation` with strict replay. Offline test: gold actions
+   then `done` replay to 1.0; the same record with the exchange call and its result removed replays to 0.0; a
+   record claimed for another task earns 0.
+3. **Limits.** An episode the harness ends before τ² does has no record and counts 0 (as the sealed evaluator
+   counts it). Communicate-info checks use τ²'s default semantic judge, a model call in the scorer. A candidate
+   runs τ² in its own process and could read gold actions there and emit them; strict replay limits it to what
+   those calls earn on a fresh database, but this cell trusts the candidate not to do that, as `s1pair/**` code.
+4. **Not run yet:** a verdict is two live arms over the held-out tasks (item 17's run of 74 tasks took hours). Set
+   sizes from the offline trial: a fix touching a fraction f of tasks needs roughly 7/f held-out tasks, so the
+   74 train tasks as private and the test tasks as search, or the reverse.

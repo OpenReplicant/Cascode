@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import copy
 import json
+from pathlib import Path
 import logging
 import os
 import re
@@ -261,8 +262,26 @@ class Tau2Retail(Environment):
             if "user:" in obs:
                 self._since_customer = set()
         self._terminal, self._reward = bool(terminated), float(reward or 0.0) if terminated else 0.0
+        if self._terminal and os.environ.get("S1PAIR_TAU2_SIMS"):
+            self._save_simulation(_info)
         ok = not (obs or "").startswith(("tool: Error", "Invalid action"))
         return Result(ok=ok, text=(obs or "")[:500], terminal=self._terminal)
+
+    def _save_simulation(self, info: dict) -> None:
+        """For an outside scorer (Morphogen's τ² cell): τ²'s own record of the conversation, without its reward,
+        to `$S1PAIR_TAU2_SIMS/<seed>.json`. The scorer replays it in τ²'s evaluator against the task it alone looks
+        up; nothing on the decision path reads this file."""
+        try:
+            sim = json.loads(info.get("simulation_run") or "{}")
+        except (TypeError, ValueError):
+            return
+        if not sim:
+            return
+        sim.pop("reward_info", None)
+        d = Path(os.environ["S1PAIR_TAU2_SIMS"])
+        d.mkdir(parents=True, exist_ok=True)
+        (d / f"{self.seed}.json").write_text(json.dumps({"seed": self.seed, "split": self.split,
+                                                         "task_id": self.task.id, "simulation": sim}))
 
     def facts(self) -> dict:
         """This step's certain facts (tool results) for a graph answer source (bindings/graph_first.py)."""
