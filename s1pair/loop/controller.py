@@ -69,7 +69,7 @@ class PairController:
                  refusal_streak: int = 3, hidden_keys: tuple[str, ...] = (), config_version: int = 0,
                  system2=None, skill_md: str = "", max_handoffs: int = 10, host: HostPolicy | None = None,
                  calibration=None, novelty=None, stop_on_repeat: bool = True, agent_stops: bool = True,
-                 surprise: bool = True):
+                 surprise: bool = True, confirmer="auto"):
         if arm not in ARMS:
             raise ValueError(f"unknown arm {arm!r}")
         if arm != "s1_only" and system2 is None:
@@ -103,6 +103,10 @@ class PairController:
         # step goes to System 2 (handoff reason `surprise`) instead of letting System 1 continue from a state it
         # did not expect. The first, model-free form: an error result. Later forms predict the outcome.
         self.surprise = surprise
+        if confirmer == "auto":                      # core/confirm.py: the space's declaration, chat by default
+            from ..core.confirm import from_space
+            confirmer = from_space(space)
+        self.confirmer = confirmer
 
     # ------------------------------------------------------------------ observation
     def _observe(self, goal: str, prev: dict | None) -> tuple[Observation, dict]:
@@ -243,6 +247,29 @@ class PairController:
                     step.note = _join(step.note, f"goal_reached only {goal_p:.2f}; one more step")
                     run.steps.append(step)
                     continue
+                conf = self._confirmation(verdict)
+                if conf is not None:              # only the confirmation is missing: ask for it (core/confirm.py)
+                    step.note = _join(step.note, conf.note)
+                    run.steps.append(step)
+                    ask = Step(index=len(run.steps), started_at=time.time(), state=enc.state, state_tokens=0,
+                               questions={}, answers={}, action=conf.action, params=conf.params, action_confidence=None,
+                               weakest=None, threshold=None, verdict="run", result=None, latency_ms=0, usage={},
+                               served_model="", request_id="", note=conf.note)
+                    judgments.append({"actor": "script", "binding": "confirm", "memory_hint": None, "judgments": []})
+                    try:
+                        result = self.env.execute(conf.action, conf.params)
+                    except Exception as exc:  # noqa: BLE001
+                        run.error = f"{type(exc).__name__}: {exc}"
+                        ask.result = {"ok": False, "text": run.error}
+                        run.steps.append(ask)
+                        return self._end(run, "failed", "environment_error", info, judgments)
+                    ask.result = result.to_dict()
+                    run.steps.append(ask)
+                    if result.terminal:
+                        return self._end(run, "completed", "environment_terminal", info, judgments)
+                    refusals = finish_insist = 0
+                    last_sig = None
+                    continue
                 writes = verdict.kind in ("run", "refused") and verdict.action in self.space.actions \
                     and self.space.actions[verdict.action].s2_writes
                 if writes:                        # System 1 chose it; System 2 writes it (author: s2)
@@ -323,6 +350,20 @@ class PairController:
                     return self._end(run, "completed", "environment_terminal", info, judgments)
         finally:
             run.finished_at = run.finished_at or time.time()
+
+    def _confirmation(self, verdict):
+        """A confirmation step when System 1 chose an action and the confirmation precondition is the only judgment
+        below the threshold; None otherwise (or when the confirmer has already asked about this action)."""
+        if self.confirmer is None or verdict.kind != "refused" or verdict.action not in self.space.actions:
+            return None
+        spec = self.space.actions[verdict.action]
+        key = f"{verdict.action}__requires__{self.confirmer.requires}"
+        if self.confirmer.requires not in spec.requires:
+            return None
+        low = [k for k, v in verdict.judgments.items() if v is not None and v < verdict.threshold]
+        if low != [key]:
+            return None
+        return self.confirmer.ask(verdict.action, verdict.params, spec.description)
 
     # ------------------------------------------------------------------ the end
     def _end(self, run: Run, status: str, reason: str, info: EpisodeInfo, judgments: list) -> EpisodeResult:

@@ -90,7 +90,7 @@ def config_dict(doc: dict) -> dict:
             gate[risk] = float(mc)
     return {"version": int(ext.get("config_version") or 1), "instructions": str(ext.get("instructions") or ""),
             "gate": gate, "encoder": dict(ext.get("encoder") or {}), "escalate": bool(ext.get("escalate", True)),
-            "actions": actions}
+            "actions": actions, **({"confirm": dict(ext["confirm"])} if isinstance(ext.get("confirm"), dict) else {})}
 
 
 def risk_map(doc: dict) -> dict[str, str]:

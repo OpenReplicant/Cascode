@@ -162,3 +162,17 @@ so the adapter, labeller and runner are tested with sockets blocked.
     proposing it), measured on `next_action`, not on `confirmed`. The rule stays, off by default
     (`S1PAIR_TAU2_CONFIRM_RULE=1`, with graph first on): it would have saved 28 of 113 decider "yes" calls and
     changes no decision, which the base-against-rule run can confirm when the GPU is free.
+19. **Confirmation is an interface, chat by default** (the user, 2026-12-08: "confirmation could take on several
+    forms and be optional"). `s1pair/core/confirm.py`: when System 1 chooses an action and the confirmation
+    precondition (`requires.confirmed`) is the only judgment below the threshold, the controller asks a Confirmer
+    instead of refusing or handing to System 2. Default `ChatConfirmer`: a templated message run as the reply action
+    (`respond`), naming the action and its parameters and asking yes or no; the customer's next message settles
+    `confirmed` (the explicit-yes rule of item 18 when on, else the decider). Asked once per action and parameters;
+    asked again, the step goes on as before. Per skill: `x-s1pair.confirm: {via: chat | none, requires, reply,
+    param}`; absent, chat applies where the space has `respond` and an action requiring `confirmed` (so
+    `skills/tau2-retail` gets it with no change to its files). Other forms (host approval, a UI, a person) implement
+    `ask(action, params, description)` and are passed as `confirmer=`. The trace shows System 1's refused write,
+    then the confirmation step (actor `script`, binding `confirm`). **Untested live**: its effect on solved rate
+    and System 2 calls is the next τ² comparison, against the measure of main taken before it (item 20, pending).
+    Note: the confirmation text is the harness's template, not System 2's words, though `respond` is otherwise
+    System 2's to write.

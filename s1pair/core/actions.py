@@ -185,6 +185,7 @@ class ActionSpace:
     # the environment ends it (BALROG offers no "finish"): no `finish` choice and no `goal_reached` question.
     # Last, keyword-only in practice: `from_dict` passes the fields above by position.
     finish: bool = True
+    confirm: dict | None = None       # x-s1pair `confirm` (core/confirm.py); None: the default applies
 
     @classmethod
     def from_dict(cls, d: dict) -> "ActionSpace":
@@ -201,8 +202,12 @@ class ActionSpace:
         for g in guards:
             if g.name in (NEXT_ACTION, GOAL_REACHED) or "__" in g.name:
                 raise ActionSpaceError(f"guard {g.name!r}: reserved or malformed name")
+        confirm = d.get("confirm")
+        if confirm is not None and not isinstance(confirm, dict):
+            raise ActionSpaceError("confirm: a mapping, e.g. {via: chat} or {via: none}")
         return cls({n: Action.parse(n, a or {}) for n, a in raw.items()}, gate, guards,
-                   bool(d.get("escalate", True)), str(d.get("instructions") or ""), bool(d.get("two_request", False)))
+                   bool(d.get("escalate", True)), str(d.get("instructions") or ""), bool(d.get("two_request", False)),
+                   confirm=dict(confirm) if confirm is not None else None)
 
     def compile(self, candidates: dict | None = None, disabled: set[str] | None = None) -> Compiled:
         candidates, disabled = candidates or {}, disabled or set()
