@@ -235,14 +235,43 @@ judge (the builder is ordinary Claude Code). The plan places this harness among 
 ## 10. Self-expansion: two routes, and who manages (the user, 2026-12-07) [P]
 
 **The split (refined by the user, 2026-12-07).** **Substrate is MAPE-K over any software-controlled system**, a
-collection of agents being one case. What it manages are **environments**, each declared with its actors (agents,
-people, services), its observers, its actuators and its grader. Environments **nest**:
-- **An agent is an actor in one or more environments.** It is bound into each through that environment's observer
-  and its skills for it. That is how one agent adapts to several environments: its skills are its map of regimes
-  (plan §2c), and calibration is already bound per observer, so it never carries over between them unread.
+collection of agents being one case. What it manages are **environments**. Environments **nest**:
+- **An agent is an actor in one or more environments.** It is bound into each through its skills for that
+  environment, each with its own observer. That is how one agent adapts to several environments: its skills are its
+  map of regimes (plan §2c), and calibration is already bound per observer, so it never carries over between them
+  unread.
 - **An agent is itself an environment to the level above.** Its skills, observer, thresholds and components are what
   the manager observes and changes (§3).
 - **The manager is an actor in the top environment,** and the person is the actor above it.
+
+**What an environment declares: its ports, nothing else (revised 2026-12-07).** The first version had each
+environment list its actors, observers, actuators and grader. Four of those are in the wrong place:
+1. **Actors are not listed by the environment.** One agent acts in many environments, so every environment file
+   would change when an agent joins. The binding already runs the other way: a skill's manifest names the
+   environments it is for. Actors declare where they act; the manager discovers who is in an environment at run
+   time, as part of monitoring. (Today the service reads only the first environment a manifest names; an actor in
+   several reads the whole list and picks skills by the environment a request comes from.)
+2. **Observers belong to the actor.** The environment offers raw observations (`env.raw()`, a page, a camera frame).
+   Each skill's observer turns that into its own state; two actors can read the same environment differently, and
+   calibration is bound to that observer.
+3. **The grader is named, not configured.** Settings in a file actors or the manager can edit would not be sealed.
+   As in Morphogen, the declaration points at a grader cell; its trusted settings stay in the operator's
+   `morphogen.local.yaml`.
+4. **No new format.** OpenEnv and Gymnasium already declare the interface and spaces; Substrate and Morphogen already
+   describe things as Backstage entities in `catalog-info.yaml`, with Morphogen cells on them. An environment is a
+   Backstage System entity holding its ports and a reference to its grader cell; nesting is Backstage's `partOf`.
+
+So an environment declares its **ports**: the raw observation shape; its actions, each with a risk level; what
+counts as an episode or case; a reference to its grader; its parent. An agent is an environment because it exposes
+ports too: traces, health and outcomes going out; refit, `new_skill` and component swaps coming in, swaps at high
+risk; its grader a Morphogen cell. The test of the shape: BabyAI, doclabel and "an agent seen by its manager" all
+fit it without special cases. The format itself waits until the second environment (BabyAI) runs, so it comes from
+two real cases.
+
+**Deployment (the user, 2026-12-07).** Substrate deploys from one config or compose file that pulls the repos and
+dependencies it needs, each pinned. That file is where a component swap lands: a swap is a change of one pin, and
+rollback is the previous pin (the table below). The environment declarations above say what each part exposes; the
+compose file says which version of each part is running.
 
 The harness is one actor's inner loop. Self-expansion requests (a new skill, a better observer, a different
 decider) leave the actor and go to the manager of the environment that contains it. An actor asks for help, but it
@@ -278,4 +307,4 @@ other agent. That is one level of recursion, not a tower: the manager can make s
 run itself inside the harness. Above the manager there is only the person. The judge stays outside both.
 
 Open: whether the manager is Substrate's own process or a Claude Code session started by `scripts/start.sh` (today
-it is the latter: mapkit's agent).
+it is the latter: graphboard's agent, formerly mapkit, now checked out at `../graphboard`).
