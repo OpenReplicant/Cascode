@@ -455,6 +455,40 @@ Three signals, only the first of which existed:
 - **Expected information gain** is the free-energy route to choosing questions: ask the question whose answer most
   narrows the decision. That is distillation by question (§2c) run forward, at decision time.
 
+### A belief state, toward active inference (the user, 2026-12-07) [P, research]
+
+**The idea.** Move the agent's state from "the observation as given" to a **belief state**: probabilities over what is
+true (a POMDP belief). Active inference is one way to act on it: choose actions that reach the goal *and* reduce
+uncertainty. An epistemic graph world model is a natural home for it.
+
+**What exists, seen this way:** the decision model's typed answers are beliefs about facts ("order pending: 0.93");
+calibration makes them honest; the gate acts when the belief about an action is strong enough. **What is missing:**
+beliefs that persist and update. Today they are recomputed from the transcript every step and dropped.
+
+**A belief graph (proposal):**
+- nodes are facts with probabilities (identity verified, order status, which item is meant, confirmation given);
+- edges are dependencies (an exchange needs identity, a delivered status, the item, a confirmation);
+- updates come from tool results, the customer's words through the decision model, and System 2;
+- the next step is the question or lookup with the highest expected information gain about the next action's
+  preconditions; the action runs once every precondition is confident;
+- surprise is an observation that disagrees with a confident belief.
+
+It would have prevented the repeated lookups seen on τ²: "order details known: 1.0" makes that lookup's expected
+gain zero. Homes already exist: `research-world-modeler.md` and graphboard's map. The nodes come from distillation by
+question (§2c): the questions System 2 answers before a write are the facts.
+
+**The τ² test (smallest real one):**
+1. From the question-distillation results, choose about five facts per write type (exchange, return, cancel, modify).
+2. A factored belief state for them, updated by tool results (deterministic) and the decision model's answers
+   (probabilistic, calibrated); shown to System 1 as fields, and to System 2 in its packet.
+3. A chooser: next step = the lookup or question with the highest expected information gain over the pending write's
+   preconditions; System 1 or System 2 only decides what the beliefs leave open.
+4. Compare with the plain pair on the same train tasks: repeated lookups, System 2 calls per episode, wrong writes,
+   success (the §2b objectives together).
+
+Cost and scope: full active inference is expensive and easy to over-build; this stays in plan §0's research row until
+the test shows a gain on the core objectives.
+
 ### The front, first look (2026-12-06), `runs/fronts/pet-spacy.json`
 
 - **PET-spaCy test, System 2 assumed right** (a best case for the pair). The table gives the share of spans wrong at
