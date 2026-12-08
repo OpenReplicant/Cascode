@@ -13,6 +13,7 @@ A standard skill is `SKILL.md` + `system1.yaml` at the top of the folder. This h
     x-s1pair (an extension key; the standard's tools ignore unknown keys)
       instructions, encoder, escalate                     the reflex's text and the state encoder
       actions.<action>.params                             parameters and where their values come from
+      actions.<action>.requires                           yes/no preconditions asked when the action is chosen
       state_observer                                      observers/state.py: raw -> the state System 1 sees
       environments, triggers, evals                       where the skill applies, and its eval cases
       pins                                                sha256 of SKILL.md and every file (staleness)
@@ -81,6 +82,8 @@ def config_dict(doc: dict) -> dict:
         a = {"description": str((ext_actions.get(match) or {}).get("description") or match), "risk": risk}
         if (ext_actions.get(match) or {}).get("params"):
             a["params"] = ext_actions[match]["params"]
+        if (ext_actions.get(match) or {}).get("requires"):        # preconditions (modules.md, 2026-12-07)
+            a["requires"] = ext_actions[match]["requires"]
         actions[match] = a
         mc = (pol.get("when") or {}).get("min_confidence")
         if mc is not None and risk not in gate:

@@ -34,3 +34,13 @@ def test_requires_must_be_questions():
     with pytest.raises(ActionSpaceError, match="requires"):
         ActionSpace.from_dict({"actions": {"a": {"description": "x", "requires": {"c": ""}}}})
     assert ActionSpace.from_dict(SPACE).to_dict()["actions"]["cancel"]["requires"]
+
+
+def test_requires_survive_loading_a_skill():
+    """The τ² skill's preconditions reach the action space a run uses (they were dropped by the loader once)."""
+    from pathlib import Path
+    from s1pair.skill.loader import load
+    skill = load(Path(__file__).resolve().parents[1] / "skills" / "tau2-retail")
+    space = skill.config.space()
+    assert set(space.actions["cancel_pending_order"].requires) == {"confirmed", "order_ok"}
+    assert "cancel_pending_order__requires__order_ok" in space.compile({"order_id": ["#W1"]}).s1_questions

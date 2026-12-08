@@ -127,3 +127,12 @@ so the adapter, labeller and runner are tested with sockets blocked.
     state 8%, a missing action 2%. The mix is similar for every write type. About two thirds are queries rather
     than model calls, which is what graph first (item 14) and the belief state target. The kinds are one provisional
     coding (plan §2c), tagged by a model, not checked by a person.
+16. **Belief-state run** (`runs/t2-pair-flash-belief-train74`, Flash + NIM, the 74 train tasks, 2026-12-08): 32/74
+    succeeded against 28/74 for the surprise rerun (`runs/t2-pair-flash-surprise-train74`; 5 of its episodes lost
+    to a decider restart). The rule tier ran 279 steps (the chooser's lookups), System 1 556, System 2 513 (597 in
+    the rerun); repeated or failed actions fell from 25 to 9, refusals from 82 to 22, surprise handoffs from 19 to 5.
+    **But preconditions never ran:** the skill loader (`s1pair/skill/standard.py`) copied only description, risk
+    and params from `x-s1pair.actions`, dropping `requires`; offline tests built the action space directly and
+    missed it. So this run tested the belief state, the chooser and surprise, not the confirmation check or graph
+    first (0 graph answers). Fixed, with a test through the real loader. NIM's prompt-cache hit rate was 0.6%
+    (39k of 6.3M System 2 input tokens): NIM barely caches these prompts.
