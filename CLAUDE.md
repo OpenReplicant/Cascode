@@ -20,7 +20,7 @@ building and measuring changed. Run instructions and results: `README.md`.
   `~/.local/share/s1pair-morphogen/` and the git-ignored `morphogen.local.yaml`.
 - Live runs without the bifrost gateway (no key available): stop `substrate-decider-1` (`podman stop`), serve the
   decider directly on 8092, and restore the container afterwards. Export `S1PAIR_TAU2_PYTHON` for the τ² scorer.
-- Next: the base's τ² solved rate (first measure); the `confirmed` precondition (tau2-retail Changes 17).
+- Next: the base's τ² solved rate (first measure); System 1 choosing a write before the confirmation turn (tau2-retail Changes 18).
 
 History, M0 onward: M0-M4 offline, M3 trust, live calibration, M4 pilot. Local Flash v1.3 served correctly scores
 100/100 on the order desk, so the order desk no longer separates the arms. **Now: M9 with BabyAI**
