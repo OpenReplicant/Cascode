@@ -79,6 +79,24 @@ balance is held by what the adversary is rewarded for, not by trusting its tempe
 (rule 3), and there is a known point at which to stop listening. That is the same guarantee the harness gives for
 System 1, one level up. The anchor is the person.
 
+## 3a. Who may change what (the user, 2026-12-07) [P]
+
+| Change | Generates | Judges |
+|---|---|---|
+| Observers, controllers, vision components, questions | a model (System 2, a coding agent) | Morphogen, on held-out episodes |
+| Reward shaping a learner uses (progress, stall monitors) | a model | Morphogen, scored on the sealed success, never on the shaping itself |
+| The objective: what success is, the sealed grader, risk levels, what is irreversible, ε | a person only | none: this is the target |
+| Preference parts (tone, style) | a model may propose | a person, or an audited model predicting them (§1) |
+
+**Packaging.** A skill may ship its environment profile: ports, observers, controllers, a vision pipeline. They are
+generated, judged and pinned like any other part, so this stays within System 1 skills. A skill never ships its own
+grader editable: the success check, the sealed action map and the risk levels are host-owned and referenced by
+version (as a calibration records what it was fitted on). A packaged environment must not be able to grade itself.
+
+**Mario tests this** (plan §0): its native signals can be farmed (coins for score, running into a wall for
+x-position, the timer). A generated reward component whose value climbs while sealed level completion does not is
+Goodhart made visible, and Morphogen should catch it.
+
 ## 4. What to build, smallest first
 
 1. `bound_to.grader` in the calibration record; the existing graders declared for order desk, BabyAI and doclabel

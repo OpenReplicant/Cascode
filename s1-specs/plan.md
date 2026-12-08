@@ -22,8 +22,9 @@ public benchmarks. The grader it is calibrated against is declared and bound (fe
 
 **The second environment, decided 2026-12-07 (the user):** τ² retail first, with a NIM model (design:
 [tau2-retail.md](tau2-retail.md)). Then Mario, with a different purpose: to prove that System 2 can change the
-environment's observers and controllers (choose vision components or any other tool), not only decide steps. The
-user will supply the ROM.
+environment's observers and controllers (choose vision components or any other tool), not only decide steps. Mario also tests
+whether feedback and reward can be manipulated, and who may change what (feedback.md §3a). The user will supply
+the ROM.
 
 A new idea goes into the Research row with a line saying which core result would make it worth building.
 
