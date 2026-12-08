@@ -3,8 +3,8 @@ name: babyai
 description: "Play one BabyAI grid-world mission (go to, pick up, open, put next to, pick up then go to) from text descriptions of what the agent sees, with six moves. Use when a BabyAI mission is given."
 license: Apache-2.0
 metadata:
-  system1-spec: "0-draft"
-  system1-manifest: "system1/manifest.yaml"
+  system1-spec: "v0"
+  system1-manifest: "system1.yaml"
 ---
 
 # BabyAI

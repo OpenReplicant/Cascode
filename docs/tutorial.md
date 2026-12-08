@@ -79,8 +79,7 @@ file is pinned to this `SKILL.md`: after an edit the skill reads as stale and wo
 and run `s1pair pin skills/ticket-router`.
 
 The standard's own checker accepts the skill (`python -m system1 conform skills/ticket-router` in a system1-skills
-checkout reports L0). `--format s1pair` writes this harness's older layout (`system1/`) instead; the harness reads
-both.
+checkout reports L0).
 
 ## 4. A System 1 that makes mistakes
 

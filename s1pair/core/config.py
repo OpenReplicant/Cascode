@@ -1,4 +1,4 @@
-"""A skill's `system1/config.yaml`: instructions, gate, encoder settings, tunables and the actions.
+"""A skill's reflex config (built from system1.yaml's policies and x-s1pair): instructions, gate, encoder settings, tunables and the actions.
 
 Unlike upstream's format, SKILL.md is never compiled into the instructions (skill-spec §5.2): the
 reflex reads the short distilled instructions, System 2 reads SKILL.md.

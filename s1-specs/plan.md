@@ -750,8 +750,8 @@ a refit is proposed and judged. The whole loop runs on free models, with every c
 
 1. Convert our skills to the system1-skills standard (section 3)? **Decided 2026-12-07 (the user): read both.**
    The harness loads standard v0 skills as well as its own layout; `new-skill` writes the standard; what the standard
-   lacks goes under `x-s1pair` and is proposed to it (`docs/integrations/standard-proposals.md`). The built-in skills
-   stay in the old layout for now; `s1pair to-standard` converts them, step for step identical.
+   lacks goes under `x-s1pair` and is proposed to it (`docs/integrations/standard-proposals.md`). Then the same day
+   (the user): the old layout is dropped; the standard is the only one, the built-in skills converted.
 2. Write episodes in OpenEnv's record format and keep an OpenEnv adapter as optional (section 6)? **Decided
    2026-12-07 (the user): yes, OpenEnv at the edge only.** Public OpenEnv environments may be used to train and test.
    Recommended: yes; it revisits the 2026-12-02 decision only at the edge.

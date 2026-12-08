@@ -35,7 +35,7 @@ def test_skill_passes_skills_ref_validate_cli_and_library():
 def test_frontmatter_uses_standard_fields_and_string_metadata_only():
     skill = load(DEFAULT_SKILL)
     assert set(skill.frontmatter) <= {"name", "description", "license", "compatibility", "metadata", "allowed-tools"}
-    assert skill.frontmatter["metadata"] == {"system1-spec": "0-draft", "system1-manifest": "system1/manifest.yaml"}
+    assert skill.frontmatter["metadata"] == {"system1-spec": "v0", "system1-manifest": "system1.yaml"}
 
 
 def test_contract_tests_1_to_6_pass():
@@ -91,25 +91,24 @@ def test_crlf_line_endings_do_not_make_a_skill_stale(tmp_path):
     assert not load(d).stale
 
 
-@pytest.mark.parametrize("change", ["tamper_asset", "unlisted_file", "derived_from"])
-def test_asset_changes_make_the_skill_stale(tmp_path, change):
+@pytest.mark.parametrize("change", ["tamper_file", "unpinned_file", "skill_md"])
+def test_changes_make_the_skill_stale(tmp_path, change):
     d = _copy_skill(tmp_path)
-    s1 = d / "system1"
-    if change == "tamper_asset":
-        (s1 / "triggers.yaml").write_text((s1 / "triggers.yaml").read_text() + "\n# edited\n")
-    elif change == "unlisted_file":
-        (s1 / "actuator.py").write_text("def act(action, params):\n    return {}\n")
+    if change == "tamper_file":
+        (d / "triggers.yaml").write_text((d / "triggers.yaml").read_text() + "\n# edited\n")
+    elif change == "unpinned_file":
+        (d / "scripts" / "actuator.py").write_text("def act(action, params):\n    return {}\n")
     else:
-        m = yaml.safe_load((s1 / "manifest.yaml").read_text())
-        m["assets"]["config.yaml"]["derived_from"] = "0" * 64
-        (s1 / "manifest.yaml").write_text(yaml.safe_dump(m, sort_keys=False))
+        (d / "SKILL.md").write_text((d / "SKILL.md").read_text() + "\nOne more line.\n")
     assert load(d).stale
 
 
-def test_ledger_and_calibration_are_not_hashed(tmp_path):
+def test_ledger_calibration_and_recorded_cases_are_not_pinned(tmp_path):
     d = _copy_skill(tmp_path)
-    (d / "system1" / "ledger.jsonl").write_text("")
-    (d / "system1" / "calibration.json").write_text("{}")
+    (d / "ledger.jsonl").write_text("")
+    (d / "calibration.json").write_text("{}")
+    (d / "cases" / "_fallback").mkdir(parents=True)
+    (d / "cases" / "_fallback" / "x.jsonl").write_text("{}\n")
     assert not load(d).stale
 
 
@@ -129,7 +128,7 @@ def test_predicate_grammar():
 
 
 def test_triggers_anti_layer_wins_and_unknown_keys_are_rejected():
-    t = Triggers.from_dict(yaml.safe_load((DEFAULT_SKILL / "system1" / "triggers.yaml").read_text()))
+    t = Triggers.from_dict(yaml.safe_load((DEFAULT_SKILL / "triggers.yaml").read_text()))
     fields = {"order_id": "A-104", "status": "new"}
     assert t.evaluate(env_id="order-desk", fields=fields, goal="Ship order A-104.").applicable
     assert not t.evaluate(env_id="order-desk", fields=fields, goal="Issue a refund for A-104.").applicable

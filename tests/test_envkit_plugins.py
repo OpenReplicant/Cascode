@@ -1,6 +1,5 @@
 """Environments from outside the repo: registered in process, or declared by another package's entry point."""
 import dataclasses
-import hashlib
 import json
 import shutil
 from pathlib import Path
@@ -85,14 +84,11 @@ def test_unknown_environment_says_how_to_add_one():
 def test_a_skill_for_a_registered_environment_runs_end_to_end(tmp_path):
     skill = tmp_path / "order-desk"          # the standard: directory name = skill name
     shutil.copytree(SKILL, skill)
-    manifest = skill / "system1" / "manifest.yaml"
-    text = manifest.read_text().replace("- id: order-desk", "- id: my-desk")
-    for name in ("triggers.yaml", "evals/cases.jsonl"):         # where the skill applies, and its eval cases
-        f = skill / "system1" / name
-        old = hashlib.sha256(f.read_bytes()).hexdigest()
-        f.write_text(f.read_text().replace('"order-desk"', '"my-desk"'))
-        text = text.replace(old, hashlib.sha256(f.read_bytes()).hexdigest())
-    manifest.write_text(text)
+    for name, old in (("triggers.yaml", "order-desk"), ("evals/cases.jsonl", '"order-desk"'),
+                      ("system1.yaml", "id: order-desk")):        # where it applies, its cases, its environment
+        f = skill / name
+        f.write_text(f.read_text().replace(old, old.replace("order-desk", "my-desk")))
+    assert main(["pin", str(skill)]) == 0
     sealed = tmp_path / "my-desk.actions.json"                 # the host's sealed map for the new environment
     sealed.write_text((envkit.REPO / "sealed" / "order-desk.actions.json").read_text().replace(
         '"env_id": "order-desk"', '"env_id": "my-desk"'))

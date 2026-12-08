@@ -100,7 +100,7 @@ def _t3(skill: LoadedSkill, samples: list[tuple[dict, str]], call_ms: float,
 
 
 def _t4(skill: LoadedSkill) -> Check:
-    if not (skill.dir / "system1" / "actuator.py").is_file():
+    if not (skill.dir / "scripts" / "actuator.py").is_file():
         return Check(4, "actuator maps every compiled action", True, "no actuator.py: declared-action environment (n/a)")
     return Check(4, "actuator maps every compiled action", False, "actuator.py present but actuator tests are M5/M6")
 

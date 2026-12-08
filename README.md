@@ -3,8 +3,7 @@
 A fast **System 1** decision model answers each step of a task; a gate on its calibrated confidence hands the
 steps it is unsure of to a **System 2** LLM. Skills are [system1-skills](../system1-skills) v0 skills: an Agent
 Skill (`SKILL.md`) plus `system1.yaml`, with one policy per action and its risk. The harness adds what the standard
-does not have yet (calibration, a gate per risk level, pins) under `x-s1pair`, and also reads its own older layout
-(`system1/`).
+does not have yet (calibration, a gate per risk level, pins) under `x-s1pair`.
 
 - **Start here: `docs/tutorial.md`**, your first skill on your own environment, offline in a few seconds.
 - Design: `s1-specs/` (start at `s1-specs/README.md`; the contracts are `contracts.md` and `modules.md`).
@@ -46,8 +45,8 @@ its sealed action map), then declare it in your own package:
 my-env = "my_package.s1:kit"      # a callable returning EnvKit(env_id="my-env", ...)
 ```
 
-`s1pair envs` lists what is installed. A skill picks its environment by id in `system1/manifest.yaml`
-(`environments`), and its triggers and eval cases name the same id. In a notebook or test,
+`s1pair envs` lists what is installed. A skill picks its environment by id in `system1.yaml`
+(`x-s1pair.environments`), and its triggers and eval cases name the same id. In a notebook or test,
 `envkit.register("my-env", factory)` does the same for one process. Ids are unique; a clash is an error.
 
 `s1pair new-skill NAME --env my-env` writes the skill: actions from your sealed map, triggers naming your
@@ -58,7 +57,7 @@ environment, eval cases from your oracle. Without `--env`, `--action NAME:RISK` 
 
 ```sh
 .venv/bin/s1pair label runs/dev                 # oracle step labels -> runs/dev/evaluator/labels.jsonl
-.venv/bin/s1pair calibrate runs/dev             # -> skills/order-desk/system1/calibration.json (bound_to the run's System 1)
+.venv/bin/s1pair calibrate runs/dev             # -> skills/order-desk/calibration.json (bound to the run's System 1)
 .venv/bin/s1pair run ... --calibration auto     # default: use the skill's calibration.json only if bound to this run
 .venv/bin/s1pair run ... --novelty-from runs/dev    # hand off states unlike the dev traces (reason novelty)
 ```

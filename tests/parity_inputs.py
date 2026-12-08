@@ -41,7 +41,8 @@ EXOTIC = {
 def spaces() -> dict:
     out = {"odesk": copy.deepcopy(ODESK), "exotic": copy.deepcopy(EXOTIC)}
     for skill in ("order-desk", "babyai"):
-        cfg = yaml.safe_load((REPO / "skills" / skill / "system1" / "config.yaml").read_text())
+        from s1pair.skill.standard import config_dict, read_manifest
+        cfg = config_dict(read_manifest(REPO / "skills" / skill))
         out[skill] = {k: v for k, v in cfg.items() if k in ("instructions", "gate", "actions", "escalate", "guards")}
     return out
 

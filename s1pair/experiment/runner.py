@@ -103,7 +103,7 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
             s2_model: str = DEFAULT_S2_MODEL, max_steps: int = 40, workers: int = 1, s1_wire: str = "decisions",
             host_policy: str | Path | None = None, calibration: str | Path | None = "auto",
             novelty_from: str | Path | None = None) -> dict:
-    """`calibration`: "auto" loads the skill's system1/calibration.json if it is bound to this run's
+    """`calibration`: "auto" loads the skill's calibration.json if it is bound to this run's
     binding, model, config, observer and SKILL.md; a path loads that file under the same check; None
     uses no calibration. `novelty_from`: a run directory whose traces (dev seeds) fit the novelty detector."""
     if arm not in ("s1_only", "s2_only", "pair_step", "pair_hint"):

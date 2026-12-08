@@ -242,6 +242,15 @@ Plan decision 1, decided by the user (option "read both"). `s1pair/skill/standar
 5. `s1pair new-skill` writes the standard by default (`--format s1pair` for the old); `s1pair to-standard`;
    `s1pair pin` after a reviewed edit. The MCP server's `new_skill` still writes the old layout.
 
+### 2026-12-07: the old layout removed; the standard is the only one
+
+The user: "drop the old format". The three built-in skills are system1-skills v0 now (converted in place, re-pinned,
+frontmatter `system1-spec: v0`). Removed: the `system1/` loader path, `write_manifest`, the converter and
+`s1pair to-standard`, `--format`. `standard.write` is the one writer (the scaffold and the MCP server's `new_skill`
+use it). A folder without `system1.yaml` is not a System 1 skill. The order desk's calibration from the live Flash
+run was bound to the old config file; it is kept as a record in `results/calibrations/` and needs a live refit
+before the skill has one again. Step-for-step equivalence was proven before the removal (commit e94714f).
+
 ## 10. The line: the module and its edges (2026-12-07)
 
 The user: keep this "scoped down ... so it can drop into other projects". The module is small; everything else is an

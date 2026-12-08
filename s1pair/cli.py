@@ -6,8 +6,6 @@ keys come from the environment or `--env-file` (values are never printed).
 from __future__ import annotations
 
 import argparse
-import contextlib
-import io
 import json
 import sys
 
@@ -46,7 +44,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--host-policy", default=None, help="host policy YAML (e.g. sealed/host-policy.yaml); "
                    "sets thresholds, risk floors, approvals and budgets for every arm")
     r.add_argument("--calibration", default="auto",
-                   help="auto (the skill's system1/calibration.json if bound to this run), none, or a path")
+                   help="auto (the skill's calibration.json if bound to this run), none, or a path")
     r.add_argument("--novelty-from", default=None, help="a run directory (dev seeds) to fit the novelty detector on")
     lb = sub.add_parser("label", help="oracle step labels for run directories (writes <run>/evaluator/labels.jsonl)")
     lb.add_argument("runs", nargs="+")
@@ -61,7 +59,7 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--host-policy", default=str(HOST_POLICY), help="risk floors decide each step's risk level")
     c.add_argument("--source", default=None, choices=["oracle", "replay", "human", "s2_audit"],
                    help="label source to fit on (runs: default oracle; --decisions: the file's only source)")
-    c.add_argument("--out", default=None, help="default: <skill>/system1/calibration.json")
+    c.add_argument("--out", default=None, help="default: <skill>/calibration.json")
     c.add_argument("--binding", default=None, help="default: from the runs' summary.json")
     c.add_argument("--model", default=None, help="default: s1_model_id from the runs' summary.json")
     c.add_argument("--min-labels", type=int, default=200)
@@ -103,11 +101,6 @@ def main(argv: list[str] | None = None) -> int:
     ns.add_argument("--description", default=None)
     ns.add_argument("--instructions", default=None, help="how to decide, in plain words (the reflex's instructions)")
     ns.add_argument("--out", default="skills", help="the folder the skill is written into (default: skills)")
-    ns.add_argument("--format", choices=["standard", "s1pair"], default="standard",
-                    help="standard: the system1-skills v0 layout (SKILL.md + system1.yaml); s1pair: SKILL.md + system1/")
-    ts = sub.add_parser("to-standard", help="copy a skill into the system1-skills v0 layout")
-    ts.add_argument("skill")
-    ts.add_argument("out")
     pn = sub.add_parser("pin", help="record the hashes of a standard skill's files, after you have reviewed them")
     pn.add_argument("skill")
     sub.add_parser("envs", help="list the environments the runner can drive, and where each comes from")
@@ -116,10 +109,10 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     if a.cmd == "new-skill":
         return _new_skill(a)
-    if a.cmd in ("to-standard", "pin"):
+    if a.cmd == "pin":
         from .skill import standard
         try:
-            p = standard.convert(Path(a.skill), Path(a.out)) if a.cmd == "to-standard" else standard.write_pins(Path(a.skill))
+            p = standard.write_pins(Path(a.skill))
         except ValueError as exc:
             print(f"refused: {exc}", file=sys.stderr)
             return 2
@@ -185,25 +178,6 @@ def _label(a) -> int:
 
 
 def _new_skill(a) -> int:
-    if a.format == "standard":
-        import tempfile
-        from .skill.standard import convert
-        if (Path(a.out) / a.name).exists():
-            print(f"refused: skill {a.name!r} already exists in {a.out}", file=sys.stderr)
-            return 2
-        final_out, a.format = a.out, "s1pair"
-        with tempfile.TemporaryDirectory() as tmp:
-            a.out = tmp
-            with contextlib.redirect_stdout(io.StringIO()):
-                rc = _new_skill(a)
-            if rc:
-                return rc
-            d = convert(Path(tmp) / a.name, Path(final_out) / a.name)
-        print(f"wrote {d}: SKILL.md, system1.yaml (the system1-skills v0 manifest, with x-s1pair), observers/, scripts/"
-              + (", triggers.yaml, evals/cases.jsonl" if a.env else "") + ". Read them, edit, `s1pair pin` them, then:")
-        print(f"  s1pair run --arm s1_only --skill {d} --seeds 0-9 --policy perfect --out runs/{a.name}-check"
-              if a.env else f"  agentskills validate {d}")
-        return 0
     from .skill.scaffold import cases_from_oracle, write_skill
     description = a.description or f"Decides the next step in {a.env or a.name}, and hands over when unsure."
     instructions = a.instructions or "Choose the action that moves toward the goal. When the situation is unclear " \
@@ -239,8 +213,8 @@ def _new_skill(a) -> int:
     except ValueError as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 2
-    print(f"wrote {d}: SKILL.md, system1/ (config, observer, manifest"
-          + (", triggers, evals/cases.jsonl" if a.env else "") + "). Read them, edit, then check with:")
+    print(f"wrote {d}: SKILL.md, system1.yaml (system1-skills v0, with x-s1pair), observers/, scripts/"
+          + (", triggers.yaml, evals/cases.jsonl" if a.env else "") + ". Read them, edit, `s1pair pin` them, then:")
     print(f"  s1pair run --arm s1_only --skill {d} --seeds 0-9 --policy perfect --out runs/{a.name}-check"
           if a.env else f"  agentskills validate {d}")
     return 0

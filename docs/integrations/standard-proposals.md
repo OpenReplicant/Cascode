@@ -4,9 +4,9 @@ Written here, not in `../system1-skills`, because that repository had uncommitte
 written. For its owner to accept, change or reject. Each comes from running standard skills in this harness
 (`s1pair/skill/standard.py`, `tests/test_standard.py`).
 
-**What was done.** The harness now reads standard v0 skills (`SKILL.md` + `system1.yaml`) as well as its own
-layout, and `s1pair new-skill` writes the standard layout. The order desk, BabyAI and doclabel skills, converted,
-run step for step exactly as the originals (actions, parameters, gate verdicts, states). The standard's
+**What was done.** The standard v0 layout (`SKILL.md` + `system1.yaml`) is now the harness's only skill format;
+its own older layout is gone. The order desk, BabyAI and doclabel skills, converted, ran step for step exactly as
+the originals (actions, parameters, gate verdicts, states) before the old layout was removed. The standard's
 `python -m system1 conform` puts each at L0.
 
 ## 1. A harness-backed observer cannot reach L1

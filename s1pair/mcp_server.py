@@ -4,7 +4,7 @@
 
 Any harness that speaks MCP (graphboard's agent, Claude Code, Substrate's assistant) can:
 - `skills` / `skill`: see the skills it has, and one skill's actions, decisions, outcomes and calibration (read-only);
-- `new_skill`: write a System 1 skill (SKILL.md and system1/, the skills standard) for a decision the conversation
+- `new_skill`: write a System 1 skill (SKILL.md and system1.yaml, the system1-skills standard) for a decision the conversation
   keeps needing: the choice, its options, how risky it is;
 - `decide`: ask a skill for one decision. System 1 (the local decision model) answers when the calibrated gate allows,
   otherwise System 2 (NIM through the gateway). When neither may answer, the result says to ask the person: that is
@@ -205,7 +205,7 @@ def build_server(h: Harness):
 def main(argv: list[str] | None = None) -> int:
     import argparse
     ap = argparse.ArgumentParser(prog="s1pair mcp")
-    ap.add_argument("--skills", required=True, help="folder of skills (each a folder with SKILL.md and system1/)")
+    ap.add_argument("--skills", required=True, help="folder of skills (each a folder with SKILL.md and system1.yaml)")
     ap.add_argument("--state", default=None, help="traces and outcomes; default <skills>/../.s1pair")
     ap.add_argument("--s1-model", default=None)
     ap.add_argument("--s2-model", default=None)

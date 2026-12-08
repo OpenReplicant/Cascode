@@ -111,7 +111,7 @@ def _ctl(observer_src, tmp_path, seed=1):
 
 
 def test_an_observer_that_leaks_goal_met_fails_the_run_as_contract_violation(tmp_path):
-    src = (DEFAULT_SKILL / "system1" / "observer.py").read_text().replace(
+    src = (DEFAULT_SKILL / "observers" / "state.py").read_text().replace(
         '"goal_carrier_listed": asked_listed},', '"goal_carrier_listed": asked_listed, "Goal_Met": False},')
     ctl, env, obs = _ctl(src, tmp_path)
     with obs:

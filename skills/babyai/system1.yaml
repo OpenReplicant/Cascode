@@ -1,0 +1,139 @@
+system1: v0
+name: babyai
+version: 0.1.0
+observers:
+  next-action:
+    question:
+      type: choice
+      text: Which action comes next?
+      instructions: 'You are an agent playing a simple navigation game. Your goal is the mission. Actions: turn_left
+        (turn to the left), turn_right (turn to the right), go_forward (take one step forward), pick_up (pick up
+        the object below you), drop (drop the object that you are holding), toggle (manipulate the object in front
+        of you). Tips: once the desired object you want to interact or pickup in front of you, you can use the toggle
+        action to interact with it. It doesn''t make sense to repeat the same action over and over if the observation
+        doesn''t change.'
+      options:
+        turn_left: turn to the left
+        turn_right: turn to the right
+        go_forward: take one step forward
+        pick_up: pick up the object below you
+        drop: drop the object that you are holding
+        toggle: manipulate the object in front of you
+    adapters:
+      s1pair: observers/next-action.s1pair.yaml
+policies:
+  turn_left:
+    when:
+      observer: next-action
+      match: turn_left
+      min_confidence: 0.5
+    do: scripts/act.py
+    status: proposed
+    contract:
+      effects:
+      - tool: turn_left
+        risk: read
+  turn_right:
+    when:
+      observer: next-action
+      match: turn_right
+      min_confidence: 0.5
+    do: scripts/act.py
+    status: proposed
+    contract:
+      effects:
+      - tool: turn_right
+        risk: read
+  go_forward:
+    when:
+      observer: next-action
+      match: go_forward
+      min_confidence: 0.5
+    do: scripts/act.py
+    status: proposed
+    contract:
+      effects:
+      - tool: go_forward
+        risk: read
+  pick_up:
+    when:
+      observer: next-action
+      match: pick_up
+      min_confidence: 0.5
+    do: scripts/act.py
+    status: proposed
+    contract:
+      effects:
+      - tool: pick_up
+        risk: read
+  drop:
+    when:
+      observer: next-action
+      match: drop
+      min_confidence: 0.5
+    do: scripts/act.py
+    status: proposed
+    contract:
+      effects:
+      - tool: drop
+        risk: read
+  toggle:
+    when:
+      observer: next-action
+      match: toggle
+      min_confidence: 0.5
+    do: scripts/act.py
+    status: proposed
+    contract:
+      effects:
+      - tool: toggle
+        risk: read
+guards:
+  effect_allowlist: true
+fallback: model
+x-s1pair:
+  spec: 0-draft
+  config_version: 1
+  instructions: 'You are an agent playing a simple navigation game. Your goal is the mission. Actions: turn_left
+    (turn to the left), turn_right (turn to the right), go_forward (take one step forward), pick_up (pick up the
+    object below you), drop (drop the object that you are holding), toggle (manipulate the object in front of you).
+    Tips: once the desired object you want to interact or pickup in front of you, you can use the toggle action
+    to interact with it. It doesn''t make sense to repeat the same action over and over if the observation doesn''t
+    change.'
+  gate:
+    read: 0.5
+    write: 0.7
+    destructive: 0.9
+    finish: 0.5
+  encoder:
+    history_steps: 16
+    budget_tokens: 24000
+  escalate: true
+  actions:
+    turn_left:
+      description: turn to the left
+    turn_right:
+      description: turn to the right
+    go_forward:
+      description: take one step forward
+    pick_up:
+      description: pick up the object below you
+    drop:
+      description: drop the object that you are holding
+    toggle:
+      description: manipulate the object in front of you
+  environments:
+  - id: babyai
+    kind: harness-builtin
+    ref: s1pair.envs.babyai.BabyAIEnv
+  state_observer: observers/state.py
+  triggers: triggers.yaml
+  evals: evals/cases.jsonl
+  pins:
+    skill_md_sha256: 8dedc7e273ba4d6c1c6bcc75387e4a6db2acf7e3dfeb7d2ceb1cc24956a801ba
+    files:
+      evals/cases.jsonl: 304d13d3d152ffd6dd9921299368e24091c8fae4a20a69e9364399f9af0b2147
+      observers/next-action.s1pair.yaml: e5ebda824d6ebd43ffe16bb78a6897662f7487c94b033297a29480e07312d262
+      observers/state.py: 8e8b250f22417e3c87fba7a5759c4670a434b198b58ae6f6fa8ff8ff135ec70b
+      scripts/act.py: eedddfd87869553b243af3f1c472b10a3f79fcba6c1de4e6eb582e543de04615
+      triggers.yaml: b7752915bd04317f005ec5bd3d456ef25d038bcb5cda1ce9d7b13d43dbeab671

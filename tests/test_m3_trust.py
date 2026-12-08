@@ -165,7 +165,7 @@ def test_runner_uses_a_bound_calibration_and_ignores_a_mismatched_one(tmp_path):
     rows = [{"risk": r, "wrong": False, "scores": {"confidence": 0.97, "p_choice": 0.97}}
             for r in ("write", "destructive") for _ in range(3)]
     cal = calrec.build(rows, bound_to(load(skill_dir), "B2", "recorded/perfect", obs_sha))
-    calrec.write(cal, skill_dir / "system1" / "calibration.json")
+    calrec.write(cal, skill_dir / "calibration.json")
     s = run_arm("s1_only", list(range(10)), tmp_path / "used", skill_dir=skill_dir, host_policy=HOST_POLICY)
     assert s["calibration"]["calibration_id"] == cal.calibration_id and s["success"] == 10
     traces = [json.loads(p.read_text()) for p in (tmp_path / "used" / "traces").glob("*.json")]
@@ -174,12 +174,12 @@ def test_runner_uses_a_bound_calibration_and_ignores_a_mismatched_one(tmp_path):
     assert ran and all(j["calibrated"] is not None and j["calibration_id"] == cal.calibration_id
                        for st in ran for j in st["judgments"])
     bad = cal.model_copy(update={"bound_to": cal.bound_to.model_copy(update={"config_version": 99})})
-    calrec.write(bad, skill_dir / "system1" / "calibration.json")
+    calrec.write(bad, skill_dir / "calibration.json")
     s = run_arm("s1_only", [0], tmp_path / "ignored", skill_dir=skill_dir, host_policy=HOST_POLICY)
     assert s["calibration"]["calibration_id"] is None and "config_version" in s["calibration"]["why_not"]
     with pytest.raises(ValueError, match="config_version"):
         run_arm("s1_only", [0], tmp_path / "explicit", skill_dir=skill_dir, host_policy=HOST_POLICY,
-                calibration=skill_dir / "system1" / "calibration.json")
+                calibration=skill_dir / "calibration.json")
 
 
 def test_isotonic_is_monotone_and_fits_steps():

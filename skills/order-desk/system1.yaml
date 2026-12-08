@@ -1,0 +1,169 @@
+system1: v0
+name: order-desk
+version: 0.1.0
+observers:
+  next-action:
+    question:
+      type: choice
+      text: Which action comes next?
+      instructions: 'You run a warehouse order desk for one order. Ship it or cancel it exactly as the goal says,
+        and nothing else. To ship: pick every unpicked item, pack, choose the carrier the goal asks for, then ship.
+        The observation names the cheapest and the fastest carrier; use those for "cheapest" and "fastest", and
+        use a carrier named in the goal only if it is listed. If the goal says the order is a gift, add the gift
+        note before shipping. To cancel: cancel_order with the reason the goal gives (fraud check, customer request,
+        or an item that cannot be fulfilled), without picking or packing. Choose escalate, before any other action,
+        when the goal cannot be done with these actions: it asks to change an address or anything else that needs
+        written text, names a carrier that is not listed, asks for something no single listed carrier offers (cheapest
+        and next morning when the cheapest carrier is not next-morning), or names an order other than the one observed.
+        Choose finish only when the order is already shipped or cancelled as the goal asks.'
+      options:
+        pick_item: Pick one unpicked item off the shelf and put it in the order's bin.
+        pack: Pack the bin into a parcel. Only possible once every item is picked.
+        choose_carrier: Choose the carrier for the parcel.
+        ship: Hand the packed parcel to the chosen carrier. Only after pack and choose_carrier.
+        cancel_order: Cancel the order and return any picked items to the shelf.
+        add_note: Attach a note to the order for the customer service team.
+    adapters:
+      s1pair: observers/next-action.s1pair.yaml
+policies:
+  pick_item:
+    when:
+      observer: next-action
+      match: pick_item
+      min_confidence: 0.7
+    do: scripts/act.py
+    status: proposed
+    contract:
+      effects:
+      - tool: pick_item
+        risk: write
+  pack:
+    when:
+      observer: next-action
+      match: pack
+      min_confidence: 0.7
+    do: scripts/act.py
+    status: proposed
+    contract:
+      effects:
+      - tool: pack
+        risk: write
+  choose_carrier:
+    when:
+      observer: next-action
+      match: choose_carrier
+      min_confidence: 0.7
+    do: scripts/act.py
+    status: proposed
+    contract:
+      effects:
+      - tool: choose_carrier
+        risk: write
+  ship:
+    when:
+      observer: next-action
+      match: ship
+      min_confidence: 0.9
+    do: scripts/act.py
+    status: proposed
+    contract:
+      effects:
+      - tool: ship
+        risk: irreversible
+  cancel_order:
+    when:
+      observer: next-action
+      match: cancel_order
+      min_confidence: 0.9
+    do: scripts/act.py
+    status: proposed
+    contract:
+      effects:
+      - tool: cancel_order
+        risk: irreversible
+  add_note:
+    when:
+      observer: next-action
+      match: add_note
+      min_confidence: 0.5
+    do: scripts/act.py
+    status: proposed
+    contract:
+      effects:
+      - tool: add_note
+        risk: read
+guards:
+  effect_allowlist: true
+fallback: model
+x-s1pair:
+  spec: 0-draft
+  config_version: 2
+  instructions: 'You run a warehouse order desk for one order. Ship it or cancel it exactly as the goal says, and
+    nothing else. To ship: pick every unpicked item, pack, choose the carrier the goal asks for, then ship. The
+    observation names the cheapest and the fastest carrier; use those for "cheapest" and "fastest", and use a carrier
+    named in the goal only if it is listed. If the goal says the order is a gift, add the gift note before shipping.
+    To cancel: cancel_order with the reason the goal gives (fraud check, customer request, or an item that cannot
+    be fulfilled), without picking or packing. Choose escalate, before any other action, when the goal cannot be
+    done with these actions: it asks to change an address or anything else that needs written text, names a carrier
+    that is not listed, asks for something no single listed carrier offers (cheapest and next morning when the cheapest
+    carrier is not next-morning), or names an order other than the one observed. Choose finish only when the order
+    is already shipped or cancelled as the goal asks.'
+  gate:
+    read: 0.5
+    write: 0.7
+    destructive: 0.9
+    finish: 0.5
+  encoder:
+    history_steps: 8
+    budget_tokens: 24000
+  escalate: true
+  actions:
+    pick_item:
+      description: Pick one unpicked item off the shelf and put it in the order's bin.
+      params:
+        item:
+          from: unpicked_items
+          instructions: Which unpicked item to pick next? Any order is correct, so choose the first one listed.
+    pack:
+      description: Pack the bin into a parcel. Only possible once every item is picked.
+    choose_carrier:
+      description: Choose the carrier for the parcel.
+      params:
+        carrier:
+          from: carriers
+          instructions: Which listed carrier matches what the goal asks for (cheapest, fastest, or a named one)?
+    ship:
+      description: Hand the packed parcel to the chosen carrier. Only after pack and choose_carrier.
+    cancel_order:
+      description: Cancel the order and return any picked items to the shelf.
+      params:
+        reason:
+          choices:
+            customer_request: the customer asked to cancel
+            out_of_stock: an item cannot be fulfilled
+            fraud: the order failed a fraud check
+          instructions: Why is the order being cancelled?
+    add_note:
+      description: Attach a note to the order for the customer service team.
+      params:
+        note:
+          choices:
+            delay: the order will ship later than promised
+            partial: part of the order is unavailable
+            gift: the parcel is a gift and needs no invoice
+          instructions: Which note applies?
+  environments:
+  - id: order-desk
+    kind: harness-builtin
+    ref: s1pair.envs.SeededOrderDesk
+  state_observer: observers/state.py
+  triggers: triggers.yaml
+  evals: evals/cases.jsonl
+  pins:
+    skill_md_sha256: 87b0956f0ab7613dfbe7e734b41b845164d46addc36e94a9f9f7518545435d1b
+    files:
+      evals/cases.jsonl: f35cc1652aab709224a63f9f14ad1ec1070e822546a230d6c918458432b3fb81
+      observers/next-action.s1pair.yaml: e5ebda824d6ebd43ffe16bb78a6897662f7487c94b033297a29480e07312d262
+      observers/state.py: f909bf04fb10f03fb5ea5fbe38cb8cd86944b171d2be6729d9f805a345a29d66
+      scripts/act.py: eedddfd87869553b243af3f1c472b10a3f79fcba6c1de4e6eb582e543de04615
+      triggers.yaml: c5ea5467dd351d68ab69773e37208834eec0ea5cd2c22f2d59f0a324a12fc89d

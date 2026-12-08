@@ -1,4 +1,4 @@
-"""The system1-skills standard (v0, `../system1-skills/docs/standard.md`): read a standard skill, and convert ours to it.
+"""The system1-skills standard (v0, `../system1-skills/docs/standard.md`): the one skill layout this harness reads and writes.
 
 A standard skill is `SKILL.md` + `system1.yaml` at the top of the folder. This harness maps it so:
 
@@ -25,7 +25,6 @@ can expect a policy that runner never picks.
 from __future__ import annotations
 
 import json
-import shutil
 from pathlib import Path
 
 import yaml
@@ -139,55 +138,51 @@ def write_pins(skill_dir: Path) -> Path:
     return path
 
 
-def convert(src: Path, out: Path, version: str = "0.1.0") -> Path:
-    """Write a copy of one of our skills (SKILL.md + system1/) in the standard layout."""
-    from .loader import load
-    skill = load(src)
+def write(out: Path, *, name: str, skill_md: str, cfg: dict, environments: list[dict], observer: str | None,
+          triggers: dict | None = None, cases: list[dict] | None = None, version: str = "0.1.0") -> Path:
+    """Write a skill in the standard layout from our config (core.Config's dict: instructions, gate, encoder,
+    escalate, actions with risk, description and params), then pin it."""
+    out = Path(out)
     if out.exists():
-        raise ValueError(f"{out} exists")
-    cfg = skill.config.raw
+        raise ValueError(f"skill {out.name!r} already exists")
+    actions = cfg.get("actions") or {}
+    gate = dict(cfg.get("gate") or {})
     out.mkdir(parents=True)
-    md = skill.skill_md_text.replace("system1-manifest: system1/manifest.yaml", f"system1-manifest: {MANIFEST}")
-    (out / "SKILL.md").write_text(md)
+    (out / "SKILL.md").write_text(skill_md)
     ext: dict = {"spec": "0-draft", "config_version": int(cfg.get("version") or 1),
-                 "instructions": skill.config.instructions, "gate": dict(cfg.get("gate") or {}),
+                 "instructions": str(cfg.get("instructions") or ""), "gate": gate,
                  "encoder": dict(cfg.get("encoder") or {}), "escalate": bool(cfg.get("escalate", True)),
-                 "actions": {n: {k: v for k, v in a.items() if k in ("description", "params")}
-                             for n, a in (cfg.get("actions") or {}).items()},
-                 "environments": list(skill.manifest.get("environments") or [])}
+                 "actions": {n: {k: v for k, v in a.items() if k in ("description", "params")} for n, a in actions.items()},
+                 "environments": list(environments)}
     (out / "observers").mkdir()
     (out / "observers" / "next-action.s1pair.yaml").write_text(ADAPTER)
-    if skill.observer_path:
-        shutil.copy2(skill.observer_path, out / "observers" / "state.py")
+    if observer:
+        (out / "observers" / "state.py").write_text(observer)
         ext["state_observer"] = "observers/state.py"
-    s1 = skill.dir / "system1"
-    if (s1 / "triggers.yaml").is_file():
-        shutil.copy2(s1 / "triggers.yaml", out / "triggers.yaml")
+    if triggers:
+        (out / "triggers.yaml").write_text(yaml.safe_dump(triggers, sort_keys=False))
         ext["triggers"] = "triggers.yaml"
-    if (s1 / "evals" / "cases.jsonl").is_file():
+    if cases:
         (out / "evals").mkdir()
-        shutil.copy2(s1 / "evals" / "cases.jsonl", out / "evals" / "cases.jsonl")
+        (out / "evals" / "cases.jsonl").write_text("".join(json.dumps(c) + "\n" for c in cases))
         ext["evals"] = "evals/cases.jsonl"
     (out / "scripts").mkdir()
     (out / "scripts" / "act.py").write_text(ACT)
-    gate = dict(cfg.get("gate") or {})
-    doc = {"system1": "v0", "name": skill.name, "version": version,
+    doc = {"system1": "v0", "name": name, "version": version,
            "observers": {"next-action": {
                "question": {"type": "choice", "text": "Which action comes next?",
-                            "instructions": skill.config.instructions,
-                            "options": {n: str(a.get("description") or n) for n, a in (cfg.get("actions") or {}).items()}},
+                            "instructions": str(cfg.get("instructions") or ""),
+                            "options": {n: str(a.get("description") or n) for n, a in actions.items()}},
                "adapters": {"s1pair": "observers/next-action.s1pair.yaml"}}},
            "policies": {n: {"when": {"observer": "next-action", "match": n,
                                      "min_confidence": float(gate.get(a.get("risk", "write"), 0.7))},
                             "do": "scripts/act.py", "status": "proposed",
                             "contract": {"effects": [{"tool": n, "risk": TO_STANDARD_RISK[a.get("risk", "write")]}]}}
-                        for n, a in (cfg.get("actions") or {}).items()},
+                        for n, a in actions.items()},
            "guards": {"effect_allowlist": True},
            "fallback": "model",
            EXT: ext}
     (out / MANIFEST).write_text(yaml.safe_dump(doc, sort_keys=False, width=110))
-    if (s1 / "calibration.json").is_file():          # bound to the old config hash: kept for reading, not trusted
-        shutil.copy2(s1 / "calibration.json", out / "calibration.json")
     write_pins(out)
     return out
 

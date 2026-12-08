@@ -3,8 +3,8 @@ name: order-desk
 description: "Fulfil or cancel a single warehouse order: pick items, pack, choose a carrier, ship, or cancel with a reason. Use when one order must be moved to shipped or cancelled as a goal describes."
 license: Apache-2.0
 metadata:
-  system1-spec: "0-draft"
-  system1-manifest: "system1/manifest.yaml"
+  system1-spec: "v0"
+  system1-manifest: "system1.yaml"
 ---
 
 # Order desk

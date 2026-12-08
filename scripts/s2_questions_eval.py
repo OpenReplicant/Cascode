@@ -5,7 +5,7 @@
     .venv/bin/python scripts/s2_questions_eval.py --data ../graphboard/bench/data/pet-spacy --out runs/s2-questions-pet
 
 For the harness and the skills standard, this tests one artifact kind: **a skill's own questions**
-(`system1/questions.yaml`, a proposed standard extension). System 2 writes yes/no questions, and the decision model
+(`questions.yaml` in the skill, a proposed standard extension). System 2 writes yes/no questions, and the decision model
 answers them per span at run time, locally and cheaply. What the questions add is measured, so System 2's say-so
 never decides it:
 - each question's information, as AUROC on held-back documents (does "yes" pick out the type it claims?);
