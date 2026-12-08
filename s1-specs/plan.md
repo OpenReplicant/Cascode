@@ -600,7 +600,7 @@ fully handled, and there are two more gaps.
   - **Morphogen's plan now has three roles**, each under its own Unix user: an improver (MAPE-K), an adversary that
     proposes cheats, intent tests and fresh held-out cases, and a deterministic judge. See its BRIEF.md "Three roles,
     two boundaries".
-- **First cell tried on 2026-12-06, and it works** (`s1-specs/morphogen-cells.md`): `doclabel-skill` in
+- **First cell tried on 2026-12-06, and it works** (`docs/integrations/morphogen-cells.md`): `doclabel-skill` in
   `catalog-info.yaml`. The base measured cleanly; a worse candidate failed per case; an edit to the scorer was
   denied; the evidence log verifies. Two Morphogen bugs were found and reported. Metering waits on a way for
   containerised runs to reach the decision model on the host GPU.

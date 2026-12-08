@@ -32,6 +32,7 @@ from ..evaluator.sealed import SealedEvaluator
 from ..loop.controller import EpisodeInfo, PairController
 from ..loop.host import HostPolicy
 from ..s2.client import OpenRouterSystem2, plan_system2
+from .provenance import provenance
 from ..sandbox import SandboxedObserver
 from ..skill.contract_tests import run_contract_tests
 from ..skill.loader import LoadedSkill, load
@@ -92,6 +93,7 @@ def gate_skill(skill: LoadedSkill, observer: SandboxedObserver, sealed: dict, sa
     if failed:
         raise ContractTestFailure("; ".join(f"[{c.n}] {c.name}: {c.detail}" for c in failed))
     return checks
+
 
 
 def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfect",
@@ -219,6 +221,7 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
     summary["handoffs_per_episode"] = round(sum(len(t.get("handoffs") or []) for t, _ in results) / max(len(results), 1), 2)
     summary["contract_tests"] = [{"n": c.n, "ok": c.ok, "detail": c.detail} for c in checks]
     summary["observer"] = {"max_call_ms": round(max_ms, 2), "isolation": isolation}
+    summary["provenance"] = provenance(seeds)
     (out / "summary.json").write_text(json.dumps(summary, indent=1))
     return summary
 

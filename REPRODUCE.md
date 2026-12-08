@@ -1,0 +1,61 @@
+# Reproducing the results
+
+Every reported number has a run in `results/` (its summary, small) and a command below. Traces stay in `runs/`
+(gitignored). Runs from 2026-12-07 on record their commit, command and seeds in `summary.json` under `provenance`.
+After a run: `.venv/bin/python scripts/collect_results.py <run>` copies its summary into `results/`.
+
+## Setup
+
+```sh
+uv venv .venv -p 3.12 && uv pip install -p .venv -e ".[dev,claude,babyai,serve,mcp,backends]"
+.venv/bin/pytest -q                 # offline, sockets blocked, about 2 min 20 s
+.venv/bin/pytest -q -m "not slow"   # the quick check, about 35 s
+```
+
+What each tier needs:
+
+| Tier | Needs |
+|---|---|
+| Offline | nothing: recorded System 1 policies, oracle System 2 |
+| Local System 1 | a GPU, llama.cpp's `llama-server`, the Decider Flash v1.3 GGUF (`scripts/decider-v13-gguf/`); serve with `MODEL=<gguf> scripts/serve-decider.sh` (port 8092) |
+| System 2 | `claude-code/haiku`: `CLAUDE_CODE_OAUTH_TOKEN` in `.env` (from `claude setup-token`); or a key for OpenRouter, NVIDIA NIM or Groq |
+| Document labelling (PET) | the PET corpus files, which are not distributed here; point `S1PAIR_DOCLABEL_CORPUS`, `_ONTOLOGY` and `_GOLD` at them |
+
+Live commands below take `--env-file .env`.
+
+## Offline (no keys, no GPU)
+
+| Result | Command |
+|---|---|
+| The loop, all four arms, order desk seeds 0-99 | `s1pair run --arm s1_only --seeds 0-99 --policy perfect --out runs/perfect` (and `--arm pair_step --host-policy sealed/host-policy.yaml`) |
+| Calibration lowers ECE and binds to its run | `s1pair label runs/dev && s1pair calibrate runs/dev` |
+| The M4 grid: 4 arms x 8 thresholds, noisy System 1 | `s1pair experiment --seeds 0-19 --workers 4 --out runs/m4-offline` |
+
+## Order desk (test seeds 0-99)
+
+| Result | Run | Command |
+|---|---|---|
+| Local Flash v1.3 alone: 100/100, 0 confident errors | `s1-localflash13v4-100` | `s1pair run --arm s1_only --live --s1-wire systemone --s1-model http://127.0.0.1:8092 --seeds 0-99 --out runs/s1-localflash13v4-100` |
+| Hosted Decider v1.3 alone: 100/100 | `s1-decider-100` | `s1pair run --arm s1_only --live --s1-model perplexity/pplx-decider-v1.3:free --seeds 0-99 --out runs/s1-decider-100` |
+| Flash calibrated at ε 0.01 with Haiku: 50/50, 0.40 System 2 calls per episode | `m4-pilot-flash13-haiku` | `s1pair experiment --live --s1-wire systemone --s1-model http://127.0.0.1:8092 --s2-model claude-code/haiku --host-policy sealed/host-policy.yaml --calibrate-from runs/dev-flash13-200 --grid 0.005,0.01,0.03 --seeds 0-49 --out runs/m4-pilot-flash13-haiku` |
+
+## BabyAI from BALROG (test seeds 0-49, 10 per sub-task)
+
+| Result | Run | Command |
+|---|---|---|
+| Haiku alone: 46/50 | `m9-babyai-haiku-test` | `s1pair run --arm s2_only --live --skill skills/babyai --s2-model claude-code/haiku --seeds 0-49 --workers 2 --out runs/m9-babyai-haiku-test` |
+| Local Flash alone: 6/50 | `m9-babyai-flash-test` | `s1pair run --arm s1_only --live --skill skills/babyai --s1-wire systemone --s1-model http://127.0.0.1:8092 --seeds 0-49 --out runs/m9-babyai-flash-test` |
+| Flash with Haiku, `pair_step`: 27/50 | `m9-babyai-pair_step-flash-haiku-nothink-test` | as above with `--arm pair_step --s2-model claude-code/haiku` |
+| BALROG's own agent loop, Haiku | `m9-balrog-faithful-haiku` | `python scripts/m9/balrog_faithful.py --model haiku --seeds 0-49 --workers 2 --out runs/m9-balrog-faithful-haiku` |
+
+## Document labelling (PET)
+
+| Result | Run | Command |
+|---|---|---|
+| Flash alone, test: 0.641 on the headline spans | `pet-test-headline-flash` | `s1pair run --arm s1_only --live --skill skills/doclabel --s1-wire systemone --s1-model http://127.0.0.1:8092 --out runs/pet-test-headline-flash`, PET variables set; seeds and split in harness-spec M9 item 16 |
+| System 2 writes questions | `s2-questions-pet` | `python scripts/s2_questions_eval.py --data <pet-spacy> --out runs/s2-questions-pet` |
+| System 2 writes artifacts | `s2-artifacts-pet` | `python scripts/s2_artifacts_eval.py --data <pet-spacy> --out runs/s2-artifacts-pet` |
+| Span classifier | `span-classifier-pet` | `python scripts/span_classifier_eval.py --data <pet-spacy> --out runs/span-classifier-pet` |
+
+Seeds, splits and the reasoning behind each run are in `s1-specs/harness-spec.md`, in the Changes item that names
+the run. Fit calibrations on dev seeds (1000-1199), never on the test seeds they are evaluated on.

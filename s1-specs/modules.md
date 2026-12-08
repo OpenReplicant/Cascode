@@ -171,6 +171,22 @@ Each is a separate, recorded change:
    System 2's packet) and 2 (keeping the reflex's text out of System 2's state); then the profile
    (§2) moves from `envkit.py` into `core`.
 
+### 2026-12-07: upstream removed (step 4 of §0, done)
+
+The user: "finish removing sys1harness". SystemOneHarness is no longer installed or named in `pyproject.toml`.
+1. **c0 coverage restored first** (item 7 above): `tests/test_contracts_c0.py` now builds its traces with our own
+   `PairController` over the fixed order desk, one per terminal reason, and validates them against c0. Two of
+   upstream's cases have no counterpart and were dropped: `cancelled` (our loop has no cancel) and the
+   `ScriptProvider` episode (the one-candidate choice is now reached by the perfect policy). Our handoff is the full
+   packet, so the test checks it validates as `HandoffPacket` and that its core keys validate as `HandoffCore`.
+2. **Dropped, because their point was upstream itself:** the pin checks and upstream's controller smoke test
+   (`test_m0_scaffold.py`), `s1_only` step-for-step against upstream's controller (`test_s1_only.py`), and the wire
+   body side by side (`test_core_parity.py`; the explicit body test above it stays).
+3. **The golden files stay** in `tests/fixtures/parity/`: frozen upstream outputs, so a departure (§9) still shows
+   as a golden change. Their generator, `scripts/parity/make_golden.py`, needed upstream and is removed.
+4. `tests/upstream_policy.py` is kept, copied from upstream's tests under Apache-2.0 with its notice.
+5. The `[E]` tags in the specs keep their meaning: where a format came from, at `e45a20d`.
+
 ## 10. The line: the module and its edges (2026-12-07)
 
 The user: keep this "scoped down ... so it can drop into other projects". The module is small; everything else is an

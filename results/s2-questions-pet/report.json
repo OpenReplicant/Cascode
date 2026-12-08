@@ -1,0 +1,266 @@
+{
+ "generator": "nim/nvidia/nemotron-3.5-super-vl-120b-a12b",
+ "decider_binding": "B1",
+ "embedder": "lmstudio/text-embedding-embeddinggemma-300m",
+ "rounds": [
+  [
+   "verb_is_main_process_step",
+   "noun_is_data_document_or_record",
+   "noun_is_person_role_or_organization",
+   "span_is_pronoun_or_grammar_fragment",
+   "verb_is_auxiliary_or_modal_helper",
+   "data_is_exchanged_between_steps",
+   "verb_in_subordinate_or_purpose_clause",
+   "noun_is_unspecific_copy_or_container",
+   "noun_is_named_organizational_unit",
+   "span_describes_condition_or_circumstance"
+  ],
+  [
+   "verb_is_main_process_step",
+   "noun_is_data_document_or_record",
+   "noun_is_person_role_or_organization",
+   "span_describes_condition_or_circumstance",
+   "data_is_exchanged_between_steps",
+   "verb_in_subordinate_or_purpose_clause",
+   "span_is_appositive_or_rename",
+   "noun_is_specific_actor_vs_background",
+   "noun_is_generic_or_indefinite_reference"
+  ]
+ ],
+ "questions": [
+  {
+   "id": "verb_is_main_process_step",
+   "question": "Is the bracketed verb the main action or step performed in the main clause of the process, rather than a verb in a subordinate, purpose, or relative clause?",
+   "yes_means": "Activity",
+   "claim": null,
+   "dev_fold_a": {
+    "auroc": 0.8986,
+    "gap_errors_vs_right": 0.1305,
+    "mean_yes": 0.5337
+   },
+   "dev_fold_b": {
+    "auroc": 0.8844,
+    "gap_errors_vs_right": 0.0383,
+    "mean_yes": 0.5658
+   }
+  },
+  {
+   "id": "noun_is_data_document_or_record",
+   "question": "Is the bracketed span a specific document, record, message, or data artifact that is created, sent, received, or used in the process?",
+   "yes_means": "Activity Data",
+   "claim": null,
+   "dev_fold_a": {
+    "auroc": 0.8642,
+    "gap_errors_vs_right": 0.0509,
+    "mean_yes": 0.1725
+   },
+   "dev_fold_b": {
+    "auroc": 0.9085,
+    "gap_errors_vs_right": 0.0505,
+    "mean_yes": 0.1791
+   }
+  },
+  {
+   "id": "noun_is_person_role_or_organization",
+   "question": "Is the bracketed span a specific person, role, department, or organization that performs or receives actions in the process?",
+   "yes_means": "Actor",
+   "claim": null,
+   "dev_fold_a": {
+    "auroc": 0.9738,
+    "gap_errors_vs_right": 0.0398,
+    "mean_yes": 0.2281
+   },
+   "dev_fold_b": {
+    "auroc": 0.9807,
+    "gap_errors_vs_right": 0.0701,
+    "mean_yes": 0.1872
+   }
+  },
+  {
+   "id": "span_describes_condition_or_circumstance",
+   "question": "Does the bracketed span describe a condition, state, circumstance, or event type rather than an actor, activity, or data item?",
+   "yes_means": "not_an_entity",
+   "claim": null,
+   "dev_fold_a": {
+    "auroc": 0.7875,
+    "gap_errors_vs_right": 0.0853,
+    "mean_yes": 0.2636
+   },
+   "dev_fold_b": {
+    "auroc": 0.831,
+    "gap_errors_vs_right": 0.1136,
+    "mean_yes": 0.2893
+   }
+  },
+  {
+   "id": "data_is_exchanged_between_steps",
+   "question": "Is the bracketed span a specific data item, document, or object handed off, sent, received, or used between actors or steps in the process?",
+   "yes_means": "Activity Data",
+   "claim": null,
+   "dev_fold_a": {
+    "auroc": 0.888,
+    "gap_errors_vs_right": 0.0778,
+    "mean_yes": 0.2197
+   },
+   "dev_fold_b": {
+    "auroc": 0.9237,
+    "gap_errors_vs_right": 0.085,
+    "mean_yes": 0.2137
+   }
+  },
+  {
+   "id": "verb_in_subordinate_or_purpose_clause",
+   "question": "Is the bracketed verb inside a subordinate, purpose, or relative clause (for example, an infinitive like 'to fetch' or a gerund like 'preparing') rather than the main process step?",
+   "yes_means": "not_an_entity",
+   "claim": null,
+   "dev_fold_a": {
+    "auroc": 0.7338,
+    "gap_errors_vs_right": 0.0367,
+    "mean_yes": 0.1794
+   },
+   "dev_fold_b": {
+    "auroc": 0.7608,
+    "gap_errors_vs_right": 0.0409,
+    "mean_yes": 0.1846
+   }
+  },
+  {
+   "id": "span_is_appositive_or_rename",
+   "question": "Is the bracketed span an appositive, parenthetical, or renaming phrase that merely explains or renames another noun rather than a standalone entity mention?",
+   "yes_means": "not_an_entity",
+   "claim": null,
+   "dev_fold_a": {
+    "auroc": 0.6703,
+    "gap_errors_vs_right": 0.0446,
+    "mean_yes": 0.0964
+   },
+   "dev_fold_b": {
+    "auroc": 0.6614,
+    "gap_errors_vs_right": 0.0227,
+    "mean_yes": 0.0834
+   }
+  },
+  {
+   "id": "noun_is_specific_actor_vs_background",
+   "question": "Is the bracketed span a specific actor, role, or organization that performs actions in the process, rather than a background venue, location, or setting?",
+   "yes_means": "Actor",
+   "claim": null,
+   "dev_fold_a": {
+    "auroc": 0.9655,
+    "gap_errors_vs_right": 0.0522,
+    "mean_yes": 0.2509
+   },
+   "dev_fold_b": {
+    "auroc": 0.984,
+    "gap_errors_vs_right": 0.0922,
+    "mean_yes": 0.2177
+   }
+  },
+  {
+   "id": "noun_is_generic_or_indefinite_reference",
+   "question": "Is the bracketed span a generic, indefinite, or non-specific reference to a person or thing (such as 'a guest', 'someone', or 'they') rather than a specific entity in the process?",
+   "yes_means": "not_an_entity",
+   "claim": null,
+   "dev_fold_a": {
+    "auroc": 0.5196,
+    "gap_errors_vs_right": 0.105,
+    "mean_yes": 0.2637
+   },
+   "dev_fold_b": {
+    "auroc": 0.4714,
+    "gap_errors_vs_right": 0.0711,
+    "mean_yes": 0.2213
+   }
+  }
+ ],
+ "arms": {
+  "classifier": {
+   "dev_oof_accuracy": 0.7796,
+   "test_accuracy": 0.7182,
+   "test_gated": [
+    {
+     "threshold": 0.0,
+     "to_person": 0.0,
+     "accuracy_among_answered": 0.7182,
+     "accuracy_person_resolves_rest": 0.7182
+    },
+    {
+     "threshold": 0.5,
+     "to_person": 0.0368,
+     "accuracy_among_answered": 0.7314,
+     "accuracy_person_resolves_rest": 0.7413
+    },
+    {
+     "threshold": 0.6,
+     "to_person": 0.1451,
+     "accuracy_among_answered": 0.7626,
+     "accuracy_person_resolves_rest": 0.7971
+    },
+    {
+     "threshold": 0.7,
+     "to_person": 0.3985,
+     "accuracy_among_answered": 0.8287,
+     "accuracy_person_resolves_rest": 0.897
+    },
+    {
+     "threshold": 0.8,
+     "to_person": 0.5005,
+     "accuracy_among_answered": 0.8589,
+     "accuracy_person_resolves_rest": 0.9295
+    },
+    {
+     "threshold": 0.9,
+     "to_person": 0.6877,
+     "accuracy_among_answered": 0.8889,
+     "accuracy_person_resolves_rest": 0.9653
+    }
+   ]
+  },
+  "classifier+questions": {
+   "dev_oof_accuracy": 0.8176,
+   "test_accuracy": 0.7655,
+   "test_gated": [
+    {
+     "threshold": 0.0,
+     "to_person": 0.0,
+     "accuracy_among_answered": 0.7655,
+     "accuracy_person_resolves_rest": 0.7655
+    },
+    {
+     "threshold": 0.5,
+     "to_person": 0.0789,
+     "accuracy_among_answered": 0.7865,
+     "accuracy_person_resolves_rest": 0.8034
+    },
+    {
+     "threshold": 0.6,
+     "to_person": 0.1788,
+     "accuracy_among_answered": 0.8195,
+     "accuracy_person_resolves_rest": 0.8517
+    },
+    {
+     "threshold": 0.7,
+     "to_person": 0.2702,
+     "accuracy_among_answered": 0.8329,
+     "accuracy_person_resolves_rest": 0.878
+    },
+    {
+     "threshold": 0.8,
+     "to_person": 0.3838,
+     "accuracy_among_answered": 0.8618,
+     "accuracy_person_resolves_rest": 0.9148
+    },
+    {
+     "threshold": 0.9,
+     "to_person": 0.5436,
+     "accuracy_among_answered": 0.8963,
+     "accuracy_person_resolves_rest": 0.9527
+    }
+   ]
+  }
+ },
+ "test_paired": {
+  "fixed": 77,
+  "broken": 32
+ }
+}

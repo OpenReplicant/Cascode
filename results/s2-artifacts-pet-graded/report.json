@@ -1,0 +1,147 @@
+{
+ "model": "nim/nvidia/nemotron-3-ultra-550b-a55b",
+ "calls": 3,
+ "target": 0.1,
+ "min_support": 8,
+ "spans": {
+  "fold_a": 1108,
+  "fold_b": 970,
+  "test": 951
+ },
+ "artifacts": {
+  "lexicon/lexicon": 7,
+  "rule/rejected": 25,
+  "guard/rejected": 6
+ },
+ "lexicons": {
+  "activity_verbs": 3,
+  "actor_roles": 26,
+  "non_actor_nouns": 6,
+  "activity_data_nouns": 20,
+  "activity_data_verbs": 4,
+  "person_roles": 30
+ },
+ "rounds_on_evidence": [
+  {
+   "round": 0,
+   "artifacts": 38,
+   "malformed": 0,
+   "rules": 25,
+   "rules_net_positive_on_A": 11,
+   "rules_precise_on_A": 0
+  }
+ ],
+ "admitted_rules": 0,
+ "admitted_guards": 0,
+ "fold_b": {
+  "n": 970,
+  "by_rule": 0,
+  "rule_wrong": 0,
+  "by_guard": 0,
+  "by_classifier": 970,
+  "classifier_wrong": 204,
+  "answered_right": 766,
+  "accuracy_among_answered": 0.7897,
+  "accuracy_guards_resolved_by_person": 0.7897,
+  "rules_only_accuracy": 0.7897,
+  "classifier_alone": 0.7897,
+  "person_share": 0.0
+ },
+ "test": {
+  "n": 951,
+  "by_rule": 0,
+  "rule_wrong": 0,
+  "by_guard": 0,
+  "by_classifier": 951,
+  "classifier_wrong": 268,
+  "answered_right": 683,
+  "accuracy_among_answered": 0.7182,
+  "accuracy_guards_resolved_by_person": 0.7182,
+  "rules_only_accuracy": 0.7182,
+  "classifier_alone": 0.7182,
+  "person_share": 0.0
+ },
+ "rule_claims_minus_observed_precision_mean": 0.4551,
+ "graded_trust_test": [
+  {
+   "threshold": 0.0,
+   "person_share": 0.0,
+   "accuracy_among_answered": 0.7245,
+   "accuracy_person_resolves_rest": 0.7245,
+   "by_rule": 20,
+   "rule_right": 14
+  },
+  {
+   "threshold": 0.5,
+   "person_share": 0.0347,
+   "accuracy_among_answered": 0.7386,
+   "accuracy_person_resolves_rest": 0.7476,
+   "by_rule": 19,
+   "rule_right": 14
+  },
+  {
+   "threshold": 0.6,
+   "person_share": 0.1346,
+   "accuracy_among_answered": 0.7655,
+   "accuracy_person_resolves_rest": 0.7971,
+   "by_rule": 16,
+   "rule_right": 14
+  },
+  {
+   "threshold": 0.7,
+   "person_share": 0.3785,
+   "accuracy_among_answered": 0.8257,
+   "accuracy_person_resolves_rest": 0.8917,
+   "by_rule": 9,
+   "rule_right": 8
+  },
+  {
+   "threshold": 0.8,
+   "person_share": 0.4963,
+   "accuracy_among_answered": 0.8643,
+   "accuracy_person_resolves_rest": 0.9317,
+   "by_rule": 9,
+   "rule_right": 8
+  },
+  {
+   "threshold": 0.9,
+   "person_share": 0.6877,
+   "accuracy_among_answered": 0.8889,
+   "accuracy_person_resolves_rest": 0.9653,
+   "by_rule": 0,
+   "rule_right": 0
+  }
+ ],
+ "classifier_alone_gated_test": [
+  {
+   "threshold": 0.0,
+   "person_share": 0.0,
+   "accuracy_among_answered": 0.7182
+  },
+  {
+   "threshold": 0.5,
+   "person_share": 0.0368,
+   "accuracy_among_answered": 0.7314
+  },
+  {
+   "threshold": 0.6,
+   "person_share": 0.1451,
+   "accuracy_among_answered": 0.7626
+  },
+  {
+   "threshold": 0.7,
+   "person_share": 0.387,
+   "accuracy_among_answered": 0.825
+  },
+  {
+   "threshold": 0.8,
+   "person_share": 0.5058,
+   "accuracy_among_answered": 0.8638
+  },
+  {
+   "threshold": 0.9,
+   "person_share": 0.6866,
+   "accuracy_among_answered": 0.8893
+  }
+ ]
+}

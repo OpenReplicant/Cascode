@@ -1,4 +1,4 @@
-# Answers to mapkit (2026-12-06)
+# Answers to graphboard, then called mapkit (2026-12-06)
 
 Reply to the mapkit session's five questions (its `docs/interface.md`, "Interface between mapkit and the
 Dual-Process Harness"). Read for this: mapkit `docs/interface.md` and `docs/principles.md` in full. Nothing in mapkit

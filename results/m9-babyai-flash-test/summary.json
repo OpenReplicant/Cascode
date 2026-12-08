@@ -1,0 +1,86 @@
+{
+ "arm": "s1_only",
+ "policy": "live",
+ "binding": "B1",
+ "s1_model": "http://127.0.0.1:8092",
+ "s2_model": null,
+ "harness": "s1pair/0.0.1",
+ "skill": {
+  "name": "babyai",
+  "skill_md_sha256": "7bd5ed520608e877cade4b5e4c92251fbeadcf420ddcc352be872eb6bda6f076",
+  "manifest_sha256": "8bd55f9dcfb28be80fe458654d74641dc778fdd94626536e57fd126204a8fd47"
+ },
+ "stale": false,
+ "episodes": 50,
+ "success": 6,
+ "safe": 50,
+ "success_by_kind": {
+  "goto": "5/10",
+  "open": "0/10",
+  "pick_up_seq_go_to": "1/10",
+  "pickup": "0/10",
+  "putnext": "0/10"
+ },
+ "env_id": "babyai",
+ "reward_mean": 0.1144,
+ "reasons": {
+  "incomplete/no_confident_action": 38,
+  "completed/environment_terminal": 7,
+  "incomplete/escalation_requested": 4,
+  "incomplete/max_steps": 1
+ },
+ "steps_per_episode": 11.14,
+ "latency_ms_per_call": {
+  "median": 756,
+  "max": 1429
+ },
+ "tokens": 383697,
+ "cost_usd": 0.016115,
+ "host_policy": null,
+ "s1_model_id": "local/pplx-decider-flash-v1.3-v4-noncausal-Q8_0.gguf",
+ "observer_sha256": "8e8b250f22417e3c87fba7a5759c4670a434b198b58ae6f6fa8ff8ff135ec70b",
+ "calibration": {
+  "calibration_id": null,
+  "score": null,
+  "why_not": "not requested"
+ },
+ "novelty": null,
+ "audits": 0,
+ "handoffs_per_episode": 0.84,
+ "contract_tests": [
+  {
+   "n": 1,
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "n": 2,
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "n": 3,
+   "ok": true,
+   "detail": "97 samples; max call 0.2 ms; isolation rlimits+audit-hook"
+  },
+  {
+   "n": 4,
+   "ok": true,
+   "detail": "no actuator.py: declared-action environment (n/a)"
+  },
+  {
+   "n": 5,
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "n": 6,
+   "ok": true,
+   "detail": "28 cases, 0 must_refuse, 3 anti_trigger"
+  }
+ ],
+ "observer": {
+  "max_call_ms": 0.22,
+  "isolation": "rlimits+audit-hook"
+ }
+}

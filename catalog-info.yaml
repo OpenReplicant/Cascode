@@ -1,6 +1,6 @@
 # The harness as a Backstage catalog for Morphogen (the judge; plan.md section 5): what each cell may change and how
 # it is judged. The rules here are read from the trunk commit only. Held-out answers, the corpus and the
-# interpreter path are the operator's, named in an uncommitted morphogen.local.yaml (s1-specs/morphogen-cells.md).
+# interpreter path are the operator's, named in an uncommitted morphogen.local.yaml (docs/integrations/morphogen-cells.md).
 apiVersion: backstage.io/v1alpha1
 kind: System
 metadata:

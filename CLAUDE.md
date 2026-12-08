@@ -27,8 +27,8 @@ System 2 call rate over episodes as a skill compiles itself (cascade: cache, rul
 System 2). Build order and the user's open decisions are in its sections 7-8; it overrides the list above
 where they differ.
 
-Module contracts (`s1-specs/modules.md`): `s1pair/core/` replaces SystemOneHarness, parity proven;
-upstream is only the `reference` extra now. Next there: modules.md §9 departures, then the profile.
+Module contracts (`s1-specs/modules.md`): `s1pair/core/` replaced SystemOneHarness, which is removed (2026-12-07;
+frozen goldens in `tests/fixtures/parity/` remain). Next there: modules.md §9 departures, then the profile.
 
 Later (noted 2026-12-03, not now): a localhost proxy that serves Claude Code (Agent SDK, the user's plan)
 as an Anthropic `/v1/messages` or OpenAI chat endpoint, so BALROG's own evaluator runs unmodified
@@ -43,11 +43,11 @@ Open: ε per risk level stays at the defaults for now; `p_choice` on uncalibrate
 
 ## Rules
 
-- Tests are offline: `.venv/bin/pytest -q` (sockets blocked, no keys). Live runs are separate
+- Tests are offline: `.venv/bin/pytest -q` (sockets blocked, no keys; `-m "not slow"` for the quick check). Live runs are separate
   `s1pair run --live ...` commands, never part of pytest.
-- SystemOneHarness (pinned `e45a20d`) is being phased out (the user, 2026-12-03): our own module
-  contracts (`s1-specs/modules.md`, `s1pair/core/`) replace it, implemented our own way. Never edit the
-  installed copy; while it is still installed, use it only as a reference and for parity tests.
+- SystemOneHarness is removed (2026-12-07). Do not reintroduce it; `s1pair/core/` is the implementation.
+- Every result the paper may cite: run it, then `scripts/collect_results.py <run>` into `results/`, and give it a
+  row in `REPRODUCE.md`. MIT licensed (the user, 2026-12-07).
 - Reward, `goal_met`, labels and eval expectations never reach a decision state, packet or prompt.
 - Items tagged [P] or [U] in the specs are proposals or unverified: flag what turns out wrong in the
   spec's Changes section instead of working around it silently.

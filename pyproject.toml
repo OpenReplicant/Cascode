@@ -3,7 +3,7 @@ name = "s1pair"
 version = "0.0.1"
 description = "Dual-process harness: a fast System 1 decision model paired with a System 2 LLM, gated by calibrated confidence."
 requires-python = ">=3.10"
-license = { text = "Apache-2.0" }
+license = { text = "MIT" }
 dependencies = [
   "httpx>=0.27",
   "pydantic>=2.6,<3",
@@ -22,8 +22,6 @@ serve = ["starlette>=0.37", "uvicorn>=0.30"]
 backends = ["numpy>=1.26"]
 # the harness as an MCP server (`s1pair mcp`): an agent grows skills from a conversation
 mcp = ["mcp==2.3.0"]
-# upstream SystemOneHarness, only for the parity and reference tests while it is phased out (s1-specs/modules.md §0)
-reference = ["systemone-harness @ git+https://github.com/HarnessRouter/SystemOneHarness@e45a20d"]
 
 [project.scripts]
 s1pair = "s1pair.cli:main"

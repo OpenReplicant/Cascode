@@ -5,7 +5,7 @@ Off unless a gateway is named. On, every client routes through it with the run's
   System 2, Claude Code        ANTHROPIC_BASE_URL={gateway}/anthropic_passthrough (the plan login is forwarded)
   System 2, OpenRouter         {gateway}/v1/chat/completions, model "openrouter/<id>"
 
-Environment (Morphogen sets the first two for a judged run; s1-specs/morphogen-cells.md "Metering"):
+Environment (Morphogen sets the first two for a judged run; docs/integrations/morphogen-cells.md "Metering"):
   MORPHOGEN_GATEWAY or S1PAIR_GATEWAY_URL   the gateway's base URL
   S1PAIR_GATEWAY_KEY                       the run's virtual key (from the meter's `open`)
   S1PAIR_S2_GATEWAY_URL                    System 2 chat calls only, through this gateway (System 1 stays direct): for

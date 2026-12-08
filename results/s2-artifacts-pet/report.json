@@ -1,0 +1,66 @@
+{
+ "model": "nim/nvidia/nemotron-3-ultra-550b-a55b",
+ "calls": 3,
+ "target": 0.1,
+ "min_support": 8,
+ "spans": {
+  "fold_a": 1108,
+  "fold_b": 970,
+  "test": 951
+ },
+ "artifacts": {
+  "lexicon/lexicon": 1,
+  "guard/rejected": 1
+ },
+ "lexicons": {
+  "non_actor_nouns": 6
+ },
+ "rounds_on_evidence": [
+  {
+   "round": 0,
+   "artifacts": 38,
+   "malformed": 0,
+   "rules": 25,
+   "rules_net_positive_on_A": 11,
+   "rules_precise_on_A": 0
+  },
+  {
+   "round": 1,
+   "artifacts": 2,
+   "malformed": 0,
+   "rules": 0,
+   "rules_net_positive_on_A": 0,
+   "rules_precise_on_A": 0
+  }
+ ],
+ "admitted_rules": 0,
+ "admitted_guards": 0,
+ "fold_b": {
+  "n": 970,
+  "by_rule": 0,
+  "rule_wrong": 0,
+  "by_guard": 0,
+  "by_classifier": 970,
+  "classifier_wrong": 204,
+  "answered_right": 766,
+  "accuracy_among_answered": 0.7897,
+  "accuracy_guards_resolved_by_person": 0.7897,
+  "rules_only_accuracy": 0.7897,
+  "classifier_alone": 0.7897,
+  "person_share": 0.0
+ },
+ "test": {
+  "n": 951,
+  "by_rule": 0,
+  "rule_wrong": 0,
+  "by_guard": 0,
+  "by_classifier": 951,
+  "classifier_wrong": 268,
+  "answered_right": 683,
+  "accuracy_among_answered": 0.7182,
+  "accuracy_guards_resolved_by_person": 0.7182,
+  "rules_only_accuracy": 0.7182,
+  "classifier_alone": 0.7182,
+  "person_share": 0.0
+ }
+}

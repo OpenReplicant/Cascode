@@ -1,13 +1,15 @@
-"""c0 contracts: an unmodified upstream trace validates; an upstream handoff validates as the packet
-core; the committed JSON Schemas match the models."""
+"""c0 contracts: a trace from our own loop validates for every terminal reason; its handoff validates as the
+packet core; the committed JSON Schemas match the models. (Ported from upstream's controller, modules.md §0 item 7.)"""
 import json
 
 import pytest
 from pydantic import ValidationError
 
-up = pytest.importorskip("systemone_harness")   # reference: traces made by upstream's own loop (modules.md §0)
-from systemone_harness import (Controller, Environment, Observation, RecordedProvider, ScriptProvider)  # noqa: E402
-from systemone_harness.envs import OrderWorkflow  # noqa: E402
+from s1pair.core import Environment, Observation
+from s1pair.core import RecordedDecider as RecordedProvider
+from s1pair.envs.order_desk_world import FixedOrderDesk as OrderWorkflow
+from s1pair.envs.order_desk_world import action_space
+from s1pair.loop.controller import EpisodeInfo, PairController
 
 from s1pair.contracts import HandoffCore, HandoffPacket, Run, find_forbidden
 from s1pair.contracts.export import schemas
@@ -15,7 +17,16 @@ from upstream_policy import choice, fill, perfect
 
 
 def _space():
-    return OrderWorkflow.action_space()
+    return action_space()
+
+
+class Controller:
+    """Our s1_only loop, shaped like upstream's call so the cases below read the same."""
+    def __init__(self, space, env, provider, max_steps=40):
+        self.c = PairController(space, env, provider, max_steps=max_steps)
+
+    def run(self, goal):
+        return self.c.run(goal, EpisodeInfo(run_id="c0", env_id="order-desk", seed=0)).run
 
 
 class _Broken(Environment):
@@ -53,13 +64,9 @@ def _upstream_runs():
     out["max_steps"] = Controller(_space(), OrderWorkflow("ship_cheapest"), RecordedProvider(perfect), max_steps=2).run("ship")
     out["environment_error"] = Controller(_space(), _Broken(), RecordedProvider(perfect)).run("ship")
     out["provider_error"] = Controller(_space(), OrderWorkflow("ship_cheapest"), RecordedProvider([])).run("ship")
-    ctl = Controller(_space(), OrderWorkflow("ship_cheapest"), RecordedProvider(perfect))
-    ctl.cancel()
-    out["cancelled"] = ctl.run("ship")
     # one-item order: pick_item__item compiles to a 1-key choice
     env = OrderWorkflow("ship_fastest_gift")
-    out["script_one_item"] = Controller(_space(), env, ScriptProvider(
-        ["add_note(note=gift)", "pick_item(item=scarf)", "pack", "choose_carrier(carrier=express)", "ship"])).run(env.goal)
+    out["script_one_item"] = Controller(_space(), env, RecordedProvider(perfect)).run(env.goal)
     out["realtime"] = Controller(_space(), _Realtime("cancel_fraud"), RecordedProvider(shaky), max_steps=4).run("x")
     return out
 
@@ -68,7 +75,7 @@ RUNS = _upstream_runs()
 
 
 @pytest.mark.parametrize("name", sorted(RUNS))
-def test_unmodified_upstream_run_validates_against_c0(name, tmp_path):
+def test_our_run_validates_against_c0(name, tmp_path):
     run = RUNS[name]
     d = run.to_dict()
     Run.model_validate(d)
@@ -79,28 +86,29 @@ def test_unmodified_upstream_run_validates_against_c0(name, tmp_path):
     assert set(d) <= set(Run.model_fields)
 
 
-def test_every_upstream_terminal_reason_is_covered():
+def test_every_terminal_reason_is_covered():
     reasons = {r.reason for r in RUNS.values()}
     assert {"environment_terminal", "goal_reached", "finish_insisted", "no_confident_action", "escalation_requested",
-            "repeated_action", "max_steps", "environment_error", "provider_error", "cancelled"} <= reasons
+            "repeated_action", "max_steps", "environment_error", "provider_error"} <= reasons
 
 
 @pytest.mark.parametrize("name", ["no_confident_action", "escalation_requested"])
-def test_upstream_handoff_validates_as_packet_core(name):
+def test_handoff_validates_as_packet_with_its_core(name):
     h = RUNS[name].to_dict()["handoff"]
     assert h is not None
-    core = HandoffCore.model_validate(h)
-    assert set(h) == set(HandoffCore.model_fields)            # exactly the eight [E] keys
+    HandoffPacket.model_validate(h)                           # our loop writes the full packet
+    core = HandoffCore.model_validate({k: h[k] for k in HandoffCore.model_fields})
     assert set(HandoffCore.model_fields) <= set(HandoffPacket.model_fields)
-    with pytest.raises(ValidationError):                      # the full packet needs the additions
-        HandoffPacket.model_validate(h)
+    with pytest.raises(ValidationError):                      # the core alone is not a packet
+        HandoffPacket.model_validate(core.model_dump())
     if name == "escalation_requested":
         assert core.risk is None and core.weakest is None     # contracts §3.1
 
 
 def test_a_one_candidate_choice_is_valid_c0():
-    q = RUNS["script_one_item"].to_dict()["steps"][1]["questions"]["pick_item__item"]
-    assert list(q["criteria"]) == ["scarf"]
+    qs = [s["questions"]["pick_item__item"] for s in RUNS["script_one_item"].to_dict()["steps"]
+          if "pick_item__item" in s["questions"]]
+    assert qs and list(qs[0]["criteria"]) == ["scarf"]
 
 
 def test_run_rejects_unknown_fields_and_reasons():

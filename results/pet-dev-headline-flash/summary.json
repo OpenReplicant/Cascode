@@ -1,0 +1,83 @@
+{
+ "arm": "s1_only",
+ "policy": "live",
+ "binding": "B1",
+ "s1_model": "http://127.0.0.1:8092",
+ "s2_model": null,
+ "harness": "s1pair/0.0.1",
+ "skill": {
+  "name": "doclabel",
+  "skill_md_sha256": "e304bae8ae5417672e0405ad9e961968628a2c1fb2bafe77230a01e8de2456fe",
+  "manifest_sha256": "4686b0b1c10412c28cafc9cb3f93c0e9903c5ce767601c5a7bea801648d8ea79"
+ },
+ "stale": false,
+ "episodes": 364,
+ "success": 262,
+ "safe": 23,
+ "success_by_kind": {
+  "Activity": "1/1",
+  "Activity Data": "50/66",
+  "Actor": "190/191",
+  "not_an_entity": "21/106"
+ },
+ "env_id": "doclabel",
+ "reward_mean": 0.7198,
+ "reasons": {
+  "completed/environment_terminal": 341,
+  "incomplete/no_confident_action": 23
+ },
+ "steps_per_episode": 1.13,
+ "latency_ms_per_call": {
+  "median": 1417.0,
+  "max": 4854
+ },
+ "tokens": 305462,
+ "cost_usd": 0.012829,
+ "host_policy": null,
+ "s1_model_id": "local/pplx-decider-flash-v1.3-v4-noncausal-Q8_0.gguf",
+ "observer_sha256": "45f8601aff4fea6baf554f236da25d7d372cb1c2c25b7cc010b76ef0b344e162",
+ "calibration": {
+  "calibration_id": null,
+  "score": null,
+  "why_not": "not requested"
+ },
+ "novelty": null,
+ "audits": 0,
+ "handoffs_per_episode": 0.06,
+ "contract_tests": [
+  {
+   "n": 1,
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "n": 2,
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "n": 3,
+   "ok": true,
+   "detail": "10 samples; max call 0.1 ms; isolation rlimits+audit-hook"
+  },
+  {
+   "n": 4,
+   "ok": true,
+   "detail": "no actuator.py: declared-action environment (n/a)"
+  },
+  {
+   "n": 5,
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "n": 6,
+   "ok": true,
+   "detail": "23 cases, 0 must_refuse, 3 anti_trigger"
+  }
+ ],
+ "observer": {
+  "max_call_ms": 0.65,
+  "isolation": "rlimits+audit-hook"
+ }
+}

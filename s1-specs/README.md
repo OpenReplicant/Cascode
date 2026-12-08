@@ -1,5 +1,8 @@
 # System 1 skills and a dual-process harness: design specs
 
+> Status (2026-12-07): this is the original design, amended in each file's Changes. The harness no longer uses
+> SystemOneHarness; its own contracts are `modules.md` and `s1pair/core/`. `[E]` still marks a format's origin.
+
 Two separate projects that share four contracts.
 
 | | Project A: System 1 skill format | Project B: dual-process harness |

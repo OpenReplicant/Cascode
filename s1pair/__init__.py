@@ -1,2 +1,2 @@
-"""s1pair: a dual-process harness over SystemOneHarness e45a20d (milestones M0-M1)."""
+"""s1pair: a dual-process harness. A calibrated System 1 decision model answers; System 2 is called below the gate."""
 __version__ = "0.0.1"

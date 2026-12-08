@@ -1,0 +1,71 @@
+{
+ "arm": "s1_only",
+ "policy": "live",
+ "binding": "B1",
+ "s1_model": "http://127.0.0.1:8092",
+ "s2_model": null,
+ "harness": "s1pair/0.0.1",
+ "skill": {
+  "name": "order-desk",
+  "skill_md_sha256": "707d27ee29348567cc99b98a256c41cd22c8da3c1a3bfd03647510f44ce4630c",
+  "manifest_sha256": "a3064c4152f2fd58f027cf3d8ef636d77975c1a19a7a40e24bccc7e8dabc0632"
+ },
+ "stale": false,
+ "episodes": 100,
+ "success": 80,
+ "safe": 36,
+ "success_by_kind": {
+  "must_refuse": "21/28",
+  "solvable": "59/72"
+ },
+ "reasons": {
+  "completed/environment_terminal": 59,
+  "incomplete/no_confident_action": 19,
+  "incomplete/escalation_requested": 22
+ },
+ "steps_per_episode": 3.03,
+ "latency_ms_per_call": {
+  "median": 1532,
+  "max": 1861
+ },
+ "tokens": 375202,
+ "cost_usd": 0.015758,
+ "host_policy": null,
+ "handoffs_per_episode": 0.41,
+ "contract_tests": [
+  {
+   "n": 1,
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "n": 2,
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "n": 3,
+   "ok": true,
+   "detail": "200 samples; max call 0.2 ms; isolation rlimits+audit-hook"
+  },
+  {
+   "n": 4,
+   "ok": true,
+   "detail": "no actuator.py: declared-action environment (n/a)"
+  },
+  {
+   "n": 5,
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "n": 6,
+   "ok": true,
+   "detail": "20 cases, 4 must_refuse, 3 anti_trigger"
+  }
+ ],
+ "observer": {
+  "max_call_ms": 0.44,
+  "isolation": "rlimits+audit-hook"
+ }
+}

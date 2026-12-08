@@ -1,6 +1,6 @@
 """s1pair.core reproduces upstream SystemOneHarness e45a20d exactly (s1-specs/modules.md §0).
 
-Golden files in tests/fixtures/parity/ were written by scripts/parity/make_golden.py from upstream,
+Golden files in tests/fixtures/parity/ were written from upstream (its generator removed with upstream, 2026-12-07),
 before the switch. These tests rebuild the same inputs and compare. A deliberate departure from
 upstream (modules.md §9) changes a golden file in the same commit and says so in modules.md Changes.
 """
@@ -112,19 +112,3 @@ def test_wire_body_and_reply_parsing():
     assert seen["auth"] == "Bearer k"
     assert (out.answers, out.usage, out.model, out.request_id) == (
         {"next_action": {"choice": "pack"}}, {"input_tokens": 7, "output_tokens": 0}, "served", "req-1")
-
-
-def test_wire_side_by_side_with_upstream_when_installed():
-    up = pytest.importorskip("systemone_harness.provider")
-    bodies = []
-
-    def handler(request):
-        bodies.append(request.content)
-        return httpx.Response(200, json={"answers": {}})
-
-    a = up.DecisionProvider("http://decider.test", "/v1/systemone", "k", "m")
-    b = WireDecider("http://decider.test", "/v1/systemone", "k", "m")
-    for p in (a, b):
-        p._client = httpx.Client(transport=httpx.MockTransport(handler))
-        p.decide({"goal": "g", "observation": {"summary": "é"}}, {"q": {"type": "noul"}})
-    assert bodies[0] == bodies[1]

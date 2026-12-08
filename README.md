@@ -1,26 +1,39 @@
-# s1pair: dual-process harness, milestones M0-M4 (M4 offline)
+# s1pair: a dual-process harness and System 1 skills
 
-Design: `s1-specs/` (extracted from `s1-specs-bundle.zip`; amended where the build found the spec
-wrong, see the "Changes" sections at the end of each file, latest "M3").
+A fast **System 1** decision model answers each step of a task; a gate on its calibrated confidence hands the
+steps it is unsure of to a **System 2** LLM. Skills follow the System 1 skills standard: an Agent Skill
+(`SKILL.md`) plus a `system1/` folder that declares the reflex: its actions with a risk level each, its observer,
+its questions and its calibration.
 
-Own module contracts in `s1pair/core/` (`s1-specs/modules.md`): environment, action-space compiler, gate,
-encoder, decision wire, trace. They replaced SystemOneHarness (`e45a20d`), which is now only the optional
-`reference` extra for parity tests. `s1pair/loop/controller.py` is the loop.
+- Design: `s1-specs/` (start at `s1-specs/README.md`; the contracts are `contracts.md` and `modules.md`).
+- Results: `results/`, and how to rerun each one: `REPRODUCE.md`.
+- License: MIT (`LICENSE`). `tests/upstream_policy.py` is Apache-2.0, copied from SystemOneHarness's tests.
 
-## Offline (no keys, sockets blocked in tests)
+## Install and test
 
 ```sh
-uv venv .venv -p 3.12 && uv pip install -p .venv -e ".[dev,claude,babyai]"   # add ,reference for the parity tests
-.venv/bin/pytest -q
+uv venv .venv -p 3.12 && uv pip install -p .venv -e ".[dev,claude,babyai]"
+.venv/bin/pytest -q                 # offline: sockets blocked, no keys (about 2 min 20 s)
+.venv/bin/pytest -q -m "not slow"   # the quick check (about 35 s)
+```
+
+Extras: `serve` (HTTP), `mcp` (MCP server), `claude` (Claude as System 2 through the Agent SDK), `babyai`,
+`backends` (the span classifier).
+
+## Use it
+
+```sh
 .venv/bin/s1pair run --arm s1_only   --seeds 0-99 --policy perfect  --out runs/perfect
 .venv/bin/s1pair run --arm pair_step --seeds 0-99 --host-policy sealed/host-policy.yaml --out runs/pair
-.venv/bin/agentskills validate skills/order-desk   # the skills-ref validator's CLI name
+.venv/bin/s1pair serve --skill skills/order-desk     # POST /v1/s1/decide, /v1/s1/outcome
+.venv/bin/s1pair mcp --skills <dir>                  # an agent grows and uses skills over MCP
+.venv/bin/agentskills validate skills/order-desk     # the Agent Skills validator
 ```
 
 Arms: `s1_only`, `s2_only`, `pair_step` (System 2 takes the refused step, System 1 resumes),
-`pair_hint` (System 2 leaves a hint for N System 1 steps).
+`pair_hint` (System 2 leaves a hint for the next System 1 steps).
 
-### Trust (M3)
+### Calibration
 
 ```sh
 .venv/bin/s1pair label runs/dev                 # oracle step labels -> runs/dev/evaluator/labels.jsonl
@@ -29,7 +42,8 @@ Arms: `s1_only`, `s2_only`, `pair_step` (System 2 takes the refused step, System
 .venv/bin/s1pair run ... --novelty-from runs/dev    # hand off states unlike the dev traces (reason novelty)
 ```
 
-### Experiment (M4)
+### Experiment: arms x thresholds
+
 
 ```sh
 .venv/bin/s1pair experiment --seeds 0-19 --workers 4 --out runs/m4-offline     # noisy recorded S1, oracle S2
@@ -60,31 +74,39 @@ held-out ECE).
 
 ```sh
 # local Decider Flash on the GPU (GGUF converted with llama.cpp's convert_hf_to_gguf.py)
-MODEL=~/user_data/models/pplx-decider-flash-v1.3-v4-noncausal-Q8_0.gguf scripts/serve-decider.sh &   # see scripts/serve-decider.sh
+MODEL=<models>/pplx-decider-flash-v1.3-v4-noncausal-Q8_0.gguf scripts/serve-decider.sh &   # see scripts/serve-decider.sh
 .venv/bin/s1pair run --arm pair_step --live --s1-wire systemone --s1-model http://127.0.0.1:8092 \
     --s2-model claude-code/haiku --host-policy sealed/host-policy.yaml --seeds 0-99 --out runs/pair-local
 ```
 
 ## Layout
 
+The module (`s1-specs/modules.md` §10; `tests/test_core_boundary.py` keeps the core free of the edges):
+
 | Path | What |
 |---|---|
-| `s1pair/contracts/` | c0 models (pydantic), hidden-key scan, JSON Schema export to `schemas/c0/` |
-| `s1pair/envs/` | `SeededOrderDesk(seed)` (subclass of upstream `OrderWorkflow`) and `PublicView` |
-| `s1pair/evaluator/` | sealed side: BFS oracle, step labeler, outcomes writer (the only code that calls `goal_met`) |
-| `s1pair/calibration/` | isotonic fit, ECE, Wilson thresholds, the bound `calibration.json`, the calibrated gate |
-| `s1pair/novelty.py` | novelty detector v0 (structural signature + 3-gram similarity to dev states) |
-| `s1pair/skill/` | loader + staleness, triggers grammar, contract tests 1-6 |
-| `s1pair/sandbox/` | observer child process (`python -I`, empty env, rlimits, audit hook) |
+| `s1pair/core/` | actions and their compiler to questions, gate, encoder, decider wire, trace |
+| `s1pair/skill/` | the skills standard: load, validate, manifest, contract tests |
+| `s1pair/calibration/` | isotonic fit, ECE, the held-back bound, `calibration.json` bound to model and observer |
 | `s1pair/loop/` | `PairController` (all four arms), host policy |
-| `s1pair/bindings/` | B6 chat-as-decider, B7 letter logprobs, lazy questions wrapper |
-| `s1pair/s2/` | System 2 clients: OpenRouter chat, Claude Agent SDK, scripted (tests) |
-| `s1pair/experiment/` | recorded policies, runner, CLI wiring |
-| `skills/order-desk/` | the first System 1 skill |
-| `sealed/` | host-owned: sealed action map (contract test 2), host policy |
-| `scripts/` | `serve-decider.sh`: a local decision model on llama-server |
+| `s1pair/sandbox/` | the untrusted observer in a child process |
+| `s1pair/contracts/` | c0 models, hidden-key scan, JSON Schemas in `schemas/c0/` |
+| `s1pair/s2/`, `s1pair/bindings/` | System 2 clients; System 1 wires |
+| `s1pair/serve.py`, `s1pair/mcp_server.py` | the two ways in: HTTP and MCP |
 
-## Results so far (order desk, test seeds 0-99)
+Edges and test bed:
+
+| Path | What |
+|---|---|
+| `s1pair/envs/` | order desk, BabyAI (as BALROG packages it), document labelling |
+| `s1pair/evaluator/` | the sealed side: oracles, step labels, outcomes (the only code that sees reward or `goal_met`) |
+| `s1pair/experiment/` | runner, arms grid, BALROG's own agent loop for reference |
+| `skills/` | `order-desk`, `babyai`, `doclabel` |
+| `plugin/` | the `system1-skills` Agent Skill, for an agent that grows skills |
+| `sealed/` | host-owned: the sealed action map and host policy |
+| `scripts/` | the local decision server, studies, `collect_results.py` |
+
+## Results (order desk, test seeds 0-99)
 
 | System 1 | System 2 | Success |
 |---|---|---|
@@ -98,8 +120,13 @@ MODEL=~/user_data/models/pplx-decider-flash-v1.3-v4-noncausal-Q8_0.gguf scripts/
 | none | Nemotron 3.5 Super VL (free) | 76 (24 failures were rate limits) |
 | Gemma 4 26B-A4B letter logprobs (local), 12 seeds | Haiku via Claude plan | 12/12 (System 2 took most steps) |
 
-## Results so far (BabyAI from BALROG, test seeds 0-49, 10 per sub-task)
+## Results (BabyAI from BALROG, test seeds 0-49, 10 per sub-task)
 
 | System 1 | System 2 | Success |
 |---|---|---|
 | none | Haiku (`claude-code/haiku`) | 46/50, mean reward 0.83, 5.7 s per call |
+| Decider Flash v1.3 (local) | none | 6/50 |
+| Decider Flash v1.3 (local) | Haiku, `pair_step` | 27/50 (29/50 with Haiku thinking) |
+| Decider Flash v1.3 (local) | Haiku, `pair_hint` | 13/50 |
+
+Every row has its run in `results/` and its command in `REPRODUCE.md`.

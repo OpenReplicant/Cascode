@@ -1216,11 +1216,11 @@ System 1.
    1000-1199 were rerun, because the calibration is bound to the question text. System 2's packet carries the same
    questions, so `runs/m9-babyai-haiku-nothink-test` saw the sentence as well. It had no visible effect there: 0 rejected
    stop replies in 50 episodes. That run is kept and so is the thinking run.
-9. **Our threshold bound is in-sample** (found while answering mapkit, `s1-specs/mapkit-answers.md` §1).
+9. **Our threshold bound is in-sample** (found while answering mapkit, `docs/integrations/graphboard-answers.md` §1).
    `choose_threshold` scans cut-offs and keeps the first whose Wilson bound passes, on the rows the curve was fitted on.
    So `calibration.json`'s `error_upper95` is optimistic. The arms are scored on separate test seeds, so the reported
    error rates are not affected. The stored bound is to be computed on held-back rows (not done yet).
-10. **Built for mapkit, approved by the owner** (`s1-specs/mapkit-answers.md`, formats in `s1-specs/doclabel-format.md`):
+10. **Built for mapkit, approved by the owner** (`docs/integrations/graphboard-answers.md`, formats in `s1-specs/doclabel-format.md`):
     - **`s1pair calibrate --decisions FILE --bound-to FILE`** fits from a labelled-decision file, with no run directory
       (`record.decisions_from_file`).
     - **The threshold bound is now held back** (item 9 fixed). `held_back_bound` runs a two-fold cross-fit, split by
@@ -1301,7 +1301,7 @@ System 1.
       - Tests (offline) in `tests/test_gateway_meter.py`.
     - **End to end:** a doclabel run through the gateway (System 1 alone on 3 spans, System 2 alone on 2 spans). The
       meter read `s1_calls` 6 (3 spans × 2 lazy requests) and `calls` 2 (2 handoffs). That matches the traces exactly.
-    - **Still missing for judged container runs** (s1-specs/morphogen-cells.md):
+    - **Still missing for judged container runs** (docs/integrations/morphogen-cells.md):
       - mapkit's gateway is on host networking, so Morphogen cannot join it to a run's network. A gateway for judged
         runs must be on a bridge network, under the same engine as the sandbox (docker today), and reach the host's
         decision server;

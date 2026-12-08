@@ -1,5 +1,5 @@
 """Calibration from a labelled-decision file (no run directory) and the held-back threshold bound
-(harness-spec M9 step 3 items 9-10; format in s1-specs/mapkit-answers.md "Formats")."""
+(harness-spec M9 step 3 items 9-10; format in docs/integrations/graphboard-answers.md "Formats")."""
 import json
 import random
 

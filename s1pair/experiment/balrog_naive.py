@@ -24,6 +24,8 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 
+from .provenance import provenance
+
 ACTIONS = {
     "turn left": "turn to the left",
     "turn right": "turn to the right",
@@ -229,6 +231,7 @@ def run(seeds: list[int], out, generate, workers: int = 1) -> dict:
                "invalid_replies": sum(e.invalid for e in eps), "errors": sum(e.error is not None for e in eps),
                "latency_ms_median": lat[len(lat) // 2] if lat else None,
                "tokens": sum(e.input_tokens + e.output_tokens for e in eps),
-               "cost_usd_notional": round(sum(e.cost_usd for e in eps), 4)}
+               "cost_usd_notional": round(sum(e.cost_usd for e in eps), 4),
+               "provenance": provenance(seeds)}
     (out / "summary.json").write_text(json.dumps(summary, indent=1))
     return summary

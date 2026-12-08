@@ -1,4 +1,4 @@
-"""M1 s1_only arm: traces and outcomes over seeds 0-99, handoffs, hidden channel, parity with upstream."""
+"""M1 s1_only arm: traces and outcomes over seeds 0-99, handoffs, hidden channel."""
 import ast
 import json
 from pathlib import Path
@@ -139,35 +139,6 @@ def test_an_invalid_observation_is_an_observer_error(tmp_path):
 def test_pair_arms_need_a_system2():
     with pytest.raises(ValueError):
         PairController(_od_space(), None, None, arm="pair_step")
-
-
-# ------------------------------------------------------------------ parity with upstream Controller
-
-def _steps(run):
-    return [(s.action, s.params, s.verdict, s.weakest, s.threshold, s.state, s.note) for s in run.steps]
-
-
-@pytest.mark.parametrize("policy", ["perfect", "ship-0.3", "escalate", "finish"])
-def test_s1_only_matches_upstream_controller_step_for_step(policy):
-    Controller = pytest.importorskip("systemone_harness").Controller    # reference: upstream's own loop
-    space = _od_space()
-    for seed in range(0, 100, 7):
-        def provider():
-            if policy == "perfect":
-                return RecordedProvider(plan_policy(plan(seed, space)))
-            if policy == "ship-0.3":
-                return RecordedProvider(always("ship", 0.3))
-            return RecordedProvider(always(policy, 0.95))
-        env_a, env_b = SeededOrderDesk(seed), SeededOrderDesk(seed)
-        up = Controller(space, PublicView(env_a), provider(), max_steps=40).run(env_a.goal)
-        ours = PairController(space, PublicView(env_b), provider(), max_steps=40).run(
-            env_b.goal, EpisodeInfo(run_id="p", env_id=ENV_ID, seed=seed)).run
-        assert (ours.status, ours.reason, ours.executed) == (up.status, up.reason, up.executed), seed
-        assert _steps(ours) == _steps(up)
-        assert env_a.order == env_b.order
-        if up.handoff:
-            core = {k: ours.handoff[k] for k in HandoffCore.model_fields}
-            assert core == up.handoff
 
 
 # ------------------------------------------------------------------ the evaluator boundary

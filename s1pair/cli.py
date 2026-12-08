@@ -23,6 +23,7 @@ def main(argv: list[str] | None = None) -> int:
         return mcp_main(argv[1:])
     ap = argparse.ArgumentParser(prog="s1pair")
     sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("mcp", help="the harness as an MCP server: an agent grows and uses skills (s1pair mcp --help)")
     r = sub.add_parser("run", help="run an experiment arm over seeds")
     r.add_argument("--arm", default="s1_only", choices=["s1_only", "s2_only", "pair_step", "pair_hint"])
     r.add_argument("--seeds", default="0-99")
@@ -62,7 +63,7 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--binding", default=None, help="default: from the runs' summary.json")
     c.add_argument("--model", default=None, help="default: s1_model_id from the runs' summary.json")
     c.add_argument("--min-labels", type=int, default=200)
-    e = sub.add_parser("experiment", help="arms x threshold grid with report.json, report.md, curve.csv (M4)")
+    e = sub.add_parser("experiment", help="arms x threshold grid with report.json, report.md, curve.csv")
     e.add_argument("--arms", default="s1_only,s2_only,pair_step,pair_hint")
     e.add_argument("--seeds", default="0-19")
     e.add_argument("--grid", default="0.3,0.4,0.5,0.6,0.7,0.8,0.9,0.95",
@@ -79,7 +80,7 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--calibrate-from", default=None,
                    help="comma-separated labelled dev run dirs: the grid becomes target errors ε, calibrated per point")
     e.add_argument("--min-labels", type=int, default=200)
-    v = sub.add_parser("serve", help="the harness as a service: POST /v1/s1/decide, /v1/s1/outcome (plan §7c)")
+    v = sub.add_parser("serve", help="the harness as a service: POST /v1/s1/decide, /v1/s1/outcome")
     v.add_argument("--skill", default=DEFAULT_SKILL)
     v.add_argument("--arm", default="pair_step", choices=["s1_only", "pair_step"])
     v.add_argument("--s1-wire", default="systemone", choices=["decisions", "chat", "local", "systemone"])

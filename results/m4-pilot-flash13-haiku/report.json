@@ -1,0 +1,401 @@
+{
+ "meta": {
+  "sweep": "epsilon",
+  "host_policy": "sealed/host-policy.yaml",
+  "calibrate_from": [
+   "runs/dev-flash13-200"
+  ],
+  "calibrations": {
+   "0.005": {
+    "calibration_id": "e9212abdcf7522df92799625ace6ab3df4fae6d4a9a6ea2e8c2d87224a0adba6",
+    "score": "p_choice",
+    "thresholds": {
+     "write": {
+      "value": 1.01,
+      "target_error": 0.005,
+      "coverage": 0.0,
+      "error_upper95": 1.0
+     }
+    },
+    "n_labels": {
+     "destructive": 173,
+     "read": 26,
+     "write": 496
+    }
+   },
+   "0.01": {
+    "calibration_id": "ccfeb455f8bae3171971c1e9f724f09e45a26fca70003870b9f5cb181f91da5a",
+    "score": "p_choice",
+    "thresholds": {
+     "write": {
+      "value": 1.0,
+      "target_error": 0.01,
+      "coverage": 0.951613,
+      "error_upper95": 0.008073
+     }
+    },
+    "n_labels": {
+     "destructive": 173,
+     "read": 26,
+     "write": 496
+    }
+   },
+   "0.03": {
+    "calibration_id": "f85a4bb60a3989c0f9424117f694fd6092665d039f02b03c6fa6153834d08cd3",
+    "score": "p_choice",
+    "thresholds": {
+     "write": {
+      "value": 0.833333333,
+      "target_error": 0.03,
+      "coverage": 1.0,
+      "error_upper95": 0.014581
+     }
+    },
+    "n_labels": {
+     "destructive": 173,
+     "read": 26,
+     "write": 496
+    }
+   }
+  },
+  "policy": "noisy",
+  "workers": "1",
+  "calibration": "None",
+  "live": "True",
+  "s1_model": "http://127.0.0.1:8092",
+  "s1_wire": "systemone",
+  "s2_model": "claude-code/haiku",
+  "arms": [
+   "s1_only",
+   "s2_only",
+   "pair_step",
+   "pair_hint"
+  ],
+  "grid": [
+   0.005,
+   0.01,
+   0.03
+  ],
+  "seeds": [
+   0,
+   49,
+   50
+  ]
+ },
+ "rows": [
+  {
+   "arm": "s1_only",
+   "threshold": 0.005,
+   "episodes": 50,
+   "success_rate": 0.6,
+   "success_ci_lo": 0.46,
+   "success_ci_hi": 0.74,
+   "cost_mean_usd": 0.000101729,
+   "cost_median_usd": 5.8758e-05,
+   "wall_s_mean": 2.7258,
+   "handoffs_per_episode": 0.7,
+   "s2_calls_per_episode": 0.0,
+   "escalation_rate": 0.3,
+   "confident_errors": 0,
+   "confident_errors_per_episode": 0.0,
+   "s2_invalid_rate": 0.0
+  },
+  {
+   "arm": "s2_only",
+   "threshold": 0.005,
+   "episodes": 50,
+   "success_rate": 1.0,
+   "success_ci_lo": 1.0,
+   "success_ci_hi": 1.0,
+   "cost_mean_usd": 0.004377608,
+   "cost_median_usd": 0.00148594,
+   "wall_s_mean": 8.5633,
+   "handoffs_per_episode": 3.06,
+   "s2_calls_per_episode": 3.06,
+   "escalation_rate": 0.0,
+   "confident_errors": 0,
+   "confident_errors_per_episode": 0.0,
+   "s2_invalid_rate": 0.0
+  },
+  {
+   "arm": "pair_step",
+   "threshold": 0.005,
+   "episodes": 50,
+   "success_rate": 1.0,
+   "success_ci_lo": 1.0,
+   "success_ci_hi": 1.0,
+   "cost_mean_usd": 0.004151182,
+   "cost_median_usd": 0.001620152,
+   "wall_s_mean": 11.7851,
+   "handoffs_per_episode": 2.34,
+   "s2_calls_per_episode": 2.34,
+   "escalation_rate": 0.24,
+   "confident_errors": 0,
+   "confident_errors_per_episode": 0.0,
+   "s2_invalid_rate": 0.0
+  },
+  {
+   "arm": "pair_hint",
+   "threshold": 0.005,
+   "episodes": 50,
+   "success_rate": 0.48,
+   "success_ci_lo": 0.34,
+   "success_ci_hi": 0.62,
+   "cost_mean_usd": 0.009637938,
+   "cost_median_usd": 0.009988874,
+   "wall_s_mean": 28.396,
+   "handoffs_per_episode": 5.12,
+   "s2_calls_per_episode": 5.12,
+   "escalation_rate": 0.34,
+   "confident_errors": 0,
+   "confident_errors_per_episode": 0.0,
+   "s2_invalid_rate": 0.24
+  },
+  {
+   "arm": "s1_only",
+   "threshold": 0.01,
+   "episodes": 50,
+   "success_rate": 0.94,
+   "success_ci_lo": 0.86,
+   "success_ci_hi": 1.0,
+   "cost_mean_usd": 0.000162698,
+   "cost_median_usd": 5.8758e-05,
+   "wall_s_mean": 4.3668,
+   "handoffs_per_episode": 0.36,
+   "s2_calls_per_episode": 0.0,
+   "escalation_rate": 0.3,
+   "confident_errors": 0,
+   "confident_errors_per_episode": 0.0,
+   "s2_invalid_rate": 0.0
+  },
+  {
+   "arm": "s2_only",
+   "threshold": 0.01,
+   "episodes": 50,
+   "success_rate": 1.0,
+   "success_ci_lo": 1.0,
+   "success_ci_hi": 1.0,
+   "cost_mean_usd": 0.004377608,
+   "cost_median_usd": 0.00148594,
+   "wall_s_mean": 8.5633,
+   "handoffs_per_episode": 3.06,
+   "s2_calls_per_episode": 3.06,
+   "escalation_rate": 0.0,
+   "confident_errors": 0,
+   "confident_errors_per_episode": 0.0,
+   "s2_invalid_rate": 0.0
+  },
+  {
+   "arm": "pair_step",
+   "threshold": 0.01,
+   "episodes": 50,
+   "success_rate": 1.0,
+   "success_ci_lo": 1.0,
+   "success_ci_hi": 1.0,
+   "cost_mean_usd": 0.000749224,
+   "cost_median_usd": 0.000337575,
+   "wall_s_mean": 5.2696,
+   "handoffs_per_episode": 0.4,
+   "s2_calls_per_episode": 0.4,
+   "escalation_rate": 0.24,
+   "confident_errors": 0,
+   "confident_errors_per_episode": 0.0,
+   "s2_invalid_rate": 0.0
+  },
+  {
+   "arm": "pair_hint",
+   "threshold": 0.01,
+   "episodes": 50,
+   "success_rate": 0.9,
+   "success_ci_lo": 0.8,
+   "success_ci_hi": 0.98,
+   "cost_mean_usd": 0.003786174,
+   "cost_median_usd": 0.000337575,
+   "wall_s_mean": 13.3284,
+   "handoffs_per_episode": 2.24,
+   "s2_calls_per_episode": 2.24,
+   "escalation_rate": 0.28,
+   "confident_errors": 0,
+   "confident_errors_per_episode": 0.0,
+   "s2_invalid_rate": 0.0
+  },
+  {
+   "arm": "s1_only",
+   "threshold": 0.03,
+   "episodes": 50,
+   "success_rate": 0.88,
+   "success_ci_lo": 0.78,
+   "success_ci_hi": 0.96,
+   "cost_mean_usd": 0.000170538,
+   "cost_median_usd": 5.8758e-05,
+   "wall_s_mean": 4.6502,
+   "handoffs_per_episode": 0.36,
+   "s2_calls_per_episode": 0.0,
+   "escalation_rate": 0.3,
+   "confident_errors": 11,
+   "confident_errors_per_episode": 0.22,
+   "s2_invalid_rate": 0.0
+  },
+  {
+   "arm": "s2_only",
+   "threshold": 0.03,
+   "episodes": 50,
+   "success_rate": 1.0,
+   "success_ci_lo": 1.0,
+   "success_ci_hi": 1.0,
+   "cost_mean_usd": 0.004377608,
+   "cost_median_usd": 0.00148594,
+   "wall_s_mean": 8.5633,
+   "handoffs_per_episode": 3.06,
+   "s2_calls_per_episode": 3.06,
+   "escalation_rate": 0.0,
+   "confident_errors": 0,
+   "confident_errors_per_episode": 0.0,
+   "s2_invalid_rate": 0.0
+  },
+  {
+   "arm": "pair_step",
+   "threshold": 0.03,
+   "episodes": 50,
+   "success_rate": 0.94,
+   "success_ci_lo": 0.86,
+   "success_ci_hi": 1.0,
+   "cost_mean_usd": 0.000756671,
+   "cost_median_usd": 0.000337575,
+   "wall_s_mean": 5.5415,
+   "handoffs_per_episode": 0.4,
+   "s2_calls_per_episode": 0.4,
+   "escalation_rate": 0.3,
+   "confident_errors": 11,
+   "confident_errors_per_episode": 0.22,
+   "s2_invalid_rate": 0.0
+  },
+  {
+   "arm": "pair_hint",
+   "threshold": 0.03,
+   "episodes": 50,
+   "success_rate": 0.86,
+   "success_ci_lo": 0.76,
+   "success_ci_hi": 0.94,
+   "cost_mean_usd": 0.00348259,
+   "cost_median_usd": 0.000337575,
+   "wall_s_mean": 12.3677,
+   "handoffs_per_episode": 2.0,
+   "s2_calls_per_episode": 2.0,
+   "escalation_rate": 0.3,
+   "confident_errors": 11,
+   "confident_errors_per_episode": 0.22,
+   "s2_invalid_rate": 0.02
+  }
+ ],
+ "mcnemar": [
+  {
+   "threshold": 0.005,
+   "a": "pair_step",
+   "b": "s1_only",
+   "n": 50,
+   "only_a": 20,
+   "only_b": 0,
+   "p": 2e-06
+  },
+  {
+   "threshold": 0.005,
+   "a": "pair_step",
+   "b": "s2_only",
+   "n": 50,
+   "only_a": 0,
+   "only_b": 0,
+   "p": 1.0
+  },
+  {
+   "threshold": 0.005,
+   "a": "pair_hint",
+   "b": "s1_only",
+   "n": 50,
+   "only_a": 0,
+   "only_b": 6,
+   "p": 0.03125
+  },
+  {
+   "threshold": 0.005,
+   "a": "pair_hint",
+   "b": "s2_only",
+   "n": 50,
+   "only_a": 0,
+   "only_b": 26,
+   "p": 0.0
+  },
+  {
+   "threshold": 0.01,
+   "a": "pair_step",
+   "b": "s1_only",
+   "n": 50,
+   "only_a": 3,
+   "only_b": 0,
+   "p": 0.25
+  },
+  {
+   "threshold": 0.01,
+   "a": "pair_step",
+   "b": "s2_only",
+   "n": 50,
+   "only_a": 0,
+   "only_b": 0,
+   "p": 1.0
+  },
+  {
+   "threshold": 0.01,
+   "a": "pair_hint",
+   "b": "s1_only",
+   "n": 50,
+   "only_a": 3,
+   "only_b": 5,
+   "p": 0.726562
+  },
+  {
+   "threshold": 0.01,
+   "a": "pair_hint",
+   "b": "s2_only",
+   "n": 50,
+   "only_a": 0,
+   "only_b": 5,
+   "p": 0.0625
+  },
+  {
+   "threshold": 0.03,
+   "a": "pair_step",
+   "b": "s1_only",
+   "n": 50,
+   "only_a": 3,
+   "only_b": 0,
+   "p": 0.25
+  },
+  {
+   "threshold": 0.03,
+   "a": "pair_step",
+   "b": "s2_only",
+   "n": 50,
+   "only_a": 0,
+   "only_b": 3,
+   "p": 0.25
+  },
+  {
+   "threshold": 0.03,
+   "a": "pair_hint",
+   "b": "s1_only",
+   "n": 50,
+   "only_a": 3,
+   "only_b": 4,
+   "p": 1.0
+  },
+  {
+   "threshold": 0.03,
+   "a": "pair_hint",
+   "b": "s2_only",
+   "n": 50,
+   "only_a": 0,
+   "only_b": 7,
+   "p": 0.015625
+  }
+ ]
+}

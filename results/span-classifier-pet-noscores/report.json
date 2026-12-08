@@ -1,0 +1,642 @@
+{
+ "bound_to": {
+  "binding": "span-classifier",
+  "model": "softmax+lmstudio/text-embedding-embeddinggemma-300m",
+  "config_version": 1,
+  "config_sha256": "eabc4fe284b78d6cd2116c27b579673e4693e7bd35ecc1f49972e38196e76b15",
+  "observer_sha256": "d8de1dff4fe52dc5916fd3082bc9ad4b390083a5a214739211fa2c6f5e7bc133",
+  "skill_md_sha256": null
+ },
+ "embedder": "lmstudio/text-embedding-embeddinggemma-300m",
+ "decider_scores_used": false,
+ "decisions_joined": 3029,
+ "n": {
+  "dev": 2078,
+  "test": 951
+ },
+ "classifier": {
+  "dev_out_of_fold": {
+   "accuracy": 0.7531,
+   "non_items_caught": "800/1017",
+   "non_items_caught_rate": 0.7866,
+   "typing_on_real_items": 0.721
+  },
+  "test": {
+   "accuracy": 0.7098,
+   "non_items_caught": "282/397",
+   "non_items_caught_rate": 0.7103,
+   "typing_on_real_items": 0.7094
+  }
+ },
+ "gates": [
+  {
+   "name": "span-classifier",
+   "target": 0.03,
+   "per_situation": false,
+   "dev_threshold_pooled": null,
+   "dev_held_back": {
+    "upper95": 1.0,
+    "n": 0
+   },
+   "situations_with_own_gate": {},
+   "test_held_share": 1.0,
+   "test_ran": 0,
+   "test_wrong_among_ran": 0,
+   "test_wrong_rate_among_ran": null,
+   "test_wrong_upper95": null,
+   "test_by_situation": {
+    "chunk/ROOT": {
+     "n": 4,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/appos": {
+     "n": 5,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/attr": {
+     "n": 4,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/conj": {
+     "n": 28,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/dobj": {
+     "n": 153,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/nsubj": {
+     "n": 165,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/nsubjpass": {
+     "n": 44,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/pobj": {
+     "n": 215,
+     "ran": 0,
+     "wrong": 0
+    },
+    "verb": {
+     "n": 333,
+     "ran": 0,
+     "wrong": 0
+    }
+   }
+  },
+  {
+   "name": "decision-model-alone",
+   "target": 0.03,
+   "per_situation": false,
+   "dev_threshold_pooled": null,
+   "dev_held_back": {
+    "upper95": 1.0,
+    "n": 0
+   },
+   "situations_with_own_gate": {},
+   "test_held_share": 1.0,
+   "test_ran": 0,
+   "test_wrong_among_ran": 0,
+   "test_wrong_rate_among_ran": null,
+   "test_wrong_upper95": null,
+   "test_by_situation": {
+    "chunk/ROOT": {
+     "n": 4,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/appos": {
+     "n": 5,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/attr": {
+     "n": 4,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/conj": {
+     "n": 28,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/dobj": {
+     "n": 153,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/nsubj": {
+     "n": 165,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/nsubjpass": {
+     "n": 44,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/pobj": {
+     "n": 215,
+     "ran": 0,
+     "wrong": 0
+    },
+    "verb": {
+     "n": 333,
+     "ran": 0,
+     "wrong": 0
+    }
+   }
+  },
+  {
+   "name": "span-classifier",
+   "target": 0.03,
+   "per_situation": true,
+   "dev_threshold_pooled": null,
+   "dev_held_back": {
+    "upper95": 1.0,
+    "n": 0
+   },
+   "situations_with_own_gate": {
+    "chunk/dobj": {
+     "threshold": null,
+     "held_back_upper95": 1.0,
+     "held_back_n": 0
+    },
+    "chunk/nsubj": {
+     "threshold": null,
+     "held_back_upper95": 1.0,
+     "held_back_n": 0
+    },
+    "chunk/nsubjpass": {
+     "threshold": null,
+     "held_back_upper95": 1.0,
+     "held_back_n": 0
+    },
+    "chunk/pobj": {
+     "threshold": null,
+     "held_back_upper95": 1.0,
+     "held_back_n": 0
+    },
+    "verb": {
+     "threshold": null,
+     "held_back_upper95": 1.0,
+     "held_back_n": 0
+    }
+   },
+   "test_held_share": 1.0,
+   "test_ran": 0,
+   "test_wrong_among_ran": 0,
+   "test_wrong_rate_among_ran": null,
+   "test_wrong_upper95": null,
+   "test_by_situation": {
+    "chunk/ROOT": {
+     "n": 4,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/appos": {
+     "n": 5,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/attr": {
+     "n": 4,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/conj": {
+     "n": 28,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/dobj": {
+     "n": 153,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/nsubj": {
+     "n": 165,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/nsubjpass": {
+     "n": 44,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/pobj": {
+     "n": 215,
+     "ran": 0,
+     "wrong": 0
+    },
+    "verb": {
+     "n": 333,
+     "ran": 0,
+     "wrong": 0
+    }
+   }
+  },
+  {
+   "name": "decision-model-alone",
+   "target": 0.03,
+   "per_situation": true,
+   "dev_threshold_pooled": null,
+   "dev_held_back": {
+    "upper95": 1.0,
+    "n": 0
+   },
+   "situations_with_own_gate": {
+    "chunk/dobj": {
+     "threshold": null,
+     "held_back_upper95": 1.0,
+     "held_back_n": 0
+    },
+    "chunk/nsubj": {
+     "threshold": null,
+     "held_back_upper95": 1.0,
+     "held_back_n": 0
+    },
+    "chunk/nsubjpass": {
+     "threshold": null,
+     "held_back_upper95": 1.0,
+     "held_back_n": 0
+    },
+    "chunk/pobj": {
+     "threshold": null,
+     "held_back_upper95": 1.0,
+     "held_back_n": 0
+    },
+    "verb": {
+     "threshold": null,
+     "held_back_upper95": 1.0,
+     "held_back_n": 0
+    }
+   },
+   "test_held_share": 1.0,
+   "test_ran": 0,
+   "test_wrong_among_ran": 0,
+   "test_wrong_rate_among_ran": null,
+   "test_wrong_upper95": null,
+   "test_by_situation": {
+    "chunk/ROOT": {
+     "n": 4,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/appos": {
+     "n": 5,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/attr": {
+     "n": 4,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/conj": {
+     "n": 28,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/dobj": {
+     "n": 153,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/nsubj": {
+     "n": 165,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/nsubjpass": {
+     "n": 44,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/pobj": {
+     "n": 215,
+     "ran": 0,
+     "wrong": 0
+    },
+    "verb": {
+     "n": 333,
+     "ran": 0,
+     "wrong": 0
+    }
+   }
+  },
+  {
+   "name": "span-classifier",
+   "target": 0.1,
+   "per_situation": false,
+   "dev_threshold_pooled": null,
+   "dev_held_back": {
+    "upper95": 0.1145,
+    "n": 887
+   },
+   "situations_with_own_gate": {},
+   "test_held_share": 1.0,
+   "test_ran": 0,
+   "test_wrong_among_ran": 0,
+   "test_wrong_rate_among_ran": null,
+   "test_wrong_upper95": null,
+   "test_by_situation": {
+    "chunk/ROOT": {
+     "n": 4,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/appos": {
+     "n": 5,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/attr": {
+     "n": 4,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/conj": {
+     "n": 28,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/dobj": {
+     "n": 153,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/nsubj": {
+     "n": 165,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/nsubjpass": {
+     "n": 44,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/pobj": {
+     "n": 215,
+     "ran": 0,
+     "wrong": 0
+    },
+    "verb": {
+     "n": 333,
+     "ran": 0,
+     "wrong": 0
+    }
+   }
+  },
+  {
+   "name": "decision-model-alone",
+   "target": 0.1,
+   "per_situation": false,
+   "dev_threshold_pooled": null,
+   "dev_held_back": {
+    "upper95": 1.0,
+    "n": 0
+   },
+   "situations_with_own_gate": {},
+   "test_held_share": 1.0,
+   "test_ran": 0,
+   "test_wrong_among_ran": 0,
+   "test_wrong_rate_among_ran": null,
+   "test_wrong_upper95": null,
+   "test_by_situation": {
+    "chunk/ROOT": {
+     "n": 4,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/appos": {
+     "n": 5,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/attr": {
+     "n": 4,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/conj": {
+     "n": 28,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/dobj": {
+     "n": 153,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/nsubj": {
+     "n": 165,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/nsubjpass": {
+     "n": 44,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/pobj": {
+     "n": 215,
+     "ran": 0,
+     "wrong": 0
+    },
+    "verb": {
+     "n": 333,
+     "ran": 0,
+     "wrong": 0
+    }
+   }
+  },
+  {
+   "name": "span-classifier",
+   "target": 0.1,
+   "per_situation": true,
+   "dev_threshold_pooled": null,
+   "dev_held_back": {
+    "upper95": 0.1145,
+    "n": 887
+   },
+   "situations_with_own_gate": {
+    "chunk/dobj": {
+     "threshold": null,
+     "held_back_upper95": 1.0,
+     "held_back_n": 0
+    },
+    "chunk/nsubj": {
+     "threshold": null,
+     "held_back_upper95": 0.1654,
+     "held_back_n": 66
+    },
+    "chunk/nsubjpass": {
+     "threshold": null,
+     "held_back_upper95": 1.0,
+     "held_back_n": 0
+    },
+    "chunk/pobj": {
+     "threshold": null,
+     "held_back_upper95": 1.0,
+     "held_back_n": 0
+    },
+    "verb": {
+     "threshold": null,
+     "held_back_upper95": 0.1059,
+     "held_back_n": 495
+    }
+   },
+   "test_held_share": 1.0,
+   "test_ran": 0,
+   "test_wrong_among_ran": 0,
+   "test_wrong_rate_among_ran": null,
+   "test_wrong_upper95": null,
+   "test_by_situation": {
+    "chunk/ROOT": {
+     "n": 4,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/appos": {
+     "n": 5,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/attr": {
+     "n": 4,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/conj": {
+     "n": 28,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/dobj": {
+     "n": 153,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/nsubj": {
+     "n": 165,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/nsubjpass": {
+     "n": 44,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/pobj": {
+     "n": 215,
+     "ran": 0,
+     "wrong": 0
+    },
+    "verb": {
+     "n": 333,
+     "ran": 0,
+     "wrong": 0
+    }
+   }
+  },
+  {
+   "name": "decision-model-alone",
+   "target": 0.1,
+   "per_situation": true,
+   "dev_threshold_pooled": null,
+   "dev_held_back": {
+    "upper95": 1.0,
+    "n": 0
+   },
+   "situations_with_own_gate": {
+    "chunk/dobj": {
+     "threshold": null,
+     "held_back_upper95": 1.0,
+     "held_back_n": 0
+    },
+    "chunk/nsubj": {
+     "threshold": null,
+     "held_back_upper95": 1.0,
+     "held_back_n": 0
+    },
+    "chunk/nsubjpass": {
+     "threshold": null,
+     "held_back_upper95": 1.0,
+     "held_back_n": 0
+    },
+    "chunk/pobj": {
+     "threshold": null,
+     "held_back_upper95": 1.0,
+     "held_back_n": 0
+    },
+    "verb": {
+     "threshold": null,
+     "held_back_upper95": 0.185,
+     "held_back_n": 73
+    }
+   },
+   "test_held_share": 1.0,
+   "test_ran": 0,
+   "test_wrong_among_ran": 0,
+   "test_wrong_rate_among_ran": null,
+   "test_wrong_upper95": null,
+   "test_by_situation": {
+    "chunk/ROOT": {
+     "n": 4,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/appos": {
+     "n": 5,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/attr": {
+     "n": 4,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/conj": {
+     "n": 28,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/dobj": {
+     "n": 153,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/nsubj": {
+     "n": 165,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/nsubjpass": {
+     "n": 44,
+     "ran": 0,
+     "wrong": 0
+    },
+    "chunk/pobj": {
+     "n": 215,
+     "ran": 0,
+     "wrong": 0
+    },
+    "verb": {
+     "n": 333,
+     "ran": 0,
+     "wrong": 0
+    }
+   }
+  }
+ ],
+ "decision_model_alone_test_accuracy_at_0.5": 0.6761
+}

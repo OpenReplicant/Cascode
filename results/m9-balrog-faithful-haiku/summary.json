@@ -1,0 +1,6 @@
+{"agent": "balrog-naive (faithful)", "model": "claude-haiku-5-5", "stopped_by_user": true,
+ "source": "reconstructed from Claude Code session logs by replay (episodes.reconstructed.jsonl); 1387 of 1397 logged calls matched",
+ "complete_episodes": 36, "success": 30, "progress_pct": 83.3, "standard_error_pct": 6.2,
+ "by_subtask": {"goto": "8/8", "open": "7/7", "pick_up_seq_go_to": "6/7", "pickup": "6/8", "putnext": "3/6"},
+ "partial_episodes": [33, 37], "invalid_replies": 7,
+ "paired_with_harness_run_same_36_seeds": {"harness": 32, "faithful": 30, "harness_only_wins": 5, "faithful_only_wins": 3}}

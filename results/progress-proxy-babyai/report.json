@@ -1,0 +1,84 @@
+{
+ "embedder": "lmstudio/text-embedding-embeddinggemma-300m",
+ "episodes": 250,
+ "steps": 6295,
+ "k": 4,
+ "proxies": {
+  "embed_mission": {
+   "spearman_pooled": 0.433,
+   "spearman_within_episode_mean": 0.625,
+   "auroc_progress_optimal_vs_wrong": 0.682,
+   "n_optimal": 2047,
+   "n_wrong": 2822,
+   "stall_all_runs": {
+    "precision": 0.865,
+    "recall": 0.955,
+    "f1": 0.908,
+    "true_stalls": 3215
+   },
+   "stall_flash_alone": {
+    "precision": 0.972,
+    "recall": 0.989,
+    "f1": 0.981,
+    "true_stalls": 284
+   }
+  },
+  "learned_steps": {
+   "spearman_pooled": 0.02,
+   "spearman_within_episode_mean": 0.658,
+   "auroc_progress_optimal_vs_wrong": 0.753,
+   "n_optimal": 2047,
+   "n_wrong": 2822,
+   "stall_all_runs": {
+    "precision": 0.883,
+    "recall": 0.962,
+    "f1": 0.921,
+    "true_stalls": 3215
+   },
+   "stall_flash_alone": {
+    "precision": 0.976,
+    "recall": 0.989,
+    "f1": 0.983,
+    "true_stalls": 284
+   }
+  },
+  "structured": {
+   "spearman_pooled": 0.493,
+   "spearman_within_episode_mean": 0.486,
+   "auroc_progress_optimal_vs_wrong": 0.67,
+   "n_optimal": 2047,
+   "n_wrong": 2822,
+   "stall_all_runs": {
+    "precision": 0.855,
+    "recall": 0.975,
+    "f1": 0.911,
+    "true_stalls": 3215
+   },
+   "stall_flash_alone": {
+    "precision": 0.966,
+    "recall": 0.996,
+    "f1": 0.981,
+    "true_stalls": 284
+   }
+  },
+  "oracle": {
+   "spearman_pooled": 1.0,
+   "spearman_within_episode_mean": 1.0,
+   "auroc_progress_optimal_vs_wrong": 0.997,
+   "n_optimal": 2047,
+   "n_wrong": 2822,
+   "stall_all_runs": {
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "true_stalls": 3215
+   },
+   "stall_flash_alone": {
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "true_stalls": 284
+   }
+  }
+ }
+}

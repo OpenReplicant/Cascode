@@ -64,7 +64,7 @@ RISKS = ("read", "write", "destructive")
 
 def decisions_from_file(path: str | Path, source: str | None = None) -> tuple[list[dict], dict]:
     """Rows for `build` from a labelled-decision file (JSONL, one decision per line; format in
-    s1-specs/mapkit-answers.md "Formats"), with no run directory. Returns (rows, counts).
+    docs/integrations/graphboard-answers.md "Formats"), with no run directory. Returns (rows, counts).
 
     Skipped, and counted: label `unknown`; split `heldout` (never fitted on); another label source than
     `source`. Refused (ValueError): a malformed line, or more than one label source with no `source` given."""
