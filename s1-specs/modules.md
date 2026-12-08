@@ -187,6 +187,22 @@ The user: "finish removing sys1harness". SystemOneHarness is no longer installed
 4. `tests/upstream_policy.py` is kept, copied from upstream's tests under Apache-2.0 with its notice.
 5. The `[E]` tags in the specs keep their meaning: where a format came from, at `e45a20d`.
 
+### 2026-12-07: environments as plugins
+
+The user asked how this works as a developer framework; the first gap was that adding an environment meant editing
+`envkit.py`'s fixed table. Now (`tests/test_envkit_plugins.py`):
+1. **Entry-point group `s1pair.environments`**: name = environment id, value = a callable returning an `EnvKit`. The
+   three built-ins are declared there too, in this project's `pyproject.toml`. `s1pair envs` lists them with source.
+2. **`envkit.register(id, factory)`** for one process (tests, notebooks).
+3. **Ids are unique.** Registering a taken id, or a package declaring a built-in id, is an error, never an override.
+   A factory that returns something else, or an `EnvKit` with another `env_id`, is named in the error.
+4. **A kit's sealed action map must name the same environment** (checked in `gate_skill`); before, the sealed map's
+   id silently became the run's `env_id`.
+5. **This is not OpenEnv.** OpenEnv is a protocol for reaching an environment; under plan decision 2 it would be one
+   plugin at the edge, registered this way.
+6. Found on the way, and right as it is: a skill names its environment in three places (manifest, triggers, eval
+   cases), and contract tests 1 and 5 refuse a skill whose copies disagree.
+
 ## 10. The line: the module and its edges (2026-12-07)
 
 The user: keep this "scoped down ... so it can drop into other projects". The module is small; everything else is an

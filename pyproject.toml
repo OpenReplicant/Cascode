@@ -26,6 +26,12 @@ mcp = ["mcp==2.3.0"]
 [project.scripts]
 s1pair = "s1pair.cli:main"
 
+# Environments the runner can drive; another package adds its own under the same group (envkit.py)
+[project.entry-points."s1pair.environments"]
+order-desk = "s1pair.experiment.envkit:order_desk"
+babyai = "s1pair.experiment.envkit:babyai"
+doclabel = "s1pair.experiment.envkit:doclabel"
+
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"

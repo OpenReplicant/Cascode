@@ -92,9 +92,15 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument("--host", default="127.0.0.1")
     v.add_argument("--port", type=int, default=8095)
     v.add_argument("--env-file", default=None)
+    sub.add_parser("envs", help="list the environments the runner can drive, and where each comes from")
     s = sub.add_parser("schemas", help="write the c0 JSON Schemas")
     s.add_argument("--out", default="schemas/c0")
     a = ap.parse_args(argv)
+    if a.cmd == "envs":
+        from .experiment.envkit import available
+        for name, source in sorted(available().items()):
+            print(f"{name:14} {source}")
+        return 0
     if a.cmd == "schemas":
         from .contracts.export import write
         for p in write(a.out):

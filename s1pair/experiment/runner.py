@@ -83,6 +83,8 @@ def load_env_file(path: str | Path) -> list[str]:
 def gate_skill(skill: LoadedSkill, observer: SandboxedObserver, sealed: dict, sample_seeds=None,
                kit: envkit.EnvKit | None = None):
     kit = kit or envkit.for_skill(skill)
+    if sealed.get("env_id", kit.env_id) != kit.env_id:
+        raise ValueError(f"{kit.sealed_path} is the sealed map of {sealed['env_id']!r}, not of {kit.env_id!r}")
     evals = sealed.get("evals") or {}
     checks = run_contract_tests(skill, sealed=sealed, env_id=kit.env_id,
                                 raw_samples=kit.raw_samples(skill.space, sample_seeds or kit.sample_seeds),

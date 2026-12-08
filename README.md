@@ -33,6 +33,21 @@ Extras: `serve` (HTTP), `mcp` (MCP server), `claude` (Claude as System 2 through
 Arms: `s1_only`, `s2_only`, `pair_step` (System 2 takes the refused step, System 1 resumes),
 `pair_hint` (System 2 leaves a hint for the next System 1 steps).
 
+### Add an environment
+
+No change to this repo. Write an `Environment` (`s1pair.core.env`: `reset`, `observe`, `execute`, `raw`, `close`)
+and an `EnvKit` (`s1pair/experiment/envkit.py`: how to make an episode from a seed, its public view, its oracle,
+its sealed action map), then declare it in your own package:
+
+```toml
+[project.entry-points."s1pair.environments"]
+my-env = "my_package.s1:kit"      # a callable returning EnvKit(env_id="my-env", ...)
+```
+
+`s1pair envs` lists what is installed. A skill picks its environment by id in `system1/manifest.yaml`
+(`environments`), and its triggers and eval cases name the same id. In a notebook or test,
+`envkit.register("my-env", factory)` does the same for one process. Ids are unique; a clash is an error.
+
 ### Calibration
 
 ```sh

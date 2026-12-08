@@ -1,6 +1,18 @@
 """Per-environment host bindings: what the runner needs to know about an environment beyond the
 `Environment` interface. Chosen by the skill manifest's `environments[0].id`.
 
+Adding an environment needs no change here. Either register it in process:
+
+    from s1pair.experiment.envkit import EnvKit, register
+    register("my-env", lambda: EnvKit(...))
+
+or ship it in its own package, under the entry-point group `s1pair.environments` (pyproject.toml):
+
+    [project.entry-points."s1pair.environments"]
+    my-env = "my_package.s1:kit"          # a callable returning an EnvKit
+
+The built-in environments are listed under the same group in this project's pyproject.toml.
+
 Everything here is host-side. The decision path still sees only the `PublicView` and the observer.
 """
 from __future__ import annotations
@@ -100,12 +112,56 @@ def doclabel() -> EnvKit:
                   stop_on_repeat=False, max_steps=3, agent_stops=False)
 
 
-KITS = {"order-desk": order_desk, "babyai": babyai, "doclabel": doclabel}
+BUILTIN = {"order-desk": order_desk, "babyai": babyai, "doclabel": doclabel}
+GROUP = "s1pair.environments"
+_registered: dict[str, Callable[[], EnvKit]] = {}
+
+
+def register(env_id: str, factory: Callable[[], EnvKit]) -> None:
+    """Register an environment for this process. Ids are unique: a clash is an error, never a silent override."""
+    if env_id in available():
+        raise ValueError(f"environment {env_id!r} is already registered")
+    _registered[env_id] = factory
+
+
+def _entry_points() -> dict[str, object]:
+    from importlib.metadata import entry_points
+    return {ep.name: ep for ep in entry_points(group=GROUP)}
+
+
+def available() -> dict[str, str]:
+    """Every known environment id -> where it comes from (`builtin`, `registered`, or the entry point's value)."""
+    out = {k: "builtin" for k in BUILTIN}
+    for name, ep in _entry_points().items():
+        if name in out and ep.value.startswith(__name__ + ":"):
+            continue                                # the built-ins' own entry points
+        if name in out:
+            raise ValueError(f"environment {name!r} is declared twice: {out[name]} and {ep.value}")
+        out[name] = ep.value
+    for name in _registered:
+        out[name] = "registered"
+    return out
+
+
+def get(env_id: str) -> EnvKit:
+    if env_id in _registered:
+        factory = _registered[env_id]
+    elif env_id in BUILTIN:
+        factory = BUILTIN[env_id]
+    else:
+        eps = _entry_points()
+        if env_id not in eps:
+            raise ValueError(f"no host bindings for environment {env_id!r} (known: {sorted(available())}); "
+                             f"register it, or install a package that declares it under {GROUP!r}")
+        factory = eps[env_id].load()
+    kit = factory()
+    if not isinstance(kit, EnvKit):
+        raise TypeError(f"environment {env_id!r}: its factory returned {type(kit).__name__}, not an EnvKit")
+    if kit.env_id != env_id:
+        raise ValueError(f"environment {env_id!r}: its EnvKit says env_id={kit.env_id!r}")
+    return kit
 
 
 def for_skill(skill) -> EnvKit:
     envs = skill.manifest.get("environments") or [{"id": "order-desk"}]
-    env_id = envs[0].get("id")
-    if env_id not in KITS:
-        raise ValueError(f"no host bindings for environment {env_id!r} (known: {sorted(KITS)})")
-    return KITS[env_id]()
+    return get(envs[0].get("id"))
