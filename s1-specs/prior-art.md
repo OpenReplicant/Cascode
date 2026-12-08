@@ -144,6 +144,17 @@ routes whole tasks among 30 agent harnesses, with the caller choosing (`harness_
 on its open-source page. Not a competitor: a candidate interface for the System 2 executor slot (and for the
 proxy CLAUDE.md lists under "Later"), behind our own interface.
 
+**cascadeflow** (github.com/lemony-ai/cascadeflow; PyPI and npm; snippets only): "smart AI model cascading for
+cost optimization" across agent frameworks. The closest product to the cascade; to read in full and distinguish
+(fixed models, no compilation of cheap tiers, no judge, as far as the snippet shows).
+
+**UHP, both directions (2026-12-08; README, licence, self-hosting guide and spec chapters on harnesses, serving
+and sessions read; streaming and tasks not).** As a *client*, Cascode calls a UHP server (HarnessRouter or any
+conformant one) as its System 2 executor, choosing `metadata.harness_id` and the model per decision. As a *server*
+(later), Cascode is a "UHP facade" other products call like a harness; conformance classes Core, Extended, Full.
+UHP has no router hook (the client chooses, spec §6) and, in the chapters read, no outcome or feedback endpoint:
+a router that learns needs one (ours: `/v1/s1/outcome`).
+
 Not new, and to be cited: the cascade with a calibrated gate, probability contracts (§9.7 of the Guide), IIA and the
 pinned option set, the falling System 2 call rate (JevRSI), option menus
 by retrieval (AdaMenu), human-in-the-loop deferral (Fanconi), questions as features (QA-Emb).

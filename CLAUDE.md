@@ -1,4 +1,7 @@
-# Dual-Process Harness (s1pair)
+# Cascode (the Dual-Process Harness, s1pair)
+
+Name decided by the user on 2026-12-08: **Cascode** (a cascode is a two-stage amplifier, a fast stage feeding
+a stable one; also cascade + code). Repository, package and CLI still use the old names until renamed.
 
 Design lives in `s1-specs/` (README, contracts, harness-spec, skill-spec, research-world-modeler).
 The original design is `s1-specs-bundle.zip`; each spec ends with "Changes" sections recording what
