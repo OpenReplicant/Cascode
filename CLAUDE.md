@@ -9,7 +9,20 @@ building and measuring changed. Run instructions and results: `README.md`.
 
 ## Start here (next session)
 
-Done: M0-M4 offline, M3 trust, live calibration, M4 pilot. Local Flash v1.3 served correctly scores
+**Current (2026-12-08): Morphogen's improve loop drives the harness's cells.** Read
+`docs/integrations/morphogen-live-monitor.md` (its Changes sections) first.
+- The run monitor writes `event.v1` lines to `<run>/events.jsonl`; `morphogen improve --events FILE --rules
+  docs/integrations/morphogen-events-rules.yaml` routes them to a cell and, where the cell approves `worker`, an
+  agent writes the fix, a probe checks it, the judge rules. Merging stays the user's.
+- Judged cells in `catalog-info.yaml`: `doclabel-skill`, `s1pair-harness` (offline BabyAI health; passed a
+  worker fix on 40 held-out seeds, failed it on 10), `tau2-retail-skill` (live; the reward is replayed by τ²'s own
+  evaluator in `scripts/morphogen/tau2_score.py`). Held-out sets and `run.env` live in
+  `~/.local/share/s1pair-morphogen/` and the git-ignored `morphogen.local.yaml`.
+- Live runs without the bifrost gateway (no key available): stop `substrate-decider-1` (`podman stop`), serve the
+  decider directly on 8092, and restore the container afterwards. Export `S1PAIR_TAU2_PYTHON` for the τ² scorer.
+- Next: the base's τ² solved rate (first measure); the `confirmed` precondition (tau2-retail Changes 17).
+
+History, M0 onward: M0-M4 offline, M3 trust, live calibration, M4 pilot. Local Flash v1.3 served correctly scores
 100/100 on the order desk, so the order desk no longer separates the arms. **Now: M9 with BabyAI**
 (from BALROG). The decisions and the verified API are in harness-spec "Changes on 2026-12-03 (M9
 decided ...)". Build in this order:

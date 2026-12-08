@@ -119,7 +119,7 @@ right request on the right cell, and would the Judge have passed the fix?
    private 40 (seeds 0-39 private, 40-59 search, inputs 0-59 in the operator's `morphogen.local.yaml`).
 3. Found in Morphogen and fixed there (PR #138): a rule that routes to a cell the catalog lacks (here
    `repeated_call` to the event's `babyai-skill`) stopped the whole batch.
-4. The `repeated_call` rule here routes to the event's cell, and no skill other than doclabel is a cell yet;
+4. (Superseded the same day: `repeated_call` rules now name τ² lookups and route to `tau2-retail-skill`; others stay unrouted, so `--min-severity error` is no longer needed.) The `repeated_call` rule here routed to the event's cell, and no skill other than doclabel was a cell;
    until they are, run with `--min-severity error`.
 
 ## Changes on 2026-12-08 (the τ² cell, built, not yet run live)
