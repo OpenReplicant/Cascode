@@ -809,6 +809,31 @@
      ],
      "title": "Calibration Id"
     },
+    "cascade": {
+     "anyOf": [
+      {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Cascade"
+    },
+    "cascade_hash": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Cascade Hash"
+    },
     "config_version": {
      "title": "Config Version",
      "type": "integer"

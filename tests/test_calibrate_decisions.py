@@ -38,7 +38,7 @@ def test_cli_fits_a_bound_record_from_a_decisions_file(tmp_path, capsys):
     assert main(["calibrate", "--decisions", str(f), "--bound-to", str(b), "--out", str(out)]) == 0
     cal = Calibration.model_validate_json(out.read_text())
     th = cal.thresholds["read"]
-    assert cal.bound_to.model_dump() == BOUND and cal.labels_from == ["human"] and cal.method == "isotonic"
+    assert cal.bound_to.model_dump() == {**BOUND, "cascade_hash": None} and cal.labels_from == ["human"] and cal.method == "isotonic"
     assert th.bound_from == "held_back" and th.held_back_n > 0
     assert th.value < NEVER and th.error_upper95 <= 0.10 and th.error_upper95_in_sample is not None
     assert json.loads(capsys.readouterr().out)["counts"]["rows"] == 4000

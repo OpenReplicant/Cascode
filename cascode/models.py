@@ -95,10 +95,10 @@ def s1_model_id(live: bool, s1_wire: str, s1_model: str, policy: str, provider=N
     return str(m or s1_model)
 
 
-def bound_to(skill: LoadedSkill, binding: str, model: str, observer_sha256: str | None):
+def bound_to(skill: LoadedSkill, binding: str, model: str, observer_sha256: str | None, cascade_hash: str | None = None):
     from .contracts.models import BoundTo
     return BoundTo(binding=binding, model=model, config_version=skill.config.version, config_sha256=skill.config_sha256,
-                   observer_sha256=observer_sha256, skill_md_sha256=skill.skill_md_sha256)
+                   observer_sha256=observer_sha256, skill_md_sha256=skill.skill_md_sha256, cascade_hash=cascade_hash)
 
 def _served_model(url: str) -> str:
     import httpx

@@ -7,6 +7,18 @@
      "title": "Binding",
      "type": "string"
     },
+    "cascade_hash": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Cascade Hash"
+    },
     "config_sha256": {
      "title": "Config Sha256",
      "type": "string"

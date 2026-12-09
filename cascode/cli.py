@@ -51,6 +51,8 @@ def main(argv: list[str] | None = None) -> int:
                    "sets thresholds, risk floors, approvals and budgets for every arm")
     r.add_argument("--calibration", default="auto",
                    help="auto (the skill's calibration.json if bound to this run), none, or a path")
+    r.add_argument("--profile", default=None, help="a Python file whose cascade(env) composes System 1's tiers "
+                   "(trusted host code; core/compose.py). Its description and hash go in the traces and bind the calibration")
     r.add_argument("--novelty-from", default=None, help="a run directory (dev seeds) to fit the novelty detector on")
     lb = sub.add_parser("label", help="oracle step labels for run directories (writes <run>/evaluator/labels.jsonl)")
     lb.add_argument("runs", nargs="+")
@@ -161,7 +163,7 @@ def main(argv: list[str] | None = None) -> int:
                           s1_model=a.s1_model, s2_model=a.s2_model, max_steps=a.max_steps, workers=a.workers,
                           s1_wire=a.s1_wire, host_policy=a.host_policy,
                           calibration=None if a.calibration == "none" else a.calibration, novelty_from=a.novelty_from,
-                          stop_early=None if a.stop_early == "auto" else a.stop_early == "yes")
+                          stop_early=None if a.stop_early == "auto" else a.stop_early == "yes", profile=a.profile)
     except (StaleSkillError, ContractTestFailure) as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 3
@@ -263,18 +265,19 @@ def _calibrate(a) -> int:
     ids = set()
     for d in a.runs:
         sm = json.loads((Path(d) / "summary.json").read_text())
-        ids.add((sm.get("binding"), sm.get("s1_model_id") or sm.get("s1_model"), sm.get("observer_sha256")))
-    if len(ids) != 1 and not (a.binding and a.model):
+        ids.add((sm.get("binding"), sm.get("s1_model_id") or sm.get("s1_model"), sm.get("observer_sha256"),
+                    (sm.get("cascade") or {}).get("hash")))
+    if len(ids) != 1 and not (a.binding and a.model):  # (a composition that differs is a different System 1)
         print(f"refused: runs come from more than one System 1 ({sorted(map(str, ids))}); pass --binding and --model",
               file=sys.stderr)
         return 2
-    binding, model, obs_sha = next(iter(ids))
+    binding, model, obs_sha, cascade_hash = next(iter(ids))
     if obs_sha is None:
         from .sandbox import SandboxedObserver
         with SandboxedObserver(skill.observer_path) as o:
             obs_sha = o.sha256
     rows = record.labelled_decisions(a.runs, space, a.source)
-    cal = record.build(rows, bound_to(skill, a.binding or binding, a.model or model, obs_sha), source=a.source,
+    cal = record.build(rows, bound_to(skill, a.binding or binding, a.model or model, obs_sha, cascade_hash), source=a.source,
                        min_labels=a.min_labels)
     out = record.write(cal, a.out or skill.calibration_path)
     print(json.dumps({"out": str(out), "rows": len(rows), "score": cal.score, "score_ece": cal.score_ece,

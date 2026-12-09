@@ -308,6 +308,8 @@ class RunVersions(_Model):
     calibration_id: Optional[str]
     rung: str
     harness: str
+    cascade_hash: Optional[str] = None      # the profile's composition, when the run used one
+    cascade: Optional[dict] = None          # describe() of it: shapes and names, no secrets
 
 
 class Cost(_Model):
@@ -396,6 +398,7 @@ class BoundTo(_Model):
     config_sha256: str
     observer_sha256: Optional[str]
     skill_md_sha256: str
+    cascade_hash: Optional[str] = None      # a profile's composition (core/compose.py config_hash); None: no profile
 
 
 class RiskCurve(_Model):

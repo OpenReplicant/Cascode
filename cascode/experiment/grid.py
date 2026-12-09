@@ -96,7 +96,7 @@ def _run_eps_grid(arms, seeds, grid, out: Path, host_policy, dev_dirs, min_label
     space = HostPolicy.load(host_policy).apply(skill.space)
     rows = calrec.labelled_decisions(dev_dirs, space)
     sm = json.loads((dev_dirs[0] / "summary.json").read_text())
-    bt = bound_to(skill, sm["binding"], sm.get("s1_model_id") or sm["s1_model"], sm.get("observer_sha256"))
+    bt = bound_to(skill, sm["binding"], sm.get("s1_model_id") or sm["s1_model"], sm.get("observer_sha256"), (sm.get("cascade") or {}).get("hash"))
     (out / "calibration").mkdir(parents=True, exist_ok=True)
     dirs, s2_dir, cals = {}, None, {}
     for eps in grid:

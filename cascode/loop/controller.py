@@ -53,6 +53,8 @@ class EpisodeInfo:
     skill_run: dict | None = None         # LoadedSkill.run_skill()
     config_version: int = 0
     observer: str | None = None           # "<name>@<sha256[:12]>"
+    cascade: dict | None = None           # describe() of the profile's cascade, when a profile is used
+    cascade_hash: str | None = None
 
 
 @dataclass
@@ -389,7 +391,8 @@ class PairController:
             episode={"env_id": info.env_id, "seed": info.seed, "case_id": info.case_id}, arm=self.arm,
             skill=info.skill_run,
             versions={"config_version": info.config_version, "observer": info.observer,
-                      "calibration_id": self.calibration_id, "rung": info.rung, "harness": f"cascode/{__version__}"},
+                      "calibration_id": self.calibration_id, "rung": info.rung, "harness": f"cascode/{__version__}",
+                      **({"cascade_hash": info.cascade_hash, "cascade": info.cascade} if info.cascade_hash else {})},
             cost={"s1_usd": round(s1_usd, 9), "s2_usd": round(s2_usd + self._s2_unrecorded_usd, 9)},
             handoffs=list(self._handoffs) or ([{"handoff_id": run.handoff["handoff_id"], "step": run.handoff["step"],
                        "reason": run.handoff["reason"], "response_mode": "none", "valid": True}] if run.handoff else []))

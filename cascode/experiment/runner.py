@@ -50,6 +50,26 @@ class ContractTestFailure(RuntimeError):
     pass
 
 
+class _EpisodeDecider:
+    """The decision model a profile's cascade asks (`env.decider`). It forwards to the decider of the episode running on
+    this thread (live: the one shared model; offline: that seed's recorded policy), so one cascade serves every episode."""
+
+    def __init__(self, model: str):
+        self.model = model
+        self._local = threading.local()
+
+    def use(self, inner) -> None:
+        self._local.inner = inner
+
+    def decide(self, state, questions):
+        return self._local.inner.decide(state, questions)
+
+    def learn(self, *a):
+        fn = getattr(getattr(self._local, "inner", None), "learn", None)
+        if callable(fn):
+            fn(*a)
+
+
 def parse_seeds(text: str) -> list[int]:
     out: list[int] = []
     for part in text.split(","):
@@ -102,12 +122,17 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
             skill_dir: str | Path = DEFAULT_SKILL, live: bool = False, s1_model: str = DEFAULT_S1_MODEL,
             s2_model: str = DEFAULT_S2_MODEL, max_steps: int = 40, workers: int = 1, s1_wire: str = "decisions",
             host_policy: str | Path | None = None, calibration: str | Path | None = "auto",
-            novelty_from: str | Path | None = None, stop_early: bool | None = None) -> dict:
+            novelty_from: str | Path | None = None, stop_early: bool | None = None,
+            profile: str | Path | None = None) -> dict:
     """`calibration`: "auto" loads the skill's calibration.json if it is bound to this run's
     binding, model, config, observer and SKILL.md; a path loads that file under the same check; None
     uses no calibration. `novelty_from`: a run directory whose traces (dev seeds) fit the novelty detector.
     `stop_early`: stop when the run monitor sees a systematic failure (default: for live runs only); its alerts
-    go to `<out>/monitor.jsonl` and the summary either way (experiment/monitor.py)."""
+    go to `<out>/monitor.jsonl` and the summary either way (experiment/monitor.py).
+    `profile`: a Python file whose `cascade(env)` builds the tiers System 1 asks (core/compose.py; trusted host code from
+    the operator). `env` has `decider` (the arm's decision model), `store` (a MemoryStore), `skill` and `router` (None).
+    The cascade's `describe()` and `config_hash` go into every trace and the summary, and a calibration is used only if
+    it was fitted under the same hash."""
     if arm not in ("s1_only", "s2_only", "pair_step", "pair_hint"):
         raise ValueError(f"unknown arm {arm!r}")
     skill = load(skill_dir)
@@ -138,11 +163,20 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
         observer_sha = probe.sha256
 
     model_id = s1_model_id(live, s1_wire, s1_model, policy, s1_provider)
+    if profile is not None and arm == "s2_only":
+        raise ValueError("a profile composes System 1's tiers; the s2_only arm has none")
+    cascade, cascade_desc, cascade_hash, episode_decider = None, None, None, None
+    if profile is not None:
+        from types import SimpleNamespace
+        from ..core import MemoryStore, config_hash, describe, load_profile
+        episode_decider = _EpisodeDecider(model_id)
+        cascade = load_profile(profile, SimpleNamespace(decider=episode_decider, store=MemoryStore(), router=None, skill=skill))
+        cascade_desc, cascade_hash = describe(cascade), config_hash(cascade)
     cal, cal_why = None, "not requested"
     if calibration is not None and arm != "s2_only":
         from ..calibration import record as calrec
         path = skill.calibration_path if calibration == "auto" else Path(calibration)
-        cal, cal_why = calrec.load(path, bound_to(skill, binding, model_id, observer_sha))
+        cal, cal_why = calrec.load(path, bound_to(skill, binding, model_id, observer_sha, cascade_hash))
         if cal is None and calibration != "auto":
             raise ValueError(f"calibration {path} not used: {cal_why}")
     novelty = None
@@ -180,7 +214,8 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
         run_id = f"{arm}-{kit.env_id}-{seed:05d}"
         info = EpisodeInfo(run_id=run_id, env_id=kit.env_id, seed=seed, binding=binding,
                            rung="R0" if arm == "s2_only" else "R1", skill_packet=skill.packet_skill(),
-                           skill_run=skill.run_skill(), config_version=skill.config.version, observer=observer_tag)
+                           skill_run=skill.run_skill(), config_version=skill.config.version, observer=observer_tag,
+                           cascade=cascade_desc, cascade_hash=cascade_hash)
         first = obs(view.raw(), view.goal, None)
         applicable = skill.triggers.evaluate(env_id=kit.env_id, fields=first["fields"], goal=view.goal) \
             if skill.triggers else None
@@ -202,6 +237,9 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
                 else (noisy_policy(env, skill.space) if kit.env_id == "order-desk"
                       else noisy_plan_policy(kit.oracle_plan(seed, skill.space), f"{kit.env_id}/{seed}", env=env))
                 if policy == "noisy" else always("ship", 0.3)))
+            if cascade is not None:
+                episode_decider.use(provider)
+                provider = cascade
             if arm == "s2_only" and host is None:
                 kw["max_handoffs"] = max_steps     # every s2_only step is a handoff; the step budget governs
             space = skill.space
@@ -239,6 +277,7 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
     summary["host_policy"] = str(host_policy) if host_policy else None
     summary["s1_model_id"] = model_id if arm != "s2_only" else None
     summary["observer_sha256"] = observer_sha
+    summary["cascade"] = {"hash": cascade_hash, "describe": cascade_desc, "profile": str(profile)} if cascade else None
     summary["calibration"] = {"calibration_id": cal.calibration_id if cal else None, "score": cal.score if cal else None,
                               "why_not": cal_why or None}
     summary["novelty"] = {"fitted_on": str(novelty_from), "tau": round(novelty.tau, 6), "dev_states": novelty.n_states,
