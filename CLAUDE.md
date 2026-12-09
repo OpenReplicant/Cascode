@@ -37,10 +37,12 @@ most promising first engine, as an optional extra. DBOS Transact (a library, sta
 fit for "Postgres is the only service". Temporal needs a cluster; Dagster forces assets (Prefect agreed to acquire it, July 2026, unconfirmed). Nothing was installed. Stages never import an engine.
 
 **Work still to do, in this order (ask before downloads, pushes, merges):**
-1. Runner takes `--profile FILE`; record `describe()` and `config_hash` in the trace; bind calibration to the hash.
-2. graphboard's calibration refinement (the region never reaches where the curve says the other answer is as likely) into `calibration/fit.py`, with a test; feedback types for `label_source`
-   (a rephrase is not a thumbs-down); then graphboard's `calibrate.py` can go (a change in its repo, on a branch).
-3. Postgres: pull `pgvector/pgvector:0.8.7-pg17-bookworm` (asks first), run graphboard's Postgres engine tests; write the Containerfile; add the Substrate decision row.
+1. ~~Runner takes `--profile FILE`~~ done 2026-12-09 (`a35516e`): `describe()` and `config_hash` in traces and summary; `BoundTo.cascade_hash` binds the calibration.
+2. ~~Calibration refinement and feedback types~~ done (`007f125`, `c823d03`, and the standalone `fit.py`): `choose_threshold(refine=True)`, `fit.widest`, `calibration/feedback.py`
+   (`feedback` on `/v1/s1/outcome`; a rephrase writes no label). The user chose that graphboard **imports** `cascode.calibration.fit` (pure Python, loads without pydantic/httpx; a test guards it):
+   graphboard branch `calibration-from-cascode` (`5a217ac`, 111 tests); Substrate branch `graphboard-imports-cascode` (`496edde`, `start.sh` sets `PYTHONPATH`). Unmerged; Substrate's pin of graphboard moves when the user merges.
+3. ~~Postgres~~ done: image pulled (`pgvector/pgvector:0.8.7-pg17-bookworm`), graphboard's whole suite ran on it, 111 pass none skipped; `deploy/postgres/Containerfile` and row S-231 in Substrate (same branch, `deb68d3`).
+   Not done: a compose service for it (when `start.sh` needs the database).
 4. Compile trigger: a Postgres trigger on a ledger count crossing its bound emits an `event.v1` line; Morphogen's rules route it (the first reactive piece).
 5. Exact-cache and a kNN tier measured on PET (graphboard's `pet_export.py` feeds `envs/doclabel.py`) and tau2-retail: the headline curve (System 2 call rate over episodes).
 6. The blank `scripts/start.sh` conversation (the user's dogfood); a dogfood `CLAUDE.md` template in Substrate (start blank, never edit Substrate code, write friction to a file, which models);
