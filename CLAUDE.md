@@ -9,6 +9,22 @@ building and measuring changed. Run instructions and results: `README.md`.
 
 ## Start here (next session)
 
+**Morning of 2026-12-09, read first.** State at the end of 2026-12-08:
+- This repo is on GitHub (`OpenReplicant/Cascode`, public, `origin`); renamed from s1pair everywhere (hard cut).
+  388 tests pass. Substrate PR #35 (the ship cut and overhaul, S-223 to S-229) and Graphboard PR #1 (the rename)
+  wait for the user's merge.
+- The gateway works (Bifrost on SQLite, admin login in Substrate's `.env`); the `cascode:decide` key reaches NIM.
+  The decider container is stopped (the GPU is the user's); `podman start substrate-decider-1` when needed.
+- `../system1-skills` has no remote: bring it into this repo as `standard/` with its history (the user wants the
+  folder gone; nothing may be lost: its standard text, schemas, evals, 16 commits, 3 uncommitted changes), then
+  the user deletes the folder.
+- Next for Substrate, in order: (1) merge #35 and Graphboard #1; (2) one blank `scripts/start.sh` conversation
+  end to end (map, grow a skill through Cascode, Morphogen judges a change); never run yet; (3) `start.sh` takes
+  graphboard and Cascode from `repos.yaml` pins, not `../`; (4) Substrate's `docs/composition.md` decisions;
+  (5) a canary in the run monitor (abort when the first episodes go unscored); (6) τ² baseline with the NIM
+  judges (tau2-retail Changes 20), then Mario (plan §6a).
+- τ²'s judges now run on NIM (`CASCODE_TAU2_JUDGE`); every τ² result before 2026-12-08 was capped (Changes 20).
+
 **Current (2026-12-08): Morphogen's improve loop drives the harness's cells.** Read
 `docs/integrations/morphogen-live-monitor.md` (its Changes sections) first.
 - The run monitor writes `event.v1` lines to `<run>/events.jsonl`; `morphogen improve --events FILE --rules
@@ -18,7 +34,7 @@ building and measuring changed. Run instructions and results: `README.md`.
   worker fix on 40 held-out seeds, failed it on 10), `tau2-retail-skill` (live; the reward is replayed by τ²'s own
   evaluator in `scripts/morphogen/tau2_score.py`). Held-out sets and `run.env` live in
   `~/.local/share/cascode-morphogen/` and the git-ignored `morphogen.local.yaml`.
-- Live runs without the bifrost gateway (no key available): stop `substrate-decider-1` (`podman stop`), serve the
+- Live runs without the gateway: stop `substrate-decider-1` (`podman stop`), serve the
   decider directly on 8092, and restore the container afterwards. Export `CASCODE_TAU2_PYTHON` for the τ² scorer.
 - Next: the base's τ² solved rate (first measure); System 1 choosing a write before the confirmation turn (tau2-retail Changes 18).
 
