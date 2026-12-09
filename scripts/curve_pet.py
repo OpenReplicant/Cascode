@@ -27,9 +27,9 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
 
-def candidates(pet: Path, split: str):
+def candidates(pet: Path, split: str, kind: str = "headline"):
     out = []
-    for name in (f"corpus-{split}-headline.jsonl",):
+    for name in (f"corpus-{split}-{kind}.jsonl",):
         for line in (pet / "doclabel" / name).read_text().splitlines():
             doc = json.loads(line)
             for c in doc["candidates"]:
@@ -213,13 +213,14 @@ def main(argv=None):
     ap.add_argument("--embed-model", default="embeddinggemma-300m")
     ap.add_argument("--embed-text", choices=("marked", "span"), default="marked", help="embed the line with the span marked, or the span alone")
     ap.add_argument("--knn-similarity", type=float, default=0.95, help="cosine a neighbour must reach")
+    ap.add_argument("--corpus", choices=("headline", "ceiling"), default="headline", help="ceiling: every candidate span (1786), not only the proposed ones (570)")
     ap.add_argument("--limit", type=int, default=0, help="first N spans only (a quick look)")
     a = ap.parse_args(argv)
     pet, out = Path(a.pet).resolve(), Path(a.out)
     os.environ["CASCODE_DOCLABEL_ONTOLOGY"] = str(pet / "doclabel" / "ontology.json")
     os.environ["CASCODE_DOCLABEL_GOLD"] = str(pet / "doclabel" / "gold.jsonl")
     os.environ.setdefault("CASCODE_DOCLABEL_CORPUS", str(pet / "doclabel" / "corpus-dev-headline.jsonl"))
-    items, dev = candidates(pet, "test"), candidates(pet, "dev")
+    items, dev = candidates(pet, "test", a.corpus), candidates(pet, "dev", a.corpus)
     if a.stream == "all":          # the cascade arm uses no calibration, so dev spans may be streamed too
         items = dev + items
     random.Random(a.seed).shuffle(items)
