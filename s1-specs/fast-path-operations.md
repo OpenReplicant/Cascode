@@ -57,7 +57,7 @@ managed service, and the two extensions are young (pgContext's first release was
 on an Apple M4). Their open extensions are worth using exactly because the wire keeps each one replaceable. `Files` stays a
 backend for small and offline use (it needs an encoder), and SQLite a later one for embedded use.
 
-**2. How the loop is configured (not settled).** There are two loops. The inner loop (one decision, hot, in process) is
+**2. How the loop is configured (partly settled 2026-12-09).** The composition of a cascade is plain Python in a profile file, run in process (`cascode/core/compose.py`: `first`, `guard`, `describe`, `config_hash`, `load_profile`; about a microsecond per decision, so no command-call or interpreter step per tier), described as data for the trace, hashes and the catalog. A profile is trusted host code, never a skill's or System 2's. The rest is not settled. There are two loops. The inner loop (one decision, hot, in process) is
 configured by a profile: the cascade's tiers, the router's situations, the gate and the budgets, declared by the environment
 (modules.md §2); built so far are the cascade, the router and the store, not the profile file. The outer loop (compile, fit,
 judge, promote, over minutes or days) is a workflow of stages with file contracts between them, and any engine can run it:
