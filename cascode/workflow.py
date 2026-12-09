@@ -9,7 +9,8 @@ HTTP call, and every engine (Prefect, DBOS, a shell script, Morphogen's loop) ca
 
 - A command is an argv list with `{param}` substitution: no shell, so a value with `;` or `$` is just text. It gets a minimal
   environment (PATH and what the stage declares in `env`), a timeout, and its stdout and stderr go to log files.
-- Success is exit code 0 (or no exception) and every declared output existing. Anything else is a failure with the reason.
+- Success is exit code 0 (or no exception) and every declared output existing. Outputs are optional: a stage that only prints can
+  set `capture` and its stdout (or a Python stage's return value) comes back in the record as `result`. Anything else is a failure with the reason.
 - The record holds content hashes of every input and output, so a stage whose definition and inputs are unchanged and whose
   outputs still match is skipped (`cached`): a retry or a replay is safe. Stages must be idempotent.
 - The record is a JSON line (`stage-run.v1`): provenance for graphboard and Morphogen, which read files, never import this.
@@ -37,6 +38,7 @@ class Stage:
     writes: list[str] = field(default_factory=list)      # names of parameters whose values are output paths
     timeout: float = 600.0
     env: dict = field(default_factory=dict)              # extra environment for a command (the only thing besides PATH)
+    capture: int = 0           # keep up to this many bytes of a command's stdout (or a Python stage's return value) as `result`
 
     def definition_hash(self) -> str:
         what = self.run if isinstance(self.run, list) else f"{getattr(self.run, '__module__', '')}.{getattr(self.run, '__qualname__', '')}"
@@ -54,6 +56,14 @@ def hash_path(path) -> str | None:
             h.update(str(f.relative_to(p)).encode() + b"\0" + hashlib.sha256(f.read_bytes()).digest())
         return h.hexdigest()
     return None
+
+
+def _jsonable(value) -> bool:
+    try:
+        json.dumps(value)
+        return True
+    except (TypeError, ValueError):
+        return False
 
 
 def _records(log_dir: Path) -> list[dict]:
@@ -86,8 +96,13 @@ def run_stage(stage: Stage, params: dict, log_dir: str | Path, use_cache: bool =
             rec["exit"] = done.returncode
             if done.returncode != 0:
                 rec["error"] = f"exit {done.returncode}"
+            elif stage.capture:
+                with open(rec["logs"]["stdout"], "rb") as f:
+                    rec["result"] = f.read(stage.capture).decode(errors="replace")
         else:
-            stage.run(**params)
+            value = stage.run(**params)
+            if stage.capture and value is not None:
+                rec["result"] = value if _jsonable(value) else str(value)[: stage.capture]
     except subprocess.TimeoutExpired:
         rec["error"] = f"timeout after {stage.timeout}s"
     except (OSError, KeyError, IndexError, ValueError) as exc:        # a missing executable, a missing parameter, a bad template

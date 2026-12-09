@@ -58,3 +58,10 @@ def test_no_shell_a_minimal_environment_and_large_output_does_not_block(tmp_path
     rec = run_stage(s, {"dst": tmp_path / "o.txt", "arg": "a; echo hacked $HOME"}, tmp_path / "l")
     assert rec["ok"] and (tmp_path / "o.txt").read_text() == "a; echo hacked $HOME|None|yes"      # literal text; the secret never arrived
     assert (tmp_path / "l").exists() and sum(f.stat().st_size for f in (tmp_path / "l").glob("*.out")) == 5_000_000
+
+
+def test_a_stage_with_no_files_can_return_its_output_as_the_result(tmp_path):
+    rec = run_stage(Stage("hi", run=[sys.executable, "-c", "print('hello')"], capture=100), {}, tmp_path / "l")
+    assert rec["ok"] and rec["result"].strip() == "hello"
+    assert run_stage(Stage("py", run=lambda: {"n": 3}, capture=100), {}, tmp_path / "l")["result"] == {"n": 3}
+    assert "result" not in run_stage(Stage("quiet", run=[sys.executable, "-c", "print(1)"]), {}, tmp_path / "l")
