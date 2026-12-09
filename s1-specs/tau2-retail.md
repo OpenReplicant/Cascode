@@ -176,3 +176,15 @@ so the adapter, labeller and runner are tested with sockets blocked.
     and System 2 calls is the next τ² comparison, against the measure of main taken before it (item 20, pending).
     Note: the confirmation text is the harness's template, not System 2's words, though `respond` is otherwise
     System 2's to write.
+20. **Every τ² result so far was capped: τ²'s own judges had no key** (2026-12-08). τ² pins OpenAI models for its
+    LLM judges: NL assertions (`gpt-5.4-mini`, in the reward of 29 of the 74 train tasks and 11 of the 40 test
+    tasks) and communicate (`gpt-5.5`, not in retail's reward basis). There is no OpenAI key here, so on those tasks
+    τ²'s scoring raised, τ² logged it and returned reward 0 with no record, whatever the agent did. **Items 16-17
+    (32/74, 34/74) were out of at most 45 scorable tasks**, and the measure of main started today was stopped for
+    it. Fix (the user: semantic, on the smartest NIM model available): `configure_judges()` in
+    `envs/tau2_retail.py` points both judges at `S1PAIR_TAU2_JUDGE` (default NIM `thinkingmachines/inkling-2-small`;
+    K3, `moonshotai/kimi-k3.1-pro`, answered in 96 s and is too slow per task). The NL judge has no setting in τ², so
+    its module constants are overridden at runtime; the Morphogen scorer does the same (a test keeps them equal).
+    Checked live on task 1002: gold actions plus "There are 10 t-shirt options available." score 1.0 (DB 1.0, NL
+    1.0). An episode τ² ends but cannot score now says so (`EVAL_FAILED` in the last result) and the monitor raises
+    `eval_error`. Not comparable with published τ² numbers (different judge); comparable across our arms.

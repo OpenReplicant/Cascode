@@ -50,3 +50,17 @@ def test_replayed_reward_matches_the_run(tmp_path, monkeypatch):
     assert ts.reward(sim, get_tasks("train")[0]) == 0.0      # replayed, not an exception
     # the same record claimed for another task earns nothing
     assert ts.score([line.replace(f'"case": "{seed}"', '"case": "1001"')], ["1001"])["solved"] == 0
+
+
+def test_the_scorer_and_the_run_use_the_same_judges(monkeypatch):
+    import tau2.evaluator.evaluator_nl_assertions as nl
+    from s1pair.envs.tau2_retail import configure_judges
+    for v in (None, "nvidia_nim/moonshotai/kimi-k3.1-pro"):
+        if v is None:
+            monkeypatch.delenv("S1PAIR_TAU2_JUDGE", raising=False)
+        else:
+            monkeypatch.setenv("S1PAIR_TAU2_JUDGE", v)
+        a = configure_judges()
+        run_nl = (nl.DEFAULT_LLM_NL_ASSERTIONS, dict(nl.DEFAULT_LLM_NL_ASSERTIONS_ARGS))
+        assert ts.configure_judges() == a and (nl.DEFAULT_LLM_NL_ASSERTIONS, nl.DEFAULT_LLM_NL_ASSERTIONS_ARGS) == run_nl
+        assert "gpt" not in a.model_dump_json() and "gpt" not in run_nl[0]

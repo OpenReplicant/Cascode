@@ -97,3 +97,11 @@ def test_a_harness_error_event_holds_no_input_values(tmp_path):
     except Exception as e:
         m.harness_error("c", e)
     assert "input_value" not in _events(tmp_path)[0]["detail"] and "secret-value" not in _events(tmp_path)[0]["detail"]
+
+
+def test_an_unscored_episode_is_an_error_event(tmp_path):
+    m = RunMonitor(tmp_path, echo=False)
+    step = {"action": "respond", "params": {}, "verdict": "run",
+            "result": {"text": "[harness: τ² did not score this episode]\nuser: bye ###STOP###"}}
+    assert [a.kind for a in m.observe(trace("a", "environment_terminal", "completed", steps=[step]))] == ["eval_error"]
+    assert _events(tmp_path)[0]["severity"] == "error"

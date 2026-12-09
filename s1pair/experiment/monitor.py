@@ -12,6 +12,7 @@ Signatures:
   near_token_limit   a state used 90% or more of `token_limit` (the decision model's request limit)
   systematic         after `min_episodes`, every episode so far ended with the same non-success reason: stop
   error_rate         after 5 episodes, 30% or more failed on a provider (e.g. a rate limit): stop
+  eval_error         the environment ended but could not score the episode (τ²: its communicate judge failed)
   harness_error      the harness itself failed on an episode (e.g. its own trace did not validate): stop
 
 Every alert is also written as an `event.v1` line to `<run>/events.jsonl` (Morphogen's contract, PLAN 8u;
@@ -41,7 +42,7 @@ class Alert:
     stop: bool = False
 
 
-SEVERITY = {"repeated_call": "warn", "provider_error": "warn", "s2_invalid": "warn", "near_token_limit": "warn",
+SEVERITY = {"eval_error": "error", "repeated_call": "warn", "provider_error": "warn", "s2_invalid": "warn", "near_token_limit": "warn",
             "systematic": "error", "error_rate": "error", "harness_error": "error"}
 
 
@@ -97,6 +98,9 @@ class RunMonitor:
             if n >= self.repeat_at:
                 found.append(Alert("repeated_call", rid, f"{action} {params[:80]} ran {n} times"))
         reason, err = trace.get("reason"), (trace.get("error") or "")[:300]
+        last = ((trace.get("steps") or [{}])[-1].get("result") or {}).get("text") or ""
+        if last.startswith("[harness:") and "did not score" in last:
+            found.append(Alert("eval_error", rid, last.splitlines()[0]))
         if reason == "provider_error":
             found.append(Alert("provider_error", rid, err))
         if reason == "s2_invalid":

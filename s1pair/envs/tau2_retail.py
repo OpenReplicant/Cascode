@@ -185,6 +185,39 @@ def tool_call(action: str, params: dict) -> str:
     return json.dumps({"name": action, "arguments": args})
 
 
+DEFAULT_JUDGE = "nvidia_nim/thinkingmachines/inkling-2-small"
+EVAL_FAILED = "[harness: τ² did not score this episode]"
+
+
+def judge_model() -> str:
+    """The model τ²'s own judges call (the user, 2026-12-08; tau2-retail Changes 20). τ² pins OpenAI models with no
+    key here (NL assertions: gpt-5.4-mini, in 29 of 74 train tasks' reward; communicate: gpt-5.5), so every such
+    episode crashed τ²'s scoring and scored 0. S1PAIR_TAU2_JUDGE: a litellm model id, default NIM inkling-2-small
+    (`nvidia_nim/moonshotai/kimi-k3.1-pro` is K3, slower)."""
+    m = os.environ.get("S1PAIR_TAU2_JUDGE", DEFAULT_JUDGE)
+    if m.startswith("nvidia_nim/") and not os.environ.get("NVIDIA_NIM_API_KEY") and os.environ.get("NVIDIA_API_KEY"):
+        os.environ["NVIDIA_NIM_API_KEY"] = os.environ["NVIDIA_API_KEY"]
+    return m
+
+
+def configure_judges():
+    """Point τ²'s judges at `judge_model()`: the NL-assertion judge by its module constants (τ² offers no setting),
+    the communicate judge by its scoring settings, which are returned for the gym."""
+    from tau2.data_model.semantic_communication import CommunicateScoring, SemanticCommunicateSettings
+    import tau2.evaluator.evaluator_nl_assertions as nl
+    m = judge_model()
+    nl.DEFAULT_LLM_NL_ASSERTIONS = m
+    nl.DEFAULT_LLM_NL_ASSERTIONS_ARGS = {"temperature": 0.0, "response_format": {"type": "json_object"}}
+    return CommunicateScoring(judge=SemanticCommunicateSettings(model=m, model_args={"temperature": 0.0}))
+
+
+def _has_simulation(info) -> bool:
+    try:
+        return bool(json.loads((info or {}).get("simulation_run") or "{}"))
+    except (TypeError, ValueError):
+        return False
+
+
 class Tau2Retail(Environment):
     def __init__(self, seed: int):
         self.seed = seed
@@ -219,7 +252,7 @@ class Tau2Retail(Environment):
         from tau2.gym.gym_agent import AgentGymEnv
         model, args = _user()
         self._gym = AgentGymEnv(domain="retail", task_id=self.task.id, user_llm=model, user_llm_args=args,
-                                max_steps=200)
+                                max_steps=200, communicate_scoring=configure_judges())
         obs, _info = self._gym.reset(seed=self.seed)       # _info carries the task: it stays here
         self._turns, self._terminal, self._reward = [obs] if obs else [], False, 0.0
         self._since_customer: set[str] = set()
@@ -264,6 +297,8 @@ class Tau2Retail(Environment):
         self._terminal, self._reward = bool(terminated), float(reward or 0.0) if terminated else 0.0
         if self._terminal and os.environ.get("S1PAIR_TAU2_SIMS"):
             self._save_simulation(_info)
+        if self._terminal and not _has_simulation(_info):    # τ² ended but could not score: say so, never silently 0
+            obs = EVAL_FAILED + "\n" + (obs or "")             # first, so the 500-character result keeps it
         ok = not (obs or "").startswith(("tool: Error", "Invalid action"))
         return Result(ok=ok, text=(obs or "")[:500], terminal=self._terminal)
 
