@@ -100,3 +100,14 @@ def test_http_routes(make):
     assert r.status_code == 200 and r.json()["status"] == "decided"
     assert c.post("/v1/s1/decide", content=b"not json").status_code == 400
     assert c.post("/v1/s1/outcome", json={"episode_id": "h1", "label_source": "human", "label": "optimal"}).status_code == 200
+
+
+def test_a_rephrase_is_not_a_thumbs_down(make):
+    svc = make(0.40)
+    svc.decide({"episode_id": "e5", "span": SPAN})
+    assert svc.outcome({"episode_id": "e5", "label_source": "human", "feedback": "thumbs_down"})["label"] == "wrong"
+    assert svc.outcome({"episode_id": "e5", "label_source": "human", "feedback": "accept"})["label"] == "optimal"
+    for kind in ("rephrase", "retry", "silent", "nonsense"):
+        with pytest.raises(RequestError):
+            svc.outcome({"episode_id": "e5", "label_source": "human", "feedback": kind})
+    assert len((svc.out / "decisions.jsonl").read_text().splitlines()) == 2

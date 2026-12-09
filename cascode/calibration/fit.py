@@ -133,11 +133,24 @@ class Threshold:
     error_upper95: float
 
 
-def choose_threshold(scores: list[float], wrong: list[bool], target: float) -> Threshold:
+def choose_threshold(scores: list[float], wrong: list[bool], target: float, *, refine: bool = False) -> Threshold:
     """Smallest t such that the Wilson 95% upper bound of the error rate among decisions with score >= t
-    is <= target. Coverage = share of decisions with score >= t. None qualifies -> NEVER, coverage 0."""
+    is <= target. Coverage = share of decisions with score >= t. None qualifies -> NEVER, coverage 0.
+
+    `refine` (from graphboard's decision calibration, 2026-12-09): the region never reaches below where the isotonic curve
+    of correctness says the other answer is at least as likely (curve <= 0.5). Without it, many easy cases far above can
+    pull the Wilson bound under the target and the threshold down into scores where the model is mostly wrong."""
     n_all = len(scores)
     pts = sorted(zip(scores, wrong), key=lambda p: p[0])
+    if refine and pts:
+        curve = isotonic([x for x, _ in pts], [0.0 if w else 1.0 for _, w in pts])
+        above = [x for x, _ in pts if curve(x) > 0.5]
+        if not above:
+            return Threshold(value=NEVER, target_error=target, coverage=0.0, error_upper95=1.0)
+        pts = [p for p in pts if p[0] >= min(above)]
+        n_all_total, n_all = n_all, len(pts)
+    else:
+        n_all_total = n_all
     suffix_err = [0] * (n_all + 1)          # errors among pts[i:]
     for j in range(n_all - 1, -1, -1):
         suffix_err[j] = suffix_err[j + 1] + int(pts[j][1])
@@ -148,7 +161,7 @@ def choose_threshold(scores: list[float], wrong: list[bool], target: float) -> T
         n, e = n_all - i, suffix_err[i]
         ub = wilson_upper(e, n)
         if ub <= target:
-            best = Threshold(value=t, target_error=target, coverage=n / n_all, error_upper95=ub)
+            best = Threshold(value=t, target_error=target, coverage=n / n_all_total, error_upper95=ub)
             break
         while i < n_all and pts[i][0] == t:
             i += 1

@@ -315,3 +315,16 @@ def test_novelty_hands_off_in_the_loop(novelty, tmp_path):
     assert [h["reason"] for h in res.trace["handoffs"]] == ["novelty"] and res.run.executed == 0
     res, _ = _episode(RecordedProvider(plan_policy(plan(seed, SKILL.space))), seed, novelty=odd)
     assert res.run.reason == "novelty" and res.trace["handoff"]["reason"] == "novelty"
+
+
+def test_refine_never_reaches_where_the_model_is_mostly_wrong():
+    # 600 easy right answers at 0.9-1.0 would let plain Wilson reach down into 0.3-0.5, where the model is wrong 2 in 3
+    import random
+    rnd = random.Random(1)
+    scores = [0.3 + 0.2 * rnd.random() for _ in range(60)] + [0.9 + 0.1 * rnd.random() for _ in range(2000)]
+    wrong = [rnd.random() < 0.67 for _ in range(60)] + [False] * 2000
+    loose = choose_threshold(scores, wrong, 0.05)
+    tight = choose_threshold(scores, wrong, 0.05, refine=True)
+    assert loose.value < 0.5 <= 0.9 <= tight.value and tight.error_upper95 <= 0.05
+    assert choose_threshold(scores, wrong, 0.05, refine=True).coverage == pytest.approx(2000 / 2060, abs=0.01)
+    assert choose_threshold([0.2, 0.3, 0.4], [True, True, True], 0.5, refine=True).value > 1

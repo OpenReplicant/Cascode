@@ -13,7 +13,7 @@ executes it, or puts it before a person when the gate says so.
         -> {"episode_id", "status": "decided" | "held", "actor": "s1" | "s2" | null, "action", "params", "risk",
             "confidence", "threshold", "reason", "handoff" (c0 HandoffPacket when held), "calibration_id", "run_id"}
 
-    POST /v1/s1/outcome  {"episode_id", "label_source": "human" | "s2_audit" | "oracle" | "replay",
+    POST /v1/s1/outcome  {"episode_id", "feedback": accept|reject|rephrase..., "label_source": "human" | "s2_audit" | "oracle" | "replay",
                           and either "correct": {"action", "params"} or "label": "optimal" | "acceptable" | "wrong"}
         -> the labelled-decision line written to <out>/decisions.jsonl (s1-specs/doclabel-format.md §1), the input
            of `cascode calibrate --decisions`. It labels **System 1's own answer**, held or not, so the next fit learns
@@ -33,6 +33,7 @@ import time
 import uuid
 from pathlib import Path
 
+from .calibration import feedback
 from .contracts.models import Run as C0Run
 from .core import Gate, StateEncoder
 from .core.env import Environment, Observation, Result
@@ -183,7 +184,14 @@ class DecisionService:
         s1 = next((s for s in trace["steps"] if s.get("actor") == "s1" and s.get("weakest") is not None), None)
         if s1 is None:
             raise RequestError("System 1 gave no scored answer in this episode: nothing to label")
-        if "correct" in req:
+        if "feedback" in req:             # a person's reaction (calibration/feedback.py): a rephrase judges nothing
+            try:
+                label = feedback.label_for(req["feedback"])
+            except ValueError as exc:
+                raise RequestError(str(exc))
+            if label is None:
+                raise RequestError(f"feedback {req['feedback']!r} judges nothing: no label written")
+        elif "correct" in req:
             c = req["correct"] or {}
             label = "optimal" if (c.get("action") == s1["action"] and (c.get("params") or {}) == (s1.get("params") or {})) \
                 else "wrong"
