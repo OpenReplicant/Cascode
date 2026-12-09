@@ -7,17 +7,52 @@ Design lives in `s1-specs/` (README, contracts, harness-spec, skill-spec, resear
 The original design is `s1-specs-bundle.zip`; each spec ends with "Changes" sections recording what
 building and measuring changed. Run instructions and results: `README.md`.
 
-## Start here (2026-12-09 addendum, read first)
+## Start here (end of 2026-12-09, read first; stay on this list, do not get carried away)
 
-- Decided with the user 2026-12-09: finish the harness for graphboard before new territory. Boundary and what graphboard
-  needs, in order: `docs/integrations/graphboard-boundary.md` (tiers, the calibration refinement, one blank `start.sh`).
-- Done 2026-12-09: Substrate `start.sh` runs the pinned commits (S-230, branch `pins-run-from-repos`, staged, not
-  committed); `cascode/envs/retro.py` (generic emulator, pixels and buttons, vision not RAM; plan §6a, §6b) with its
-  tests; the saved schemas in `schemas/`. Nothing of this is committed yet.
-- Parked as proposals: Mario/emulator agent (plan §6a), questions as operations (§6b), a voice assistant, which is to be Substrate's first agent
-  configuration (graphboard as its store; this repo and the paper cite it as an example); the cascade and the compile steps are
-  configured, not coded (boundary doc). `../system1-skills` is the standard's own repo to be (the user creates the
-  GitHub repo); the paper comes before the standard is revised.
+**The user's aim:** finish this as a harness others can use, shaped right, then dogfood base Substrate in a fresh copy (no development
+memories) and build the voice agent from inside it. Before that, Cascode must run on a configurable loop. Keep to the list below.
+
+**State (all commits local; nothing pushed or merged; the user decides):**
+- This repo, `main`, 384 quick tests pass: emulator env `cascode/envs/retro.py`; `core/cascade.py` (tiers, nesting, `NoTierAnswered`),
+  `core/situation.py` (situations, `Ledger`, `SituationRouter`), `core/tiers.py` (`ExactCache`), `core/store.py` (`MemoryStore`, `WireStore`),
+  `core/compose.py` (`first`, `guard`, `describe`, `config_hash`, `load_profile`: a cascade as plain Python), `calibration/ledger.py` +
+  `cascode ledger`, `workflow.py` (engine-free stages, `stage-run.v1`; `s1-specs/stages.md`), c0 steps gained optional `tier`, `situation`.
+- graphboard (`../graphboard`), branch `engine-wire`, commit `bae80e8`: `enginewire.py`, `POST /engine/<graph>/v1/<op>`, `get_node`, `ancestors`;
+  111 tests pass; the Postgres engine tests are skipped, so its Postgres `get_node`/`ancestors` have never run.
+- Substrate (`../Substrate`), branch `pins-run-from-repos`, commit `eeb7eef`: S-230, `start.sh` runs pinned commits (Morphogen, graphboard,
+  Cascode) exported into `.state`. `docs/composition.md` there is the user's, untracked: leave it. Its DECISIONS need a row when Postgres returns (S-228 removed it).
+- Design docs written today: `docs/integrations/graphboard-boundary.md` (who owns what, the wire, pgGraph/pgContext/AGE/Polygres),
+  `s1-specs/fast-path-operations.md` (16 families of fast-path query, backend pick, loop configuration), `s1-specs/stages.md`,
+  plan §6a (vision not RAM), §6b (questions as operations).
+
+**Decisions made with the user (record, do not reopen):** Postgres is the store (base: upstream 17 + pgvector in a Containerfile Substrate owns; pgGraph, pgContext,
+AGE, `pg_trgm` added behind the wire only once measured); the wire is a small contract and the engine is behind it; `Files` stays a possible backend (needs an encoder);
+a cascade is composed in a plain Python profile file (about a microsecond per decision), the profile is trusted host code, never a skill's or System 2's;
+the outer loop is stages (Python function or command, optional files, no shell) run by any engine; the voice agent is built in base Substrate by the user, not here;
+the paper is Cascode with its techniques as parts of one claim (call rate falling as a skill compiles); the standard gets its own repo later, from these notes.
+
+**Engine preferences (findings 2026-12-09; vendor and search material, verify at source):** no workflow engine is chosen. Prefect (Apache-2.0, 3.9.6, very active, Python >=3.11,
+heavy dependencies, server DB SQLite default and "testing only", Postgres for real use, `amplitude-analytics` in its dependencies, so check telemetry and disable before use) is the user's
+most promising first engine, as an optional extra. DBOS Transact (a library, state in Postgres, `@DBOS.step`/`@DBOS.workflow`, durable queues and scheduling, no server) is the tighter
+fit for "Postgres is the only service". Temporal needs a cluster; Dagster forces assets (Prefect agreed to acquire it, July 2026, unconfirmed). Nothing was installed. Stages never import an engine.
+
+**Work still to do, in this order (ask before downloads, pushes, merges):**
+1. Runner takes `--profile FILE`; record `describe()` and `config_hash` in the trace; bind calibration to the hash.
+2. graphboard's calibration refinement (the region never reaches where the curve says the other answer is as likely) into `calibration/fit.py`, with a test; feedback types for `label_source`
+   (a rephrase is not a thumbs-down); then graphboard's `calibrate.py` can go (a change in its repo, on a branch).
+3. Postgres: pull `pgvector/pgvector:0.8.7-pg17-bookworm` (asks first), run graphboard's Postgres engine tests; write the Containerfile; add the Substrate decision row.
+4. Compile trigger: a Postgres trigger on a ledger count crossing its bound emits an `event.v1` line; Morphogen's rules route it (the first reactive piece).
+5. Exact-cache and a kNN tier measured on PET (graphboard's `pet_export.py` feeds `envs/doclabel.py`) and tau2-retail: the headline curve (System 2 call rate over episodes).
+6. The blank `scripts/start.sh` conversation (the user's dogfood); a dogfood `CLAUDE.md` template in Substrate (start blank, never edit Substrate code, write friction to a file, which models);
+   a gateway caller for Claude Code (`dogfood:claude-code`, NIM only; Bifrost's `/anthropic` route is unverified here).
+7. Then: engine adapters (scratch install first), the HTTP stage executor, output schemas, the ledger from Morphogen's evidence records (idea).
+8. Measure and note: pgvector vs pgContext, pgGraph vs recursive SQL, incremental views (pg_ivm) for continuous patterns.
+
+**Parked (proposals only):** emulator and Mario agent (vision, a sealed RAM check), questions as operations (§6b), the voice assistant (Substrate), `race`/`vote`/`speculate`/`defer` composition,
+the claims-and-evidence inventory for the paper, `../system1-skills` (the user deletes it; its schemas and patch are saved here).
+
+**Rules in force:** tests offline; never print `.env` values; no label or reward reaches a decision; a profile or stage definition comes from the operator; fix bugs in sibling repos on a branch with a test and
+say so (user, 2026-12-09); the other agents' uncommitted work is left alone; record the user's words in decisions.
 
 ## Start here (earlier, 2026-12-08)
 

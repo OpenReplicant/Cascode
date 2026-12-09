@@ -45,6 +45,22 @@ for improvement runs.
 A stage definition is host-trusted like a profile (it names what runs on the host), and comes from the operator, never from a
 skill or System 2. What System 2 writes is data a stage reads.
 
+## Engine findings and preferences (2026-12-09; search and repository reads, not run here)
+
+No engine is chosen. All of these run the same stage functions or commands behind an adapter.
+- **Prefect** (Apache-2.0; 3.9.6 stable, nightly builds; Python >=3.11; about 24,000 stars): Python-first decorators, UI, scheduling, events. A self-hosted
+  server defaults to SQLite, which its docs call testing-only and not for multiprocessing; Postgres for real use (its own database). Heavy
+  dependencies (fastapi, alembic, asyncpg, docker, apprise, pydantic); `amplitude-analytics` is among them, so check what it sends and turn it off
+  before use near personal data. **The user's most promising first engine**, as an optional extra. Not verified: running flows with no server,
+  events and automations, `flow.serve`.
+- **DBOS Transact**: a library, no server; `@DBOS.step` and `@DBOS.workflow` on ordinary functions; state checkpointed in Postgres (SQLite for local
+  development); durable queues, sleep, scheduling; OpenTelemetry traces. The tighter fit for "Postgres is the only service". PyPI snapshots seen were
+  old (0.13.0): read the current docs first.
+- **Temporal**: durable execution, but a server cluster and deterministic workflow code. More than needed.
+- **Dagster**: forces the asset model; reported (July 2026, unconfirmed) as being acquired by Prefect.
+- Not looked at: Hamilton, Burr, LangGraph, Restate.
+- **Triggers** are the engine-specific part: a Postgres `NOTIFY` on a ledger count becomes a Prefect event or a DBOS enqueue, one small bridge each.
+
 ## Open
 
 - The HTTP executor, and a JSON Schema per stage's outputs (validate the file, not just its existence).
