@@ -14,7 +14,7 @@ import bisect
 import math
 from dataclasses import dataclass
 
-from ..core import NEXT_ACTION
+NEXT_ACTION = "next_action"       # the key core.actions.NEXT_ACTION names; not imported, so this file stands alone
 
 SCORES = ("confidence", "p_choice")
 

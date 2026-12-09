@@ -336,3 +336,19 @@ def test_widest_gives_the_region_and_its_bound():
     w = widest(pts, 0.05)
     assert w["at"] == 0.5 and w["accepted"] == 1000 and w["errors"] == 0 and w["upper"] <= 0.05
     assert widest([(0.3, False)] * 20, 0.05) is None and widest([], 0.05) is None
+
+
+def test_fit_loads_without_pydantic_or_httpx_and_agrees_with_core():
+    """graphboard imports cascode.calibration.fit in an interpreter that may lack the harness's dependencies."""
+    import subprocess
+    from pathlib import Path
+    import sys
+    code = ("import sys\nfor m in ('pydantic','httpx','yaml'): sys.modules[m] = None\n"
+            "import cascode.calibration.fit as f\nassert f.wilson_upper(0, 73) < 0.05\n"
+            "assert not any(k.startswith('cascode.core') or k.startswith('cascode.contracts') for k in sys.modules)")
+    done = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True,
+                          env={"PYTHONPATH": str(Path(__file__).resolve().parents[1])})
+    assert done.returncode == 0, done.stderr
+    from cascode.calibration import fit
+    from cascode.core import NEXT_ACTION
+    assert fit.NEXT_ACTION == NEXT_ACTION
