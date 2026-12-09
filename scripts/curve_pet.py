@@ -7,7 +7,9 @@ PET_DIR is graphboard's `bench/data/pet` (recorded decision-model answers in cho
 doclabel/). Nothing is live. System 1 is the *recorded* decision model; **System 2 is an ideal teacher that answers the gold
 type**, so the curve is the best case of the teaching: it shows how fast the cheap tiers take over, not what a real System 2
 would get wrong. Gold reaches only that teacher and the final scoring, never a decision. The same stream runs twice: the model
-alone (arm `model`) and with an exact cache and a kNN tier ahead of it (arm `cascade`), each over a fresh store. The gate is calibrated on the dev documents (their recorded answers graded by gold, as `cascode calibrate` does) and the
+alone behind its calibrated gate (arm `model`), and a cascade of cache, kNN and model routed by a ledger (arm `cascade`): a
+tier is asked only once the ledger shows its own error within `--ledger-target` on `--min-n` graded answers (a `Shadow` scaffold
+asks every tier on every span so that evidence can be collected), each arm over a fresh store. The gate is calibrated on the dev documents (their recorded answers graded by gold, as `cascode calibrate` does) and the
 curve runs over the test documents' spans in a seeded shuffle.
 """
 from __future__ import annotations
@@ -104,8 +106,30 @@ def fit_calibration(dev: list[dict], choice: dict, work: Path, min_labels: int, 
     return calrec.write(cal, work / "calibration.json")
 
 
-def run_arm(name: str, items: list[dict], choice: dict, window: int, work: Path, calibration: Path) -> dict:
-    from cascode.core import ExactCache, MemoryStore, NearestCase, RecordedDecider, first
+class Shadow:
+    """Scaffolding of the replay, not a harness part: asks every tier on every span and changes nothing (it always passes), so
+    the evaluator can grade what each *would* have answered and feed the ledger. A gated tier is never asked until the ledger
+    says it may be, so without this it could never collect the evidence that switches it on. In a live run the model's shadow
+    answer costs a call; here it is a recording."""
+    model = "shadow"
+
+    def __init__(self, tiers: dict):
+        self.tiers, self.seen = tiers, {}
+
+    def decide(self, state, questions):
+        from cascode.core import Pass
+        self.seen = {}
+        for name, tier in self.tiers.items():
+            try:
+                self.seen[name] = tier.decide(state, questions).answers["set_type__type"]["choice"]
+            except Pass:
+                pass
+        raise Pass()
+
+
+def run_arm(name: str, items: list[dict], choice: dict, window: int, work: Path, calibration: Path | None,
+            target: float = 0.10, min_n: int = 40) -> dict:
+    from cascode.core import Abstain, ExactCache, MemoryStore, NearestCase, RecordedDecider, first
     from cascode.envs import doclabel
     from cascode.s2.client import ScriptedSystem2
     from cascode.serve import DecisionService
@@ -118,16 +142,33 @@ def run_arm(name: str, items: list[dict], choice: dict, window: int, work: Path,
 
     store = MemoryStore()
     model = RecordedDecider(recorded, model=MODEL_ID)
-    cascade = model if name == "model" else first(cache=ExactCache(store=store), knn=NearestCase(store, embed), model=model)
+    ledger = None
+    if name == "model":
+        cascade = model
+    else:
+        from cascode.core import Ledger, SituationRouter
+        cache, knn = ExactCache(store=store), NearestCase(store, embed)
+        shadow = Shadow({"cache": cache, "knn": knn, "model": model})
+        ledger = Ledger()
+        router = SituationRouter({"situations": [{"name": "span", "when": {"field": "observation.span", "exists": True},
+                                                  "tiers": ["shadow", {"name": "cache", "gated": True}, {"name": "knn", "gated": True},
+                                                            {"name": "model", "gated": True}, "defer"],
+                                                  "target_error": target, "min_n": min_n}]}, ledger)
+        cascade = first(router=router, shadow=shadow, cache=cache, knn=knn, model=model, defer=Abstain())
     svc = DecisionService(REPO / "skills" / "doclabel", work / name, provider=cascade, system2=ScriptedSystem2(teacher),
-                          arm="pair_step", calibration=calibration, model_id=MODEL_ID)
-    rows = []
+                          arm="pair_step", calibration=calibration if name == "model" else None, model_id=MODEL_ID)
+    rows, on = [], {}
     try:
         for i, it in enumerate(items):
             current["gold"] = doclabel.gold_type(it)          # the ideal teacher's only source; never reaches a decision
             r = svc.decide({"episode_id": f"e{i}", "span": {k: it[k] for k in ("doc_id", "line_no", "line", "start", "end")}})
             trace = json.loads((work / name / "traces" / f"serve-doclabel-e{i}.json").read_text())
             s = next((s for s in trace["steps"] if s.get("actor") in ("s1", "s2")), {})
+            if ledger is not None:        # the evaluator's side: grade each tier's would-be answer, count it
+                for tier_name, said in shadow.seen.items():
+                    ledger.add("span", tier_name, said == current["gold"])
+                for tier_name in ("cache", "knn", "model"):
+                    on.setdefault(tier_name, i) if ledger.eligible("span", tier_name, target, min_n) else None
             rows.append({"i": i, "actor": r["actor"], "tier": s.get("tier") or ("model" if r["actor"] == "s1" else ""),
                          "right": (r["params"] or {}).get("type") == current["gold"], "status": r["status"]})
     finally:
@@ -139,7 +180,7 @@ def run_arm(name: str, items: list[dict], choice: dict, window: int, work: Path,
         curve.append({"episodes": f"{a}-{a + len(w) - 1}", "s2_calls": sum(x["actor"] == "s2" for x in w) / len(w),
                       "s1_error": round(sum(not x["right"] for x in s1) / len(s1), 4) if s1 else None,
                       "tiers": dict(Counter(x["tier"] for x in w if x["actor"] == "s1"))})
-    return {"arm": name, "episodes": len(rows), "s2_call_rate": sum(x["actor"] == "s2" for x in rows) / len(rows),
+    return {"arm": name, "ledger": ledger.counts if ledger else None, "eligible_from_episode": on or None, "episodes": len(rows), "s2_call_rate": sum(x["actor"] == "s2" for x in rows) / len(rows),
             "s1_error_overall": round(sum(not x["right"] for x in rows if x["actor"] == "s1") /
                                       max(1, sum(x["actor"] == "s1" for x in rows)), 4), "curve": curve}
 
@@ -152,6 +193,9 @@ def main(argv=None):
     ap.add_argument("--window", type=int, default=200)
     ap.add_argument("--min-labels", type=int, default=200)
     ap.add_argument("--target", type=float, default=0.10, help="error target for write-risk answers (the shipped default is 0.03)")
+    ap.add_argument("--ledger-target", type=float, default=0.10, help="error a tier must show (Wilson 95%% bound) to be switched on")
+    ap.add_argument("--min-n", type=int, default=40, help="graded answers a tier needs before it can be switched on")
+    ap.add_argument("--stream", choices=("test", "all"), default="all", help="which spans arrive (default: all headline spans)")
     ap.add_argument("--limit", type=int, default=0, help="first N spans only (a quick look)")
     a = ap.parse_args(argv)
     pet, out = Path(a.pet).resolve(), Path(a.out)
@@ -159,6 +203,8 @@ def main(argv=None):
     os.environ["CASCODE_DOCLABEL_GOLD"] = str(pet / "doclabel" / "gold.jsonl")
     os.environ.setdefault("CASCODE_DOCLABEL_CORPUS", str(pet / "doclabel" / "corpus-dev-headline.jsonl"))
     items, dev = candidates(pet, "test"), candidates(pet, "dev")
+    if a.stream == "all":          # the cascade arm uses no calibration, so dev spans may be streamed too
+        items = dev + items
     random.Random(a.seed).shuffle(items)
     if a.limit:
         items = items[:a.limit]
@@ -172,11 +218,12 @@ def main(argv=None):
     out.mkdir(parents=True, exist_ok=True)
     cal = fit_calibration(dev, choice, out, a.min_labels, a.target)
     result = {"note": "System 1 recorded; System 2 an ideal teacher (gold); best case of the teaching", "seed": a.seed,
-              "target_error": a.target, "calibrated_on": f"{len(dev)} dev spans (gold-graded)", "streamed": f"{len(items)} test spans",
-              "arms": [run_arm(n, items, choice, a.window, out, cal) for n in ("model", "cascade")]}
+              "target_error": a.target, "calibrated_on": f"{len(dev)} dev spans (gold-graded)", "streamed": f"{len(items)} spans ({a.stream})",
+              "arms": [run_arm(n, items, choice, a.window, out, cal, a.ledger_target, a.min_n) for n in ("model", "cascade")]}
     (out / "curve.json").write_text(json.dumps(result, indent=1))
     for arm in result["arms"]:
-        print(f"\n{arm['arm']}: {arm['episodes']} episodes, System 2 call rate {arm['s2_call_rate']:.3f}, System 1 error {arm['s1_error_overall']}")
+        print(f"\n{arm['arm']}: {arm['episodes']} episodes, System 2 call rate {arm['s2_call_rate']:.3f}, System 1 error {arm['s1_error_overall']}"
+              f"; tiers switched on at episode {arm['eligible_from_episode']}; ledger {arm['ledger']}")
         for w in arm["curve"]:
             print(f"  {w['episodes']:>10}  s2 {w['s2_calls']:.3f}  s1 error {w['s1_error']}  {w['tiers']}")
 

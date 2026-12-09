@@ -43,6 +43,10 @@ fit for "Postgres is the only service". Temporal needs a cluster; Dagster forces
    graphboard branch `calibration-from-cascode` (`5a217ac`, 111 tests); Substrate branch `graphboard-imports-cascode` (`496edde`, `start.sh` sets `PYTHONPATH`). Unmerged; Substrate's pin of graphboard moves when the user merges.
 3. ~~Postgres~~ done: image pulled (`pgvector/pgvector:0.8.7-pg17-bookworm`), graphboard's whole suite ran on it, 111 pass none skipped; `deploy/postgres/Containerfile` and row S-231 in Substrate (same branch, `deb68d3`).
    Not done: a compose service for it (when `start.sh` needs the database).
+5a. (2026-12-09, started before 4 on the user's go-ahead; recommendation: the curve is the claim, the trigger is plumbing) `NearestCase` (kNN tier), `Abstain` (last tier of a gated cascade: zero confidence, the gate refuses, System 2 is asked) and `scripts/curve_pet.py`
+   (offline replay on PET: recorded decider, **ideal gold teacher as System 2**, ledger-routed cascade with a `Shadow` scaffold that collects the evidence a gated tier needs). First findings, 570 headline spans: the model alone has no safe region at 3, 10 or 15%
+   (about 27% wrong), so its System 2 call rate is 1.0; no tier switches on at a 10 or 20% target (kNN answered 62 times, 9 wrong; the exact cache 46 times, 17 wrong, because the doclabel observation has no offsets, so the same span text twice
+   in a line is one state with two golds). Not a final result: no `results/` row yet. Next for the curve: offsets/marker in the doclabel observation, a real embedder, more spans (the full PET set, not only headline spans), then tau2-retail.
 4. Compile trigger: a Postgres trigger on a ledger count crossing its bound emits an `event.v1` line; Morphogen's rules route it (the first reactive piece).
 5. Exact-cache and a kNN tier measured on PET (graphboard's `pet_export.py` feeds `envs/doclabel.py`) and tau2-retail: the headline curve (System 2 call rate over episodes).
 6. The blank `scripts/start.sh` conversation (the user's dogfood); a dogfood `CLAUDE.md` template in Substrate (start blank, never edit Substrate code, write friction to a file, which models);

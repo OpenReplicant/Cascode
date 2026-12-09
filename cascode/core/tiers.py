@@ -106,3 +106,19 @@ class NearestCase:
         cid = f"case:{_key(state, questions)}"
         self.store.put(cid, {"answers": copy.deepcopy(answers), "questions": _signature(questions), "source": source})
         self.store.vector(cid, self.vectors, self.embed(state))
+
+
+class Abstain:
+    """The last tier of a cascade whose other tiers are all gated: it answers with no confidence, so the gate refuses and the
+    step goes to System 2 (or a person). Without it, a cascade in which nothing is trusted yet raises `NoTierAnswered`, which
+    the controller treats as a failure of the provider, not as a reason to ask System 2."""
+
+    model = "abstain"
+
+    def decide(self, state, questions: dict) -> Decision:
+        answers = {}
+        for k, q in questions.items():
+            crit = list(q.get("criteria") or {})
+            answers[k] = {"type": "choice", "choice": crit[0] if crit else None,
+                          "probabilities": {c: 1 / len(crit) for c in crit}, "confidence": 0.0}
+        return Decision(answers, {}, self.model, "abstain", 0, {"answers": answers})

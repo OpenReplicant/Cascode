@@ -136,3 +136,9 @@ def test_nearest_case_passes_on_disagreement_and_never_learns_from_system1(store
     with pytest.raises(Pass):
         t.decide({"goal": "g", "v": [1, 0.005]}, _q("a", "b"))
     assert t.store.get(f"case:{_key({'goal': 'g', 'observation': {'i': 3}}, _q('a', 'b'))}") is None
+
+
+def test_abstain_answers_with_no_confidence_so_the_gate_refuses():
+    from cascode.core import Abstain
+    d = Abstain().decide({}, _q("a", "b"))
+    assert d.answers["type"]["confidence"] == 0.0 and d.answers["type"]["choice"] == "a" and d.request_id == "abstain"
