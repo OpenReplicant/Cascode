@@ -213,6 +213,8 @@ class PairController:
                     if held:
                         remember(held)
                 judgments.append({"actor": "rule" if proposed else "s1", "binding": info.binding, "memory_hint": hint,
+                                  **({"tier": dec.tier, "situation": getattr(dec, "situation", "") or None}
+                                     if getattr(dec, "tier", "") else {}),
                                   "judgments": [
                     {"key": k, "raw": float(v), "calibrated": cal.get(k),
                      "calibration_id": self.calibration_id if k in cal else None}

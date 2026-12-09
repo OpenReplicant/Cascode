@@ -285,6 +285,9 @@ class Step(_Model):
     novelty: Optional[Novelty] = None
     handoff_id: Optional[str] = None
     memory_hint: Optional[str] = None
+    # a cascade (core/cascade.py) says which tier answered this step and the situation a router recognised
+    tier: Optional[str] = None
+    situation: Optional[str] = None
 
 
 class Episode(_Model):

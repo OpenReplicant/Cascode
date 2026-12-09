@@ -558,6 +558,18 @@
    "default": null,
    "title": "Shadow"
   },
+  "situation": {
+   "anyOf": [
+    {
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Situation"
+  },
   "started_at": {
    "title": "Started At",
    "type": "number"
@@ -581,6 +593,18 @@
     }
    ],
    "title": "Threshold"
+  },
+  "tier": {
+   "anyOf": [
+    {
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Tier"
   },
   "usage": {
    "$ref": "#/$defs/Usage"

@@ -55,6 +55,11 @@ def main(argv: list[str] | None = None) -> int:
     lb = sub.add_parser("label", help="oracle step labels for run directories (writes <run>/evaluator/labels.jsonl)")
     lb.add_argument("runs", nargs="+")
     lb.add_argument("--skill", default=str(DEFAULT_SKILL))
+    lg = sub.add_parser("ledger", help="fit the evidence ledger of a cascade (counts per situation and tier) from labelled run "
+                                       "directories; the file a situation router reads")
+    lg.add_argument("run_dirs", nargs="+")
+    lg.add_argument("--out", required=True)
+    lg.add_argument("--source", default="oracle")
     c = sub.add_parser("calibrate", help="fit a calibration record from labelled run directories, or from a "
                                          "labelled-decision file (--decisions with --bound-to)")
     c.add_argument("runs", nargs="*")
@@ -136,6 +141,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if a.cmd == "label":
         return _label(a)
+    if a.cmd == "ledger":
+        from .calibration.ledger import fit_ledger
+        led, seen = fit_ledger(a.run_dirs, a.source)
+        Path(a.out).write_text(led.to_json() + "\n")
+        print(f"{a.out}: {seen['counted']} counted of {seen['steps']} System 1 steps "
+              f"({seen['no_tier']} without a tier, {seen['unknown']} ungraded)")
+        return 0
     if a.cmd == "calibrate":
         return _calibrate(a)
     if a.cmd == "experiment":
