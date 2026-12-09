@@ -176,7 +176,7 @@ skill** (skill-spec), and its **status**: [built], [measured], [P] proposed.
   - An agent that starts blank notices a recurring decision and writes a skill (A1). It decides through it, asks
     the person when the decision is held, records their answers (B2) and refits (A6).
   - Later it asks System 2 for artifacts (B3) and submits changes to the judge (B5).
-- **Status:** [built] (`s1pair mcp`, the `system1-skills` Agent Skill, Substrate `scripts/start.sh`).
+- **Status:** [built] (`cascode mcp`, the `system1-skills` Agent Skill, Substrate `scripts/start.sh`).
 
 ## Relation to the Hitchhiker's Guide (arXiv 2610.33775, §17)
 Its checklist covers **deploying** a fixed decision: calibration, monitoring, shift, IIA, adversarial input,

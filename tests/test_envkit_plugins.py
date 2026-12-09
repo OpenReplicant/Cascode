@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from s1pair.cli import main
-from s1pair.experiment import envkit
-from s1pair.experiment.envkit import EnvKit, available, get, register
+from cascode.cli import main
+from cascode.experiment import envkit
+from cascode.experiment.envkit import EnvKit, available, get, register
 
 SKILL = Path(__file__).resolve().parents[1] / "skills" / "order-desk"
 
@@ -39,7 +39,7 @@ def test_builtins_are_listed():
 
 def test_the_builtins_own_entry_points_are_not_a_clash(monkeypatch):
     monkeypatch.setattr(envkit, "_entry_points", lambda: {
-        "babyai": FakeEntryPoint("babyai", "s1pair.experiment.envkit:babyai", envkit.babyai)})
+        "babyai": FakeEntryPoint("babyai", "cascode.experiment.envkit:babyai", envkit.babyai)})
     assert available()["babyai"] == "builtin"
 
 
@@ -77,7 +77,7 @@ def test_a_bad_factory_is_named():
 
 
 def test_unknown_environment_says_how_to_add_one():
-    with pytest.raises(ValueError, match="s1pair.environments"):
+    with pytest.raises(ValueError, match="cascode.environments"):
         get("nowhere")
 
 
@@ -104,14 +104,14 @@ def test_a_kit_whose_sealed_map_names_another_environment_is_refused(tmp_path, c
     register("my-desk", my_desk)                               # still points at the order desk's sealed map
     skill = tmp_path / "order-desk"
     shutil.copytree(SKILL, skill)
-    from s1pair.experiment.runner import gate_skill
-    from s1pair.skill.loader import load
+    from cascode.experiment.runner import gate_skill
+    from cascode.skill.loader import load
     with pytest.raises(ValueError, match="sealed map of 'order-desk'"):
         gate_skill(load(skill), None, json.loads(my_desk().sealed_path.read_text()), kit=get("my-desk"))
 
 
 def test_new_skill_writes_a_valid_request_skill_and_refuses_without_actions(tmp_path, capsys):
-    from s1pair.skill.loader import load
+    from cascode.skill.loader import load
     assert main(["new-skill", "refund-check", "--out", str(tmp_path), "--action", "approve:write:approve the refund",
                  "--action", "deny:write"]) == 0
     skill = load(tmp_path / "refund-check")

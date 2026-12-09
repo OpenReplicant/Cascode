@@ -1,4 +1,4 @@
-"""The `s1pair-harness` cell's scorer (scripts/morphogen/harness_score.py): standard library, seeds missing or
+"""The `cascode-harness` cell's scorer (scripts/morphogen/harness_score.py): standard library, seeds missing or
 crashed count as not completed, unexpected seeds are ignored."""
 import importlib.util
 from pathlib import Path
@@ -19,4 +19,4 @@ def test_score():
 
 def test_the_scorer_imports_nothing_of_the_harness():
     src = (Path(__file__).parent.parent / "scripts/morphogen/harness_score.py").read_text()
-    assert "s1pair" not in src.split('"""', 2)[2]
+    assert "cascode" not in src.split('"""', 2)[2]

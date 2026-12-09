@@ -3,8 +3,8 @@ import json
 
 import httpx
 
-from s1pair.bindings.graph_first import GraphFirst
-from s1pair.core import RecordedDecider
+from cascode.bindings.graph_first import GraphFirst
+from cascode.core import RecordedDecider
 
 QS = {"next_action": {"type": "choice", "criteria": {"cancel": "c", "look": "l"}},
       "cancel__order_id": {"type": "choice", "criteria": {"#W1": "#W1"}},
@@ -53,8 +53,8 @@ def test_no_graph_call_when_the_choice_has_no_preconditions():
 
 
 def test_facts_with_a_hidden_key_end_the_episode():
-    from s1pair.core import ActionSpace, Environment, Observation, Result
-    from s1pair.loop.controller import EpisodeInfo, PairController
+    from cascode.core import ActionSpace, Environment, Observation, Result
+    from cascode.loop.controller import EpisodeInfo, PairController
 
     class Env(Environment):
         def reset(self, goal=None):
@@ -78,9 +78,9 @@ def test_facts_with_a_hidden_key_end_the_episode():
 
 def test_a_run_with_graph_answers_validates_as_c0():
     """Graph answers carry `source: graph`; the runner validates each trace against c0 Run (this crashed once)."""
-    from s1pair.contracts.models import Run
-    from s1pair.core import ActionSpace, Environment, Observation, Result
-    from s1pair.loop.controller import EpisodeInfo, PairController
+    from cascode.contracts.models import Run
+    from cascode.core import ActionSpace, Environment, Observation, Result
+    from cascode.loop.controller import EpisodeInfo, PairController
 
     class Env(Environment):
         done = False

@@ -5,10 +5,10 @@ import pytest
 
 pytest.importorskip("minigrid")
 
-from s1pair.experiment import envkit  # noqa: E402
-from s1pair.experiment.runner import REPO, gate_skill, run_arm  # noqa: E402
-from s1pair.sandbox import SandboxedObserver  # noqa: E402
-from s1pair.skill.loader import load  # noqa: E402
+from cascode.experiment import envkit  # noqa: E402
+from cascode.experiment.runner import REPO, gate_skill, run_arm  # noqa: E402
+from cascode.sandbox import SandboxedObserver  # noqa: E402
+from cascode.skill.loader import load  # noqa: E402
 
 SKILL = REPO / "skills" / "babyai"
 

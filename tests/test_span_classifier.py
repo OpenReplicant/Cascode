@@ -1,7 +1,7 @@
 """The span classifier backend (harness-spec M9 step 3 item 20), offline: a fake embedder, synthetic spans."""
 import numpy as np
 
-from s1pair.backends import span_classifier as sc
+from cascode.backends import span_classifier as sc
 
 
 def _items(n, seed=0):

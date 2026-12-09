@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from s1pair.cli import main
-from s1pair.experiment import envkit
+from cascode.cli import main
+from cascode.experiment import envkit
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "ticket-triage"
 pytestmark = pytest.mark.slow

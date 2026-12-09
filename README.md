@@ -1,9 +1,9 @@
-# s1pair: a dual-process harness and System 1 skills
+# cascode: a dual-process harness and System 1 skills
 
 A fast **System 1** decision model answers each step of a task; a gate on its calibrated confidence hands the
 steps it is unsure of to a **System 2** LLM. Skills are [system1-skills](../system1-skills) v0 skills: an Agent
 Skill (`SKILL.md`) plus `system1.yaml`, with one policy per action and its risk. The harness adds what the standard
-does not have yet (calibration, a gate per risk level, pins) under `x-s1pair`.
+does not have yet (calibration, a gate per risk level, pins) under `x-cascode`.
 
 - **Start here: `docs/tutorial.md`**, your first skill on your own environment, offline in a few seconds.
 - Design: `s1-specs/` (start at `s1-specs/README.md`; the contracts are `contracts.md` and `modules.md`).
@@ -24,10 +24,10 @@ Extras: `serve` (HTTP), `mcp` (MCP server), `claude` (Claude as System 2 through
 ## Use it
 
 ```sh
-.venv/bin/s1pair run --arm s1_only   --seeds 0-99 --policy perfect  --out runs/perfect
-.venv/bin/s1pair run --arm pair_step --seeds 0-99 --host-policy sealed/host-policy.yaml --out runs/pair
-.venv/bin/s1pair serve --skill skills/order-desk     # POST /v1/s1/decide, /v1/s1/outcome
-.venv/bin/s1pair mcp --skills <dir>                  # an agent grows and uses skills over MCP
+.venv/bin/cascode run --arm s1_only   --seeds 0-99 --policy perfect  --out runs/perfect
+.venv/bin/cascode run --arm pair_step --seeds 0-99 --host-policy sealed/host-policy.yaml --out runs/pair
+.venv/bin/cascode serve --skill skills/order-desk     # POST /v1/s1/decide, /v1/s1/outcome
+.venv/bin/cascode mcp --skills <dir>                  # an agent grows and uses skills over MCP
 .venv/bin/agentskills validate skills/order-desk     # the Agent Skills validator
 ```
 
@@ -36,38 +36,38 @@ Arms: `s1_only`, `s2_only`, `pair_step` (System 2 takes the refused step, System
 
 ### Add an environment, then a skill for it
 
-No change to this repo; `docs/tutorial.md` walks through it with `examples/ticket-triage`. Write an `Environment` (`s1pair.core.env`: `reset`, `observe`, `execute`, `raw`, `close`)
-and an `EnvKit` (`s1pair/experiment/envkit.py`: how to make an episode from a seed, its public view, its oracle,
+No change to this repo; `docs/tutorial.md` walks through it with `examples/ticket-triage`. Write an `Environment` (`cascode.core.env`: `reset`, `observe`, `execute`, `raw`, `close`)
+and an `EnvKit` (`cascode/experiment/envkit.py`: how to make an episode from a seed, its public view, its oracle,
 its sealed action map), then declare it in your own package:
 
 ```toml
-[project.entry-points."s1pair.environments"]
+[project.entry-points."cascode.environments"]
 my-env = "my_package.s1:kit"      # a callable returning EnvKit(env_id="my-env", ...)
 ```
 
-`s1pair envs` lists what is installed. A skill picks its environment by id in `system1.yaml`
-(`x-s1pair.environments`), and its triggers and eval cases name the same id. In a notebook or test,
+`cascode envs` lists what is installed. A skill picks its environment by id in `system1.yaml`
+(`x-cascode.environments`), and its triggers and eval cases name the same id. In a notebook or test,
 `envkit.register("my-env", factory)` does the same for one process. Ids are unique; a clash is an error.
 
-`s1pair new-skill NAME --env my-env` writes the skill: actions from your sealed map, triggers naming your
+`cascode new-skill NAME --env my-env` writes the skill: actions from your sealed map, triggers naming your
 environment, eval cases from your oracle. Without `--env`, `--action NAME:RISK` writes a request skill for
 `serve` or `mcp`.
 
 ### Calibration
 
 ```sh
-.venv/bin/s1pair label runs/dev                 # oracle step labels -> runs/dev/evaluator/labels.jsonl
-.venv/bin/s1pair calibrate runs/dev             # -> skills/order-desk/calibration.json (bound to the run's System 1)
-.venv/bin/s1pair run ... --calibration auto     # default: use the skill's calibration.json only if bound to this run
-.venv/bin/s1pair run ... --novelty-from runs/dev    # hand off states unlike the dev traces (reason novelty)
+.venv/bin/cascode label runs/dev                 # oracle step labels -> runs/dev/evaluator/labels.jsonl
+.venv/bin/cascode calibrate runs/dev             # -> skills/order-desk/calibration.json (bound to the run's System 1)
+.venv/bin/cascode run ... --calibration auto     # default: use the skill's calibration.json only if bound to this run
+.venv/bin/cascode run ... --novelty-from runs/dev    # hand off states unlike the dev traces (reason novelty)
 ```
 
 ### Experiment: arms x thresholds
 
 
 ```sh
-.venv/bin/s1pair experiment --seeds 0-19 --workers 4 --out runs/m4-offline     # noisy recorded S1, oracle S2
-.venv/bin/s1pair experiment --live --s1-wire systemone --s1-model http://127.0.0.1:8092 \
+.venv/bin/cascode experiment --seeds 0-19 --workers 4 --out runs/m4-offline     # noisy recorded S1, oracle S2
+.venv/bin/cascode experiment --live --s1-wire systemone --s1-model http://127.0.0.1:8092 \
     --s2-model claude-code/haiku --seeds 0-99 --out runs/m4-live                # 4 arms x 8 thresholds
 ```
 
@@ -95,7 +95,7 @@ held-out ECE).
 ```sh
 # local Decider Flash on the GPU (GGUF converted with llama.cpp's convert_hf_to_gguf.py)
 MODEL=<models>/pplx-decider-flash-v1.3-v4-noncausal-Q8_0.gguf scripts/serve-decider.sh &   # see scripts/serve-decider.sh
-.venv/bin/s1pair run --arm pair_step --live --s1-wire systemone --s1-model http://127.0.0.1:8092 \
+.venv/bin/cascode run --arm pair_step --live --s1-wire systemone --s1-model http://127.0.0.1:8092 \
     --s2-model claude-code/haiku --host-policy sealed/host-policy.yaml --seeds 0-99 --out runs/pair-local
 ```
 
@@ -105,22 +105,22 @@ The module (`s1-specs/modules.md` §10; `tests/test_core_boundary.py` keeps the 
 
 | Path | What |
 |---|---|
-| `s1pair/core/` | actions and their compiler to questions, gate, encoder, decider wire, trace |
-| `s1pair/skill/` | the skills standard: load, validate, manifest, contract tests |
-| `s1pair/calibration/` | isotonic fit, ECE, the held-back bound, `calibration.json` bound to model and observer |
-| `s1pair/loop/` | `PairController` (all four arms), host policy |
-| `s1pair/sandbox/` | the untrusted observer in a child process |
-| `s1pair/contracts/` | c0 models, hidden-key scan, JSON Schemas in `schemas/c0/` |
-| `s1pair/s2/`, `s1pair/bindings/` | System 2 clients; System 1 wires |
-| `s1pair/serve.py`, `s1pair/mcp_server.py` | the two ways in: HTTP and MCP |
+| `cascode/core/` | actions and their compiler to questions, gate, encoder, decider wire, trace |
+| `cascode/skill/` | the skills standard: load, validate, manifest, contract tests |
+| `cascode/calibration/` | isotonic fit, ECE, the held-back bound, `calibration.json` bound to model and observer |
+| `cascode/loop/` | `PairController` (all four arms), host policy |
+| `cascode/sandbox/` | the untrusted observer in a child process |
+| `cascode/contracts/` | c0 models, hidden-key scan, JSON Schemas in `schemas/c0/` |
+| `cascode/s2/`, `cascode/bindings/` | System 2 clients; System 1 wires |
+| `cascode/serve.py`, `cascode/mcp_server.py` | the two ways in: HTTP and MCP |
 
 Edges and test bed:
 
 | Path | What |
 |---|---|
-| `s1pair/envs/` | order desk, BabyAI (as BALROG packages it), document labelling |
-| `s1pair/evaluator/` | the sealed side: oracles, step labels, outcomes (the only code that sees reward or `goal_met`) |
-| `s1pair/experiment/` | runner, arms grid, BALROG's own agent loop for reference |
+| `cascode/envs/` | order desk, BabyAI (as BALROG packages it), document labelling |
+| `cascode/evaluator/` | the sealed side: oracles, step labels, outcomes (the only code that sees reward or `goal_met`) |
+| `cascode/experiment/` | runner, arms grid, BALROG's own agent loop for reference |
 | `skills/` | `order-desk`, `babyai`, `doclabel` |
 | `examples/ticket-triage/` | the tutorial's environment, a package of its own |
 | `plugin/` | the `system1-skills` Agent Skill, for an agent that grows skills |

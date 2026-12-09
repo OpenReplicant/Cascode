@@ -24,7 +24,7 @@ observers:
         cancel_order: Cancel the order and return any picked items to the shelf.
         add_note: Attach a note to the order for the customer service team.
     adapters:
-      s1pair: observers/next-action.s1pair.yaml
+      cascode: observers/next-action.cascode.yaml
 policies:
   pick_item:
     when:
@@ -95,7 +95,7 @@ policies:
 guards:
   effect_allowlist: true
 fallback: model
-x-s1pair:
+x-cascode:
   spec: 0-draft
   config_version: 2
   instructions: 'You run a warehouse order desk for one order. Ship it or cancel it exactly as the goal says, and
@@ -155,7 +155,7 @@ x-s1pair:
   environments:
   - id: order-desk
     kind: harness-builtin
-    ref: s1pair.envs.SeededOrderDesk
+    ref: cascode.envs.SeededOrderDesk
   state_observer: observers/state.py
   triggers: triggers.yaml
   evals: evals/cases.jsonl
@@ -163,7 +163,7 @@ x-s1pair:
     skill_md_sha256: 87b0956f0ab7613dfbe7e734b41b845164d46addc36e94a9f9f7518545435d1b
     files:
       evals/cases.jsonl: f35cc1652aab709224a63f9f14ad1ec1070e822546a230d6c918458432b3fb81
-      observers/next-action.s1pair.yaml: e5ebda824d6ebd43ffe16bb78a6897662f7487c94b033297a29480e07312d262
+      observers/next-action.cascode.yaml: 30aac240953d0a706132bf11b2381d7e933246551b087211acdf655ed01551c8
       observers/state.py: f909bf04fb10f03fb5ea5fbe38cb8cd86944b171d2be6729d9f805a345a29d66
       scripts/act.py: eedddfd87869553b243af3f1c472b10a3f79fcba6c1de4e6eb582e543de04615
       triggers.yaml: c5ea5467dd351d68ab69773e37208834eec0ea5cd2c22f2d59f0a324a12fc89d

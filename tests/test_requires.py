@@ -2,9 +2,9 @@
 "no" refuses the step."""
 import pytest
 
-from s1pair.core import ActionSpace
-from s1pair.core.actions import ActionSpaceError
-from s1pair.core.gate import Gate
+from cascode.core import ActionSpace
+from cascode.core.actions import ActionSpaceError
+from cascode.core.gate import Gate
 
 SPACE = {"actions": {
     "cancel": {"description": "Cancel the order.", "risk": "write",
@@ -39,7 +39,7 @@ def test_requires_must_be_questions():
 def test_requires_survive_loading_a_skill():
     """The τ² skill's preconditions reach the action space a run uses (they were dropped by the loader once)."""
     from pathlib import Path
-    from s1pair.skill.loader import load
+    from cascode.skill.loader import load
     skill = load(Path(__file__).resolve().parents[1] / "skills" / "tau2-retail")
     space = skill.config.space()
     assert set(space.actions["cancel_pending_order"].requires) == {"confirmed", "order_ok"}
@@ -48,12 +48,12 @@ def test_requires_survive_loading_a_skill():
 
 def test_system2_is_told_requires_keys_are_not_params():
     """`<action>__requires__<name>` read as a param `requires__<name>` once (s2_invalid); the prompt says otherwise."""
-    from s1pair.s2.client import SYSTEM
+    from cascode.s2.client import SYSTEM
     assert "__requires__" in SYSTEM and "not parameters" in SYSTEM
 
 
 def test_requires_sent_back_as_params_is_invalid():
-    from s1pair.loop.controller import PairController
+    from cascode.loop.controller import PairController
     space = ActionSpace.from_dict(SPACE)
     ctl = PairController.__new__(PairController)
     ctl.space, ctl.arm, ctl.agent_stops = space, "pair_step", False

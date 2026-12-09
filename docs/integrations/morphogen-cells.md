@@ -28,19 +28,19 @@ only). This page covers what the operator keeps outside the repository and what 
 ```yaml
 cells:
   doclabel-skill: {private: /outside/pet/test, search: /outside/pet/dev, inputs: /outside/pet/corpus}
-env: {file: /outside/run.env, pass: [S1PAIR_PYTHON, S1PAIR_DECIDER_URL], public: [S1PAIR_PYTHON, S1PAIR_DECIDER_URL]}
+env: {file: /outside/run.env, pass: [CASCODE_PYTHON, CASCODE_DECIDER_URL], public: [CASCODE_PYTHON, CASCODE_DECIDER_URL]}
 ```
 
-Later cells (2026-12-08, docs/integrations/morphogen-live-monitor.md): `s1pair-harness` (offline BabyAI; inputs
+Later cells (2026-12-08, docs/integrations/morphogen-live-monitor.md): `cascode-harness` (offline BabyAI; inputs
 `seeds.json` 0-59, private `cases.json` seeds 0-39, search 40-59) and `tau2-retail-skill` (live; inputs `seeds.json`,
-private and search `cases.json` of task seeds; `S1PAIR_S2_MODEL` and the NIM key in `run.env`, and
-`S1PAIR_TAU2_PYTHON` exported in the shell that runs the judge, for the scorer).
+private and search `cases.json` of task seeds; `CASCODE_S2_MODEL` and the NIM key in `run.env`, and
+`CASCODE_TAU2_PYTHON` exported in the shell that runs the judge, for the scorer).
 
 - `inputs/`: `corpus.jsonl` (both splits, in document order) and `ontology.json`.
 - `private/` and `search/`: one split each, test and dev. Each holds `gold.jsonl` and `cases.json` (the case ids
   `<doc_id>#<candidate id>` of that split). Verdicts score against private; probes and optimizers score against
   search.
-- `run.env`: `S1PAIR_PYTHON` (this repository's venv interpreter) and `S1PAIR_DECIDER_URL`.
+- `run.env`: `CASCODE_PYTHON` (this repository's venv interpreter) and `CASCODE_DECIDER_URL`.
 
 ## Trial on 2026-12-06
 
@@ -74,7 +74,7 @@ Found in Morphogen (reported to it):
     service nor the gateway; this is asked of Morphogen as "a standing host service";
   - **a meter for bifrost:** drafted and verified on 2026-12-06, `scripts/morphogen/bifrost_meter.py` (harness-spec M9
     step 3 item 15). Each run gets a fresh virtual key; the meter counts by key, then deletes it. The harness routes
-    through the gateway when `MORPHOGEN_GATEWAY` is set (`s1pair/gateway.py`). What remains: a gateway on a bridge
+    through the gateway when `MORPHOGEN_GATEWAY` is set (`cascode/gateway.py`). What remains: a gateway on a bridge
     network that reaches the host's decision server (mapkit's is on host networking), and an image.
 - **System 2 on the Claude plan can be metered after all:** bifrost's `anthropic_passthrough` forwards the plan
   login, and the call is logged under the run's key (verified 2026-12-06). §5a gap 1 is closed for Claude Code,

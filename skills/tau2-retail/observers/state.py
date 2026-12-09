@@ -1,4 +1,4 @@
-"""Observer written by s1pair new-skill: passes an Observation-shaped raw() through, and otherwise shows the raw
+"""Observer written by cascode new-skill: passes an Observation-shaped raw() through, and otherwise shows the raw
 dict as text with its scalar values as fields. Replace it with one that states what matters for the decision.
 
 Pure function: standard library only, no I/O, no clock, no randomness.

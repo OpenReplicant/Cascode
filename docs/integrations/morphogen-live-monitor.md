@@ -32,7 +32,7 @@ One JSON object per line, append only. It extends today's `<run>/monitor.jsonl` 
 already proposed (versions, run directory, timestamp) and a reference to the cell it concerns:
 
 ```json
-{"schema": "event.v1", "at": "2026-12-08T14:02:11Z", "source": "component:s1pair",
+{"schema": "event.v1", "at": "2026-12-08T14:02:11Z", "source": "component:cascode",
  "entity": "component:tau2-retail-skill", "cell": "tau2-retail-skill",
  "versions": {"harness": "09118fc", "skill": "5cf44756"}, "run": "runs/t2-pair-flash-precond-train74",
  "kind": "s2_invalid", "signature": "s2_invalid:unknown params requires__*",
@@ -64,7 +64,7 @@ not judged on cases the repairer never saw. That is the Judge's job here.
 ## The cells this harness would declare
 
 Two, after §11's two kinds of edit, both in `catalog-info.yaml`:
-- `s1pair-harness`: `change` = the harness code (controller, parsing, adapters, monitor); judged by rerunning the
+- `cascode-harness`: `change` = the harness code (controller, parsing, adapters, monitor); judged by rerunning the
   same seeds, old against new; no recalibration.
 - `tau2-retail-skill`: `change` = `skills/tau2-retail/**`; judged on held-out tasks after recalibration.
 
@@ -85,17 +85,17 @@ right request on the right cell, and would the Judge have passed the fix?
 
 ## Changes on 2026-12-08 (built; replayed against Morphogen main after PR #136)
 
-1. **The harness writes `event.v1`.** `RunMonitor` (s1pair/experiment/monitor.py) appends one line per alert to
+1. **The harness writes `event.v1`.** `RunMonitor` (cascode/experiment/monitor.py) appends one line per alert to
    `<run>/events.jsonl` beside `monitor.jsonl`: `entity`/`cell` = `component:<skill>-skill`, `versions` (harness
    commit, SKILL.md hash), `run`; `signature` normalises numbers, quoted names (`requires__confirmed` ->
    `requires__*`) and lists; `first_seen` is kept per run directory. New alert `harness_error`: the runner's own
    trace fails its c0 contract, which is how bug (a) crashed the run; it is now an event (severity error, stop)
    before the crash. pydantic's `input_value=` is stripped from the detail. No reward, label or score is written.
 2. **Two cells declared** in `catalog-info.yaml`, structure only (no `run`): `tau2-retail-skill`
-   (`skills/tau2-retail/**`) and `s1pair-harness` (`s1pair/**`). Rules router:
+   (`skills/tau2-retail/**`) and `cascode-harness` (`cascode/**`). Rules router:
    `docs/integrations/morphogen-events-rules.yaml`.
 3. **Replay** (`morphogen improve --events RUN/events.jsonl --rules ... --dry-run`, on a commit with the cells):
-   both bugs group to one signature each and route to `s1pair-harness`, which is right (both fixes were harness
+   both bugs group to one signature each and route to `cascode-harness`, which is right (both fixes were harness
    code and System 2's prompt). The loop then refuses: the cell approves no optimizer and has no `run`. **That is
    the finding:** both real fixes were code or prompt edits, which no optimizer in Morphogen's catalog makes. The
    loop needs a worker approach (an agent writing the candidate, Morphogen 8g "Open"), and the harness cell needs
@@ -103,7 +103,7 @@ right request on the right cell, and would the Judge have passed the fix?
 4. Found in Morphogen: a missing `--rules` file ends in a traceback, not a `morphogen:` error (OSError is not
    caught by the CLI). Not fixed there yet.
 
-## Changes on 2026-12-08 (the `s1pair-harness` cell judged; the loop closed once)
+## Changes on 2026-12-08 (the `cascode-harness` cell judged; the loop closed once)
 
 1. **The cell has a `run`, offline:** `scripts/morphogen/harness_run.py` runs the BabyAI pair with recorded
    policies (no model calls, about 2.6 s a seed) on `MORPHOGEN_INPUTS/seeds.json`, one run per seed, and prints
@@ -113,7 +113,7 @@ right request on the right cell, and would the Judge have passed the fix?
 2. **Trial** (throwaway clone, Morphogen main at 1f54516): a planted bug (`Run.to_dict` adds `long_run` past 20
    actions, which the c0 contract forbids) broke 8 of 20 seeds; each wrote one `harness_error` event with one
    signature. `morphogen improve --events ... --rules docs/integrations/morphogen-events-rules.yaml` routed it to
-   `s1pair-harness`, the worker (Claude Code, sonnet) removed exactly the two planted lines on attempt 1, the probe
+   `cascode-harness`, the worker (Claude Code, sonnet) removed exactly the two planted lines on attempt 1, the probe
    on seeds 10-19 gained 0.5. **The judge failed it on 10 held-out seeds** (3 wins, 7 ties, sign test p 0.125 >
    0.01) and **passed it on 40** (seeds 0-39: 17 wins, 0 losses, p 8e-6). So this cell's sets: search 10+,
    private 40 (seeds 0-39 private, 40-59 search, inputs 0-59 in the operator's `morphogen.local.yaml`).
@@ -124,21 +124,21 @@ right request on the right cell, and would the Judge have passed the fix?
 
 ## Changes on 2026-12-08 (the τ² cell, built, not yet run live)
 
-1. **`tau2-retail-skill` is a judged cell, live.** `change`: `skills/tau2-retail/**` and `s1pair/s2/**` (System 2's
-   prompt lives in `s1pair/s2/client.py`, where bug (b) was fixed; Morphogen accepts the overlap with
-   `s1pair-harness`). Workload `scripts/morphogen/tau2_run.py`: the pair, live (decider at `S1PAIR_DECIDER_URL`,
-   System 2 `S1PAIR_S2_MODEL`), one run per seed in `MORPHOGEN_INPUTS/seeds.json`.
+1. **`tau2-retail-skill` is a judged cell, live.** `change`: `skills/tau2-retail/**` and `cascode/s2/**` (System 2's
+   prompt lives in `cascode/s2/client.py`, where bug (b) was fixed; Morphogen accepts the overlap with
+   `cascode-harness`). Workload `scripts/morphogen/tau2_run.py`: the pair, live (decider at `CASCODE_DECIDER_URL`,
+   System 2 `CASCODE_S2_MODEL`), one run per seed in `MORPHOGEN_INPUTS/seeds.json`.
 2. **The reward is recomputed outside the candidate.** `Tau2Retail` writes τ²'s own `SimulationRun` with its
-   `reward_info` removed to `$S1PAIR_TAU2_SIMS/<seed>.json` when τ² ends; the workload prints it. The scorer
+   `reward_info` removed to `$CASCODE_TAU2_SIMS/<seed>.json` when τ² ends; the workload prints it. The scorer
    (`scripts/morphogen/tau2_score.py`, base side, tau2-bench and no harness import, run by
-   `${S1PAIR_TAU2_PYTHON:-python3}` from the operator's environment, which Morphogen passes under `sandbox: none`)
+   `${CASCODE_TAU2_PYTHON:-python3}` from the operator's environment, which Morphogen passes under `sandbox: none`)
    looks the task up itself and calls τ²'s `evaluate_simulation` with strict replay. Offline test: gold actions
    then `done` replay to 1.0; the same record with the exchange call and its result removed replays to 0.0; a
    record claimed for another task earns 0.
 3. **Limits.** An episode the harness ends before τ² does has no record and counts 0 (as the sealed evaluator
    counts it). Communicate-info checks use τ²'s default semantic judge, a model call in the scorer. A candidate
    runs τ² in its own process and could read gold actions there and emit them; strict replay limits it to what
-   those calls earn on a fresh database, but this cell trusts the candidate not to do that, as `s1pair/**` code.
+   those calls earn on a fresh database, but this cell trusts the candidate not to do that, as `cascode/**` code.
 4. **Not run yet:** a verdict is two live arms over the held-out tasks (item 17's run of 74 tasks took hours). Set
    sizes from the offline trial: a fix touching a fraction f of tasks needs roughly 7/f held-out tasks, so the
    74 train tasks as private and the test tasks as search, or the reverse.

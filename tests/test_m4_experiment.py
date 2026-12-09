@@ -3,8 +3,8 @@ providers produces report.json, the markdown table and curve.csv with every colu
 import csv
 import json
 
-from s1pair.cli import main
-from s1pair.experiment.grid import COLUMNS, mcnemar
+from cascode.cli import main
+from cascode.experiment.grid import COLUMNS, mcnemar
 
 GRID = "0.3,0.4,0.5,0.6,0.7,0.8,0.9,0.95"
 

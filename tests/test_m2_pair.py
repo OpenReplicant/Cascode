@@ -2,19 +2,19 @@
 import json
 
 import pytest
-from s1pair.core import ActionSpace, Gate, RecordedDecider as RecordedProvider
+from cascode.core import ActionSpace, Gate, RecordedDecider as RecordedProvider
 
-from s1pair.contracts import HandoffPacket, Run, find_forbidden
-from s1pair.envs import ENV_ID, PublicView, SeededOrderDesk, make_scenario
-from s1pair.envs.seeded_order_desk import hidden_literals
-from s1pair.evaluator.oracle import plan
-from s1pair.experiment.policies import _fill, choice_answer, plan_policy
-from s1pair.experiment.runner import DEFAULT_SKILL, HOST_POLICY, run_arm
-from s1pair.loop.controller import EpisodeInfo, PairController
-from s1pair.loop.host import HostPolicy, HostPolicyError
-from s1pair.s2.client import ScriptedSystem2, plan_system2
-from s1pair.sandbox import SandboxedObserver
-from s1pair.skill.loader import load
+from cascode.contracts import HandoffPacket, Run, find_forbidden
+from cascode.envs import ENV_ID, PublicView, SeededOrderDesk, make_scenario
+from cascode.envs.seeded_order_desk import hidden_literals
+from cascode.evaluator.oracle import plan
+from cascode.experiment.policies import _fill, choice_answer, plan_policy
+from cascode.experiment.runner import DEFAULT_SKILL, HOST_POLICY, run_arm
+from cascode.loop.controller import EpisodeInfo, PairController
+from cascode.loop.host import HostPolicy, HostPolicyError
+from cascode.s2.client import ScriptedSystem2, plan_system2
+from cascode.sandbox import SandboxedObserver
+from cascode.skill.loader import load
 
 SKILL = load(DEFAULT_SKILL)
 SHIP_SEED = next(s for s in range(100) if make_scenario(s).family == "ship_cheapest" and len(make_scenario(s).items) >= 3)

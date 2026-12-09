@@ -5,14 +5,14 @@ import json
 import pytest
 from pydantic import ValidationError
 
-from s1pair.core import Environment, Observation
-from s1pair.core import RecordedDecider as RecordedProvider
-from s1pair.envs.order_desk_world import FixedOrderDesk as OrderWorkflow
-from s1pair.envs.order_desk_world import action_space
-from s1pair.loop.controller import EpisodeInfo, PairController
+from cascode.core import Environment, Observation
+from cascode.core import RecordedDecider as RecordedProvider
+from cascode.envs.order_desk_world import FixedOrderDesk as OrderWorkflow
+from cascode.envs.order_desk_world import action_space
+from cascode.loop.controller import EpisodeInfo, PairController
 
-from s1pair.contracts import HandoffCore, HandoffPacket, Run, find_forbidden
-from s1pair.contracts.export import schemas
+from cascode.contracts import HandoffCore, HandoffPacket, Run, find_forbidden
+from cascode.contracts.export import schemas
 from upstream_policy import choice, fill, perfect
 
 
@@ -123,7 +123,7 @@ def test_committed_json_schemas_match_the_models():
     from pathlib import Path
     root = Path(__file__).resolve().parents[1] / "schemas" / "c0"
     for name, text in schemas().items():
-        assert (root / name).read_text() == text, f"{name} is stale: run python -m s1pair.contracts.export"
+        assert (root / name).read_text() == text, f"{name} is stale: run python -m cascode.contracts.export"
 
 
 def test_forbidden_key_scan_is_case_insensitive_and_deep():

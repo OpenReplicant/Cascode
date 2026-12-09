@@ -186,7 +186,7 @@ Judgment:            # one per entry of Verdict.judgments
 | B3 | kNN or classifier head over labelled states, answering the same questions | [P] |
 | B4 | Small fine-tuned policy | [P], later |
 | B5 | Plain code (a deterministic function of the Observation) answering with probabilities 1/0 | [P] |
-| B6 | Chat LLM prompted with `{state, questions}` to return the answers as JSON; self-reported probabilities, normalised by the harness with every repair counted | [P], built 2026-12-02 (`s1pair/bindings/chat_decision.py`) |
+| B6 | Chat LLM prompted with `{state, questions}` to return the answers as JSON; self-reported probabilities, normalised by the harness with every repair counted | [P], built 2026-12-02 (`cascode/bindings/chat_decision.py`) |
 
 ---
 

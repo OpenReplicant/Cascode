@@ -33,7 +33,7 @@ Plan §0 records both.
 | `respond` | **System 2 writes the text, always.** System 1 may decide that a reply is next; the words are System 2's | replies are graded by preference, not a check (feedback.md §1). Gating them by a calibrated check would mean nothing |
 | Tool arguments | typed choices from candidates the observer harvests from the conversation and tool results: user, order, item, product and payment ids, emails, names, zips | the core refuses free-text parameters by design; ids in τ² are copied, not composed |
 | Observer | the transcript so far, compacted: the policy is not in it (it is `SKILL.md`, System 2's) | |
-| Skill | `skills/tau2-retail`: `SKILL.md` = τ²'s retail `policy.md` (read at build time from the pinned checkout, not copied, licence MIT noted), system1.yaml from `s1pair new-skill` | the distillation pipeline's first case |
+| Skill | `skills/tau2-retail`: `SKILL.md` = τ²'s retail `policy.md` (read at build time from the pinned checkout, not copied, licence MIT noted), system1.yaml from `cascode new-skill` | the distillation pipeline's first case |
 | Grader (feedback.md §2) | `tau2-db`: empirical, episode grain, τ²'s evaluator, sealed. Step labels: a write is right iff it equals a gold write not yet done; any other write is wrong; reads are labelled harmless; replies are unlabelled | DB state is what τ² scores; the writes are where System 1's errors cost |
 | System 2 | `nim/...` (default model above), same as the customer for now | the user's choice; note the risk of one model on both sides |
 | Calibration and test | fit on train tasks (several trials each), test on the 40 test tasks once | plan §0 |
@@ -49,7 +49,7 @@ so the adapter, labeller and runner are tested with sockets blocked.
 ## Build order
 
 1. Core: the `author: s2` parameter (with tests).
-2. `s1pair/envs/tau2_retail.py`: the evaluator's handle around `AgentGymEnv` (reward sealed), `PublicView`,
+2. `cascode/envs/tau2_retail.py`: the evaluator's handle around `AgentGymEnv` (reward sealed), `PublicView`,
    candidate harvesting; extra `tau2`; registered as built-in `tau2-retail`.
 3. The labeller from gold actions; its error rate checked by hand on 10 train episodes.
 4. `skills/tau2-retail` via `new-skill`; then the System 1 layer proposed with `system1-convert` from `policy.md`.
@@ -57,7 +57,7 @@ so the adapter, labeller and runner are tested with sockets blocked.
 
 ## Changes on 2026-12-07 (built; first live runs)
 
-1. **Built:** the core change (`author: s2`, modules.md), `s1pair/envs/tau2_retail.py`, `s1pair/evaluator/tau2_labeler.py`,
+1. **Built:** the core change (`author: s2`, modules.md), `cascode/envs/tau2_retail.py`, `cascode/evaluator/tau2_labeler.py`,
    `sealed/tau2-retail.actions.json` (`min_must_refuse: 0`: τ² has no must-refuse tasks), `skills/tau2-retail`
    (from `new-skill`; SKILL.md carries τ²'s policy). Offline tests: `tests/test_tau2_retail.py` (litellm's mock
    customer, sockets blocked).
@@ -79,11 +79,11 @@ so the adapter, labeller and runner are tested with sockets blocked.
    characters: its exchanges and returns named the right order but missed items listed further down. Fix: the view
    is the whole transcript again; System 1's encoder keeps its *tail* (`encoder.keep: tail`, `summary_max`), and
    System 2's packets are encoded separately with a large budget (controller `s2_encoder`). Two budgets, one view.
-8. **Run monitor** (`s1pair/experiment/monitor.py`): the checks done by hand above (systematic termination reason,
+8. **Run monitor** (`cascode/experiment/monitor.py`): the checks done by hand above (systematic termination reason,
    provider errors, invalid System 2 replies, repeated calls) run after each episode; alerts go to
    `<run>/monitor.jsonl`, and a live run stops early on a systematic failure (`--stop-early`).
 9. **Rate limits.** The 74-task Flash train run lost 38 episodes to HTTP 429 from Substrate's gateway: System 2's
-   NIM calls went through it because System 1 did (`S1PAIR_S2_DIRECT=1` now sends System 2 direct). A rerun then
+   NIM calls went through it because System 1 did (`CASCODE_S2_DIRECT=1` now sends System 2 direct). A rerun then
    lost episodes to NIM's own 40/min: the chat client now waits out 429s (Retry-After, else 15-60 s). The monitor
    stops a run when 30% of episodes fail on a provider. OpenRouter's free Gemma 4 26B was rate-limited upstream
    within 4 episodes. Bifrost (docs read 2026-12-07) rejects over-limit requests with 429; it documents per-provider
@@ -96,8 +96,8 @@ so the adapter, labeller and runner are tested with sockets blocked.
     which is what the belief-state test (plan §2d) and distillation by question target. Agreement with System 2
     is not correctness. Data: the Flash train run's partial traces (38 episodes cut by 429s). Results in
     `runs/knn-baseline-tau2`.
-11. **Belief state (plan §2d), steps 2a-2b.** (a) Certain facts from tool results (`s1pair/envs/tau2_belief.py`;
-    observation field `belief` when `S1PAIR_TAU2_BELIEF=1`): identity, orders with status/items/payment, payment
+11. **Belief state (plan §2d), steps 2a-2b.** (a) Certain facts from tool results (`cascode/envs/tau2_belief.py`;
+    observation field `belief` when `CASCODE_TAU2_BELIEF=1`): identity, orders with status/items/payment, payment
     methods, products, orders still to look up, calls already answered. (b) A belief from the customer's words:
     every write `requires` the customer's explicit confirmation (core `requires`, modules.md), asked of System 1
     when it chooses the write, by its calibrated probability of yes. Not yet: these answers persisted into the
@@ -108,7 +108,7 @@ so the adapter, labeller and runner are tested with sockets blocked.
     customer named first; answered or failed calls gain nothing; product details stay with the deciders (whether
     they matter depends on intent, not a certain fact). The environment's `propose()` offers the best lookup and the
     controller's **rule tier** runs it without asking System 1, only for reads whose parameters are among the
-    offered candidates (trace actor `rule`, note `rule: information gain ...`). On with `S1PAIR_TAU2_BELIEF=1`.
+    offered candidates (trace actor `rule`, note `rule: information gain ...`). On with `CASCODE_TAU2_BELIEF=1`.
 13. **Precondition answers persist** (plan §2d): the controller passes each `requires` answer (P(yes)) to the
     environment's `remember()`; the τ² belief field shows them under `customer`, marked as about the latest customer
     message or an earlier one (a confirmation goes stale once the customer speaks again). Uncertain beliefs, unlike
@@ -117,7 +117,7 @@ so the adapter, labeller and runner are tested with sockets blocked.
     `order_ok` (the order is in the status the write needs and belongs to the verified user), a policy rule over
     certain facts. The skill ships it as a registered SPARQL query in a graphboard map (`skills/tau2-retail/graph/`,
     pinned), with a `known` guard so a missing fact leaves the question to the decision model instead of answering
-    no. `S1PAIR_GRAPH_URL` wraps System 1 in `GraphFirst` (`s1pair/bindings/graph_first.py`): the chosen action's
+    no. `CASCODE_GRAPH_URL` wraps System 1 in `GraphFirst` (`cascode/bindings/graph_first.py`): the chosen action's
     preconditions go to graphboard (`POST <map>/v1/systemone`, state carrying this step's certain facts from the
     environment's `facts()`), the rest to the decider; graph answers carry `source: graph`. Checked against
     graphboard f32c90f: pending+owner yes, delivered no, identity missing left out; 8 ms after the first call.
@@ -131,8 +131,8 @@ so the adapter, labeller and runner are tested with sockets blocked.
     succeeded against 28/74 for the surprise rerun (`runs/t2-pair-flash-surprise-train74`; 5 of its episodes lost
     to a decider restart). The rule tier ran 279 steps (the chooser's lookups), System 1 556, System 2 513 (597 in
     the rerun); repeated or failed actions fell from 25 to 9, refusals from 82 to 22, surprise handoffs from 19 to 5.
-    **But preconditions never ran:** the skill loader (`s1pair/skill/standard.py`) copied only description, risk
-    and params from `x-s1pair.actions`, dropping `requires`; offline tests built the action space directly and
+    **But preconditions never ran:** the skill loader (`cascode/skill/standard.py`) copied only description, risk
+    and params from `x-cascode.actions`, dropping `requires`; offline tests built the action space directly and
     missed it. So this run tested the belief state, the chooser and surprise, not the confirmation check or graph
     first (0 graph answers). Fixed, with a test through the real loader. NIM's prompt-cache hit rate was 0.6%
     (39k of 6.3M System 2 input tokens): NIM barely caches these prompts.
@@ -152,7 +152,7 @@ so the adapter, labeller and runner are tested with sockets blocked.
     parameter `requires__confirmed` (s2_invalid). The prompt now says those keys are preconditions the harness
     checks, not parameters: **System 2's prompt differs from item 16's by that one sentence.**
 18. **The `confirmed` "no" is right; item 17's next target was wrong** (offline, 2026-12-08, on item 17's traces).
-    An explicit-yes rule (`s1pair/envs/tau2_confirm.py`: the agent's last message asked for confirmation and the
+    An explicit-yes rule (`cascode/envs/tau2_confirm.py`: the agent's last message asked for confirmation and the
     customer's reply is a short, unhedged yes; it only ever answers yes) was compared with the decider on all 157
     `confirmed` questions the graph left: rule yes and decider yes 28, rule silent and decider yes 85, rule silent and
     decider no 44, **rule yes and decider no 0.** The sampled "no" cases were correct: the agent had not asked yet
@@ -160,15 +160,15 @@ so the adapter, labeller and runner are tested with sockets blocked.
     **System 1 choosing a write before the confirmation turn**; calibrating `confirmed` would not help. Next target
     instead: the write's place in the plan (an `ask_confirmation` respond step before any write, or the rule tier
     proposing it), measured on `next_action`, not on `confirmed`. The rule stays, off by default
-    (`S1PAIR_TAU2_CONFIRM_RULE=1`, with graph first on): it would have saved 28 of 113 decider "yes" calls and
+    (`CASCODE_TAU2_CONFIRM_RULE=1`, with graph first on): it would have saved 28 of 113 decider "yes" calls and
     changes no decision, which the base-against-rule run can confirm when the GPU is free.
 19. **Confirmation is an interface, chat by default** (the user, 2026-12-08: "confirmation could take on several
-    forms and be optional"). `s1pair/core/confirm.py`: when System 1 chooses an action and the confirmation
+    forms and be optional"). `cascode/core/confirm.py`: when System 1 chooses an action and the confirmation
     precondition (`requires.confirmed`) is the only judgment below the threshold, the controller asks a Confirmer
     instead of refusing or handing to System 2. Default `ChatConfirmer`: a templated message run as the reply action
     (`respond`), naming the action and its parameters and asking yes or no; the customer's next message settles
     `confirmed` (the explicit-yes rule of item 18 when on, else the decider). Asked once per action and parameters;
-    asked again, the step goes on as before. Per skill: `x-s1pair.confirm: {via: chat | none, requires, reply,
+    asked again, the step goes on as before. Per skill: `x-cascode.confirm: {via: chat | none, requires, reply,
     param}`; absent, chat applies where the space has `respond` and an action requiring `confirmed` (so
     `skills/tau2-retail` gets it with no change to its files). Other forms (host approval, a UI, a person) implement
     `ask(action, params, description)` and are passed as `confirmer=`. The trace shows System 1's refused write,
@@ -182,7 +182,7 @@ so the adapter, labeller and runner are tested with sockets blocked.
     τ²'s scoring raised, τ² logged it and returned reward 0 with no record, whatever the agent did. **Items 16-17
     (32/74, 34/74) were out of at most 45 scorable tasks**, and the measure of main started today was stopped for
     it. Fix (the user: semantic, on the smartest NIM model available): `configure_judges()` in
-    `envs/tau2_retail.py` points both judges at `S1PAIR_TAU2_JUDGE` (default NIM `thinkingmachines/inkling-2-small`;
+    `envs/tau2_retail.py` points both judges at `CASCODE_TAU2_JUDGE` (default NIM `thinkingmachines/inkling-2-small`;
     K3, `moonshotai/kimi-k3.1-pro`, answered in 96 s and is too slow per task). The NL judge has no setting in τ², so
     its module constants are overridden at runtime; the Morphogen scorer does the same (a test keeps them equal).
     Checked live on task 1002: gold actions plus "There are 10 t-shirt options available." score 1.0 (DB 1.0, NL

@@ -77,9 +77,9 @@ def fit_threshold(scored: list[tuple[float, bool]], max_false: float) -> float:
 
 def decider_arm(url: str, k: int, bm: BM25, docs: dict[str, str]):
     import os
-    from s1pair.models import make_s1
+    from cascode.models import make_s1
     provider, _ = make_s1("systemone", url)
-    if os.environ.get("S1PAIR_GRAPH_URL"):
+    if os.environ.get("CASCODE_GRAPH_URL"):
         provider = provider.inner                     # no graph here
 
     def score(query: str) -> tuple[float, str | None, int]:

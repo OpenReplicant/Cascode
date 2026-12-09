@@ -6,10 +6,10 @@ proposed to the standard are in `../system1-skills/schemas/` (`labelled-decision
 `calibration.schema.json`). Where this page and a schema differ, the schema is the proposal and this page is what
 the harness accepts today.
 
-## 1. Labelled decisions → `s1pair calibrate --decisions`
+## 1. Labelled decisions → `cascode calibrate --decisions`
 
 ```
-s1pair calibrate --decisions decisions.jsonl --bound-to bound.json --out calibration.json [--source human] [--min-labels 200]
+cascode calibrate --decisions decisions.jsonl --bound-to bound.json --out calibration.json [--source human] [--min-labels 200]
 ```
 
 `decisions.jsonl`: JSON Lines, one decision per line.
@@ -55,8 +55,8 @@ Output, `calibration.json` (contracts §5.1):
 Three files, chosen by environment variables. If they are unset, the bundled made-up sample is used.
 
 ```
-S1PAIR_DOCLABEL_CORPUS=corpus-dev.jsonl S1PAIR_DOCLABEL_ONTOLOGY=ontology.json S1PAIR_DOCLABEL_GOLD=gold-dev.jsonl \
-  s1pair run --arm s1_only --live --s1-wire systemone --s1-model http://127.0.0.1:8092 \
+CASCODE_DOCLABEL_CORPUS=corpus-dev.jsonl CASCODE_DOCLABEL_ONTOLOGY=ontology.json CASCODE_DOCLABEL_GOLD=gold-dev.jsonl \
+  cascode run --arm s1_only --live --s1-wire systemone --s1-model http://127.0.0.1:8092 \
   --skill skills/doclabel --seeds 0-<N-1> --out runs/<name>
 ```
 
@@ -90,7 +90,7 @@ choose. `not_an_entity` is reserved.
 - The action is `write`, so it faces the write bar. In this environment, a refusal or an `escalate` means "held for a
   person or System 2". It ends only that span's episode.
 - Success: the recorded answer equals the gold answer.
-- Labels (`s1pair label`): `optimal` if it equals gold, `wrong` otherwise, `acceptable` for `escalate`.
+- Labels (`cascode label`): `optimal` if it equals gold, `wrong` otherwise, `acceptable` for `escalate`.
 - Results are reported by gold type. For per-document figures, sum episodes by `doc_id` (`fields.doc_id` in each
   trace).
 

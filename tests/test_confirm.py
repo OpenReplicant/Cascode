@@ -2,10 +2,10 @@
 the confirmer asks in chat (the default) instead of refusing; `confirm: {via: none}` turns it off."""
 import pytest
 
-from s1pair.contracts.models import Run
-from s1pair.core import ActionSpace, Environment, Observation, RecordedDecider, Result
-from s1pair.core.confirm import ChatConfirmer, from_space
-from s1pair.loop.controller import EpisodeInfo, PairController
+from cascode.contracts.models import Run
+from cascode.core import ActionSpace, Environment, Observation, RecordedDecider, Result
+from cascode.core.confirm import ChatConfirmer, from_space
+from cascode.loop.controller import EpisodeInfo, PairController
 
 ACTIONS = {"cancel_order": {"description": "Cancel the pending order", "risk": "write",
                             "requires": {"confirmed": "Has the customer said yes?", "order_ok": "Is it pending?"}},

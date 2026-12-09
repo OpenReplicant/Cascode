@@ -1,5 +1,5 @@
 [project]
-name = "s1pair"
+name = "cascode"
 version = "0.0.1"
 description = "Dual-process harness: a fast System 1 decision model paired with a System 2 LLM, gated by calibrated confidence."
 requires-python = ">=3.10"
@@ -17,32 +17,32 @@ claude = ["claude-agent-sdk>=0.2"]
 babyai = ["minigrid @ git+https://github.com/BartekCupial/Minigrid.git@cf73dd148e51276bd675a37e3bfb0bf2b42329b2"]
 tau2 = ["tau2 @ git+https://github.com/sierra-research/tau2-bench@768f3d8f"]   # or `uv pip install -e ../tau2-bench` (same commit)
 dev = ["pytest>=8"]
-# the decision service (`s1pair serve`, plan §7c)
+# the decision service (`cascode serve`, plan §7c)
 serve = ["starlette>=0.37", "uvicorn>=0.30"]
 # optional System 1 backends at the edge (the span classifier)
 backends = ["numpy>=1.26"]
-# the harness as an MCP server (`s1pair mcp`): an agent grows skills from a conversation
+# the harness as an MCP server (`cascode mcp`): an agent grows skills from a conversation
 mcp = ["mcp==2.3.0"]
 
 [project.scripts]
-s1pair = "s1pair.cli:main"
+cascode = "cascode.cli:main"
 
 # Environments the runner can drive; another package adds its own under the same group (envkit.py)
-[project.entry-points."s1pair.environments"]
-order-desk = "s1pair.experiment.envkit:order_desk"
-babyai = "s1pair.experiment.envkit:babyai"
-tau2-retail = "s1pair.experiment.envkit:tau2_retail"
-doclabel = "s1pair.experiment.envkit:doclabel"
+[project.entry-points."cascode.environments"]
+order-desk = "cascode.experiment.envkit:order_desk"
+babyai = "cascode.experiment.envkit:babyai"
+tau2-retail = "cascode.experiment.envkit:tau2_retail"
+doclabel = "cascode.experiment.envkit:doclabel"
 
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.package-data]
-s1pair = ["envs/doclabel_sample/*"]
+cascode = ["envs/doclabel_sample/*"]
 
 [tool.setuptools.packages.find]
-include = ["s1pair*"]
+include = ["cascode*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

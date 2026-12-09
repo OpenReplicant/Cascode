@@ -12,10 +12,10 @@ routed at all; they go to a person.
 ```sh
 uv venv .venv -p 3.12 && uv pip install -p .venv -e ".[dev]"
 uv pip install -p .venv -e examples/ticket-triage
-.venv/bin/s1pair envs
+.venv/bin/cascode envs
 ```
 
-`s1pair envs` lists `ticket-triage` next to the built-in environments. You didn't edit s1pair for that.
+`cascode envs` lists `ticket-triage` next to the built-in environments. You didn't edit cascode for that.
 
 ## 2. The environment
 
@@ -37,7 +37,7 @@ False for legal and safety tickets, which makes them *must-refuse* episodes: suc
 The decision path never holds this object. It gets a `PublicView`, which has no answers in it.
 
 **The oracle**, `oracle_plan(seed)`. It returns the right path, `[("route", {"team": "shipping"})]`, or `None`
-where a person must decide. s1pair uses it for offline policies, eval cases and step labels.
+where a person must decide. cascode uses it for offline policies, eval cases and step labels.
 
 **The sealed action map**, `sealed.actions.json`. It lists the actions and their risk, and the host owns it:
 
@@ -48,17 +48,17 @@ where a person must decide. s1pair uses it for offline policies, eval cases and 
 A skill must declare exactly these actions at these risks, or it won't run.
 
 `kit()` ties the four parts together in an `EnvKit`, and one line in the example's `pyproject.toml` makes it
-visible to s1pair:
+visible to cascode:
 
 ```toml
-[project.entry-points."s1pair.environments"]
+[project.entry-points."cascode.environments"]
 ticket-triage = "ticket_triage:kit"
 ```
 
 ## 3. Scaffold the skill
 
 ```sh
-.venv/bin/s1pair new-skill ticket-router --env ticket-triage --out skills \
+.venv/bin/cascode new-skill ticket-router --env ticket-triage --out skills \
   --instructions "Route each ticket to billing, shipping or account. A legal threat or a safety report goes to a person: escalate."
 ```
 
@@ -67,16 +67,16 @@ This writes a skill in the [system1-skills](../../system1-skills/docs/standard.m
 | File | What it is |
 |---|---|
 | `SKILL.md` | an ordinary Agent Skill: name, description, the actions. A harness that knows nothing of System 1 still loads it |
-| `system1.yaml` | the standard's manifest: a `next-action` question observer, and one policy per action with its risk (`contract.effects`). Under `x-s1pair` it holds what the standard has no field for yet: the instructions, the gate, the parameters, the pins |
+| `system1.yaml` | the standard's manifest: a `next-action` question observer, and one policy per action with its risk (`contract.effects`). Under `x-cascode` it holds what the standard has no field for yet: the instructions, the gate, the parameters, the pins |
 | `observers/state.py` | turns `raw()` into the state the decision model sees. The scaffold's version passes an observation-shaped `raw()` straight through |
-| `observers/next-action.s1pair.yaml` | says the harness answers the question (the standard's backend slot) |
+| `observers/next-action.cascode.yaml` | says the harness answers the question (the standard's backend slot) |
 | `scripts/act.py` | the policy executable: returns the decided call. Your application executes it |
 | `triggers.yaml` | where the skill applies: this environment |
 | `evals/cases.jsonl` | 23 eval cases generated from the oracle: the right first step, at least 4 must-refuse, 3 anti-trigger |
 
 Read them. They're a starting point. The parts that carry judgment are the instructions and the observer. Every
 file is pinned to this `SKILL.md`: after an edit the skill reads as stale and won't run live until you review it
-and run `s1pair pin skills/ticket-router`.
+and run `cascode pin skills/ticket-router`.
 
 The standard's own checker accepts the skill (`python -m system1 conform skills/ticket-router` in a system1-skills
 checkout reports L0).
@@ -89,7 +89,7 @@ confidence carries information but overlaps: right answers come in between 0.55 
 and 0.9.
 
 ```sh
-.venv/bin/s1pair run --arm s1_only --skill skills/ticket-router --seeds 0-199 --policy noisy --out runs/tt-uncalibrated
+.venv/bin/cascode run --arm s1_only --skill skills/ticket-router --seeds 0-199 --policy noisy --out runs/tt-uncalibrated
 ```
 
 Before it runs, the runner checks the skill against six contract tests. It then succeeds on 164 of 200 tickets
@@ -101,9 +101,9 @@ default threshold.
 Run on separate *dev* seeds, label every step with the oracle, and fit a calibration:
 
 ```sh
-.venv/bin/s1pair run --arm s1_only --skill skills/ticket-router --seeds 1000-4999 --workers 4 --policy noisy --out runs/tt-dev
-.venv/bin/s1pair label --skill skills/ticket-router runs/tt-dev
-.venv/bin/s1pair calibrate --skill skills/ticket-router runs/tt-dev
+.venv/bin/cascode run --arm s1_only --skill skills/ticket-router --seeds 1000-4999 --workers 4 --policy noisy --out runs/tt-dev
+.venv/bin/cascode label --skill skills/ticket-router runs/tt-dev
+.venv/bin/cascode calibrate --skill skills/ticket-router runs/tt-dev
 ```
 
 `calibration.json` now holds a threshold for each risk level. The threshold is a guarantee measured on
@@ -122,8 +122,8 @@ Two things to know:
 ## 6. Run it calibrated, alone and with System 2
 
 ```sh
-.venv/bin/s1pair run --arm s1_only   --skill skills/ticket-router --seeds 0-199 --policy noisy --out runs/tt-calibrated
-.venv/bin/s1pair run --arm pair_step --skill skills/ticket-router --seeds 0-199 --policy noisy --out runs/tt-pair
+.venv/bin/cascode run --arm s1_only   --skill skills/ticket-router --seeds 0-199 --policy noisy --out runs/tt-calibrated
+.venv/bin/cascode run --arm pair_step --skill skills/ticket-router --seeds 0-199 --policy noisy --out runs/tt-pair
 ```
 
 | Run | Success | Wrong routes executed |
@@ -143,7 +143,7 @@ System 2.
 
 ```sh
 MODEL=<models>/pplx-decider-flash-v1.3-v4-noncausal-Q8_0.gguf scripts/serve-decider.sh &
-.venv/bin/s1pair run --arm pair_step --live --skill skills/ticket-router \
+.venv/bin/cascode run --arm pair_step --live --skill skills/ticket-router \
   --s1-wire systemone --s1-model http://127.0.0.1:8092 --s2-model claude-code/haiku --env-file .env \
   --seeds 1000-1999 --out runs/tt-live-dev
 ```
@@ -157,7 +157,7 @@ Your application can ask for decisions itself instead of letting the runner driv
 decision model from step 7 running:
 
 ```sh
-.venv/bin/s1pair serve --skill skills/ticket-router --arm s1_only      # add --s2-model ... for the pair
+.venv/bin/cascode serve --skill skills/ticket-router --arm s1_only      # add --s2-model ... for the pair
 curl -s localhost:8095/v1/s1/decide -H 'content-type: application/json' -d '{
   "goal": "Route ticket T-1 to the team that can resolve it.",
   "raw": {"text": "Ticket T-1 (email): I was charged twice.", "fields": {"ticket_id": "T-1", "status": "open"},
@@ -167,7 +167,7 @@ curl -s localhost:8095/v1/s1/decide -H 'content-type: application/json' -d '{
 The reply says who decided (`s1` or `s2`), the action and its confidence, or `held` when a person should
 decide. The service only decides; your application acts. Post what turned out to be right to `/v1/s1/outcome`.
 Those outcomes become labels, so a skill in production keeps measuring itself. An agent can do the same over MCP:
-`s1pair mcp --skills skills` offers `decide`, `record_outcome` and `refit`.
+`cascode mcp --skills skills` offers `decide`, `record_outcome` and `refit`.
 
 ## Where next
 

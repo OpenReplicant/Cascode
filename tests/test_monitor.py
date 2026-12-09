@@ -1,8 +1,8 @@
 """The run monitor (experiment/monitor.py): signatures from traces only, and an early stop on systematic failure."""
 import json
 
-from s1pair.experiment.monitor import RunMonitor
-from s1pair.experiment.runner import run_arm
+from cascode.experiment.monitor import RunMonitor
+from cascode.experiment.runner import run_arm
 
 
 def trace(rid, reason, status="incomplete", steps=(), error=None):
@@ -57,7 +57,7 @@ def _events(path):
 
 def test_the_two_bugs_of_2026_12_08_become_events(tmp_path):
     import pytest
-    from s1pair.contracts.models import Run as C0Run
+    from cascode.contracts.models import Run as C0Run
     m = RunMonitor(tmp_path, echo=False, context={"entity": "component:tau2-retail-skill", "cell": "tau2-retail-skill"})
     # (b) System 2 read precondition keys as parameters
     for rid, keys in (("a", "['requires__confirmed', 'requires__order_ok']"), ("b", "['requires__confirmed']")):
@@ -90,7 +90,7 @@ def test_runner_names_the_skill_cell_in_its_events(tmp_path):
 
 
 def test_a_harness_error_event_holds_no_input_values(tmp_path):
-    from s1pair.contracts.models import Run as C0Run
+    from cascode.contracts.models import Run as C0Run
     m = RunMonitor(tmp_path, echo=False)
     try:
         C0Run.model_validate({"run_id": "secret-value-xyz"})

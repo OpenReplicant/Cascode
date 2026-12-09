@@ -2,7 +2,7 @@
 
 Written here, not in `../system1-skills`, because that repository had uncommitted work in progress when this was
 written. For its owner to accept, change or reject. Each comes from running standard skills in this harness
-(`s1pair/skill/standard.py`, `tests/test_standard.py`).
+(`cascode/skill/standard.py`, `tests/test_standard.py`).
 
 **What was done.** The standard v0 layout (`SKILL.md` + `system1.yaml`) is now the harness's only skill format;
 its own older layout is gone. The order desk, BabyAI and doclabel skills, converted, ran step for step exactly as
@@ -13,7 +13,7 @@ the originals (actions, parameters, gate verdicts, states) before the old layout
 
 The harness answers the `next-action` question; the reference runner has no `.py` adapter for it, so it proposes
 nothing (standard section 4). L1 needs a vector expecting each policy, which that runner will never produce.
-**Proposal:** let a vector name the backend it is for (`"backend": "s1pair"`), and let `conform` count a policy as
+**Proposal:** let a vector name the backend it is for (`"backend": "cascode"`), and let `conform` count a policy as
 covered by a vector for another backend, reported as such. Or define L1 per backend.
 
 ## 2. Risk names
@@ -42,12 +42,12 @@ pure layout change.
 ## 5. Pins
 
 The standard records no approval and pins nothing (section 4). The harness pins SKILL.md and every file by
-sha256 under `x-s1pair.pins`, and refuses to run a stale skill live. **Proposal:** a standard `pins` block with the
+sha256 under `x-cascode.pins`, and refuses to run a stale skill live. **Proposal:** a standard `pins` block with the
 same shape. `check` reports stale files; nothing automatic beyond that.
 
 ## 6. Parameters
 
 A standard policy returns calls with arguments, but the manifest cannot say where an argument's value comes from.
 The harness asks a typed question per parameter, with options taken from the observation's candidates
-(`x-s1pair.actions.<a>.params.<p>.from`). **Proposal:** `policies.<p>.contract.params`, naming each argument and its
+(`x-cascode.actions.<a>.params.<p>.from`). **Proposal:** `policies.<p>.contract.params`, naming each argument and its
 source.

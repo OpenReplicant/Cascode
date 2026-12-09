@@ -1,6 +1,6 @@
 {
  "env_id": "doclabel",
- "source": "s1pair/envs/doclabel.py (2026-12-06): give one candidate span a type from the ontology, or not_an_entity (offered among the types)",
+ "source": "cascode/envs/doclabel.py (2026-12-06): give one candidate span a type from the ontology, or not_an_entity (offered among the types)",
  "actions": {
   "set_type": {
    "params": [

@@ -20,7 +20,7 @@ observers:
         drop: drop the object that you are holding
         toggle: manipulate the object in front of you
     adapters:
-      s1pair: observers/next-action.s1pair.yaml
+      cascode: observers/next-action.cascode.yaml
 policies:
   turn_left:
     when:
@@ -91,7 +91,7 @@ policies:
 guards:
   effect_allowlist: true
 fallback: model
-x-s1pair:
+x-cascode:
   spec: 0-draft
   config_version: 1
   instructions: 'You are an agent playing a simple navigation game. Your goal is the mission. Actions: turn_left
@@ -125,7 +125,7 @@ x-s1pair:
   environments:
   - id: babyai
     kind: harness-builtin
-    ref: s1pair.envs.babyai.BabyAIEnv
+    ref: cascode.envs.babyai.BabyAIEnv
   state_observer: observers/state.py
   triggers: triggers.yaml
   evals: evals/cases.jsonl
@@ -133,7 +133,7 @@ x-s1pair:
     skill_md_sha256: 8dedc7e273ba4d6c1c6bcc75387e4a6db2acf7e3dfeb7d2ceb1cc24956a801ba
     files:
       evals/cases.jsonl: 304d13d3d152ffd6dd9921299368e24091c8fae4a20a69e9364399f9af0b2147
-      observers/next-action.s1pair.yaml: e5ebda824d6ebd43ffe16bb78a6897662f7487c94b033297a29480e07312d262
+      observers/next-action.cascode.yaml: 30aac240953d0a706132bf11b2381d7e933246551b087211acdf655ed01551c8
       observers/state.py: 8e8b250f22417e3c87fba7a5759c4670a434b198b58ae6f6fa8ff8ff135ec70b
       scripts/act.py: eedddfd87869553b243af3f1c472b10a3f79fcba6c1de4e6eb582e543de04615
       triggers.yaml: b7752915bd04317f005ec5bd3d456ef25d038bcb5cda1ce9d7b13d43dbeab671

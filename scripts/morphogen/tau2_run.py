@@ -1,13 +1,13 @@
 """Morphogen workload for the `tau2-retail-pair` cell, live: the pair (System 1 the local decider, System 2 from
-S1PAIR_S2_MODEL) on every seed in MORPHOGEN_INPUTS/seeds.json (unset: the 74 train tasks, seeds 1000-1073).
+CASCODE_S2_MODEL) on every seed in MORPHOGEN_INPUTS/seeds.json (unset: the 74 train tasks, seeds 1000-1073).
 
 The run never reports a reward. For each seed it prints τ²'s own record of the conversation with the reward
-removed (S1PAIR_TAU2_SIMS, envs/tau2_retail.py); the scorer (tau2_score.py, from the base) replays it in τ²'s
+removed (CASCODE_TAU2_SIMS, envs/tau2_retail.py); the scorer (tau2_score.py, from the base) replays it in τ²'s
 evaluator. One JSON line per seed {"case", "group", "seed", "simulation"} or {"case", "group", "status": "no_run",
 "error"}, then {"seeds": n} (Morphogen drops the last JSON line).
 
-Settings, from the operator's env file: S1PAIR_DECIDER_URL (default http://127.0.0.1:8092), S1PAIR_S2_MODEL
-(default nvidia_nim/... as the τ² runs use), and the NIM key; offline tests set S1PAIR_TAU2_OFFLINE=1 (recorded
+Settings, from the operator's env file: CASCODE_DECIDER_URL (default http://127.0.0.1:8092), CASCODE_S2_MODEL
+(default nvidia_nim/... as the τ² runs use), and the NIM key; offline tests set CASCODE_TAU2_OFFLINE=1 (recorded
 System 1 and System 2, litellm's mock customer).
 """
 from __future__ import annotations
@@ -23,12 +23,12 @@ def main() -> int:
     inputs = os.environ.get("MORPHOGEN_INPUTS")
     seeds = json.loads((Path(inputs) / "seeds.json").read_text()) if inputs else list(range(1000, 1074))
     tmp = Path(tempfile.mkdtemp(prefix="tau2-run-"))
-    os.environ["S1PAIR_TAU2_SIMS"] = str(tmp / "sims")
-    from s1pair.experiment.runner import run_arm
-    offline = os.environ.get("S1PAIR_TAU2_OFFLINE") == "1"
+    os.environ["CASCODE_TAU2_SIMS"] = str(tmp / "sims")
+    from cascode.experiment.runner import run_arm
+    offline = os.environ.get("CASCODE_TAU2_OFFLINE") == "1"
     kw = {"policy": "perfect"} if offline else {
-        "live": True, "s1_wire": "systemone", "s1_model": os.environ.get("S1PAIR_DECIDER_URL", "http://127.0.0.1:8092"),
-        "s2_model": os.environ["S1PAIR_S2_MODEL"], "calibration": "auto"}
+        "live": True, "s1_wire": "systemone", "s1_model": os.environ.get("CASCODE_DECIDER_URL", "http://127.0.0.1:8092"),
+        "s2_model": os.environ["CASCODE_S2_MODEL"], "calibration": "auto"}
     for seed in seeds:
         err = ""
         try:

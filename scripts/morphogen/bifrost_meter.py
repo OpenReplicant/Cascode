@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Morphogen's meter for a bifrost gateway (draft, 2026-12-06). It is the operator's tool and runs outside the run.
 
-    bifrost_meter.py open RUN_ID    -> {"env": {"S1PAIR_GATEWAY_KEY": "<a fresh virtual key for this run>"}}
+    bifrost_meter.py open RUN_ID    -> {"env": {"CASCODE_GATEWAY_KEY": "<a fresh virtual key for this run>"}}
     bifrost_meter.py close RUN_ID   -> {"calls": n, "errors": n, "tokens": n, "cost": x, "s1_calls": n, "latency_ms": x}
 
 **Why a key per run, not a tag.** The gateway refuses calls without a key (`enforce_auth_on_inference`), so every call
@@ -15,13 +15,13 @@ is refused, not counted against the next run.
 - `errors`, `tokens` and `cost` are over System 2 only.
 
 **Settings,** from the operator's environment (Morphogen runs the meter with it):
-- `S1PAIR_METER_GATEWAY`: the admin base URL (default `http://127.0.0.1:8080`);
-- `S1PAIR_METER_ADMIN_FILE`: a file holding `user:password` for the admin API. A run never gets it;
-- `S1PAIR_METER_LOGS_DB`: the gateway's `logs.db` (the SQLite logs store), opened read-only;
-- `S1PAIR_METER_ALLOW`: JSON `{provider: [models]}` the key may use. `"*"` is not a wildcard in a key's
+- `CASCODE_METER_GATEWAY`: the admin base URL (default `http://127.0.0.1:8080`);
+- `CASCODE_METER_ADMIN_FILE`: a file holding `user:password` for the admin API. A run never gets it;
+- `CASCODE_METER_LOGS_DB`: the gateway's `logs.db` (the SQLite logs store), opened read-only;
+- `CASCODE_METER_ALLOW`: JSON `{provider: [models]}` the key may use. `"*"` is not a wildcard in a key's
   allowed models: name them, or use `regex:...`;
-- `S1PAIR_METER_S1_PROVIDER`: the provider bifrost forwards the decision server through (default `openai`);
-- `S1PAIR_METER_STATE`: where open leaves the key's id for close (default `~/.cache/s1pair-meter`).
+- `CASCODE_METER_S1_PROVIDER`: the provider bifrost forwards the decision server through (default `openai`);
+- `CASCODE_METER_STATE`: where open leaves the key's id for close (default `~/.cache/cascode-meter`).
 
 Standard library only. Verified against maximhq/bifrost:latest on 2026-12-06 (harness-spec M9 step 3 item 15).
 """
@@ -39,12 +39,12 @@ from pathlib import Path
 
 
 def _settings() -> dict:
-    return {"gateway": os.environ.get("S1PAIR_METER_GATEWAY", "http://127.0.0.1:8080").rstrip("/"),
-            "admin": Path(os.environ["S1PAIR_METER_ADMIN_FILE"]).read_text().strip(),
-            "logs": os.environ["S1PAIR_METER_LOGS_DB"],
-            "allow": json.loads(os.environ.get("S1PAIR_METER_ALLOW") or "{}"),
-            "s1": os.environ.get("S1PAIR_METER_S1_PROVIDER", "openai"),
-            "state": Path(os.environ.get("S1PAIR_METER_STATE") or Path.home() / ".cache" / "s1pair-meter")}
+    return {"gateway": os.environ.get("CASCODE_METER_GATEWAY", "http://127.0.0.1:8080").rstrip("/"),
+            "admin": Path(os.environ["CASCODE_METER_ADMIN_FILE"]).read_text().strip(),
+            "logs": os.environ["CASCODE_METER_LOGS_DB"],
+            "allow": json.loads(os.environ.get("CASCODE_METER_ALLOW") or "{}"),
+            "s1": os.environ.get("CASCODE_METER_S1_PROVIDER", "openai"),
+            "state": Path(os.environ.get("CASCODE_METER_STATE") or Path.home() / ".cache" / "cascode-meter")}
 
 
 def _api(s: dict, method: str, path: str, body: dict | None = None) -> dict:
@@ -65,14 +65,14 @@ def _name(run_id: str) -> str:
 def open_run(run_id: str) -> dict:
     s = _settings()
     if not s["allow"]:
-        raise SystemExit("S1PAIR_METER_ALLOW names no provider: a key that allows nothing would refuse every call")
+        raise SystemExit("CASCODE_METER_ALLOW names no provider: a key that allows nothing would refuse every call")
     vk = _api(s, "POST", "/api/governance/virtual-keys", {
-        "name": _name(run_id), "description": "one judged run, counted by s1pair's bifrost meter", "is_active": True,
+        "name": _name(run_id), "description": "one judged run, counted by cascode's bifrost meter", "is_active": True,
         "provider_configs": [{"provider": p, "allowed_models": list(m), "key_ids": ["*"]} for p, m in s["allow"].items()],
     })["virtual_key"]
     s["state"].mkdir(parents=True, exist_ok=True)
     (s["state"] / f"{run_id}.json").write_text(json.dumps({"id": vk["id"], "name": vk["name"]}))
-    return {"env": {"S1PAIR_GATEWAY_KEY": vk["value"]}}
+    return {"env": {"CASCODE_GATEWAY_KEY": vk["value"]}}
 
 
 def _count(s: dict, name: str) -> tuple:

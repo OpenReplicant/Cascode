@@ -5,10 +5,10 @@ import random
 
 import pytest
 
-from s1pair.calibration.fit import NEVER
-from s1pair.calibration.record import build, decisions_from_file, fold_of, held_back_bound
-from s1pair.cli import main
-from s1pair.contracts.models import BoundTo, Calibration
+from cascode.calibration.fit import NEVER
+from cascode.calibration.record import build, decisions_from_file, fold_of, held_back_bound
+from cascode.cli import main
+from cascode.contracts.models import BoundTo, Calibration
 
 BOUND = {"binding": "systemone", "model": "local/flash", "config_version": 1, "config_sha256": "c" * 64,
          "observer_sha256": None, "skill_md_sha256": "s" * 64}

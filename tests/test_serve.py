@@ -3,9 +3,9 @@ import json
 
 import pytest
 
-from s1pair.core import RecordedDecider
-from s1pair.s2.client import ScriptedSystem2
-from s1pair.serve import DecisionService, RequestError, app
+from cascode.core import RecordedDecider
+from cascode.s2.client import ScriptedSystem2
+from cascode.serve import DecisionService, RequestError, app
 
 SPAN = {"doc_id": "d1", "line_no": 0, "line": "The clerk receives the order form.", "start": 4, "end": 9}
 
@@ -71,7 +71,7 @@ def test_outcome_labels_system1s_own_answer_for_the_next_fit(make):
     line = svc.outcome({"episode_id": "e4", "label_source": "human", "label": "wrong"})
     rows = [json.loads(x) for x in (svc.out / "decisions.jsonl").read_text().splitlines()]
     assert [r["label"] for r in rows] == ["optimal", "wrong"]
-    from s1pair.calibration import decisions_from_file
+    from cascode.calibration import decisions_from_file
     fit_rows, counts = decisions_from_file(svc.out / "decisions.jsonl")
     assert len(fit_rows) == 2
 

@@ -2,12 +2,12 @@
 action routes the step to System 2, whose text is checked for type and length only."""
 import pytest
 
-from s1pair.contracts import HandoffPacket, Run
-from s1pair.core import ActionSpace, Environment, Observation, RecordedDecider, Result
-from s1pair.core.actions import ActionSpaceError
-from s1pair.experiment.policies import _fill, choice_answer
-from s1pair.loop.controller import EpisodeInfo, PairController
-from s1pair.s2.client import ScriptedSystem2
+from cascode.contracts import HandoffPacket, Run
+from cascode.core import ActionSpace, Environment, Observation, RecordedDecider, Result
+from cascode.core.actions import ActionSpaceError
+from cascode.experiment.policies import _fill, choice_answer
+from cascode.loop.controller import EpisodeInfo, PairController
+from cascode.s2.client import ScriptedSystem2
 
 SPACE = {"actions": {
     "respond": {"description": "Reply to the customer.", "risk": "read",
@@ -85,15 +85,15 @@ def test_bad_text_from_system_2_is_invalid(text):
 
 
 def test_system_2_replies_with_question_keys_or_raw_newlines_are_read():
-    from s1pair.bindings.chat_decision import _extract_json
-    from s1pair.s2.client import finish_response
+    from cascode.bindings.chat_decision import _extract_json
+    from cascode.s2.client import finish_response
     d = _extract_json('{"mode": "step", "action": "respond", "params": {"respond__text": "Hi.\nBye."}, "why": ""}')
     out = finish_response(d, {"handoff_id": "h"}, usage={}, model="m", latency_ms=1)
     assert out["params"] == {"text": "Hi.\nBye."}
 
 
 def test_two_objects_in_a_reply_read_the_first():
-    from s1pair.bindings.chat_decision import _extract_json
+    from cascode.bindings.chat_decision import _extract_json
     assert _extract_json('{"mode": "step", "action": "a"}\n{"mode": "stop"}') == {"mode": "step", "action": "a"}
 
 
@@ -113,7 +113,7 @@ def test_text_system_2_writes_does_not_use_up_the_handoff_budget():
 
 
 def test_system_1_keeps_the_latest_turns_and_system_2_sees_them_all():
-    from s1pair.core import StateEncoder
+    from cascode.core import StateEncoder
     obs = Observation(text="first turn " + "x" * 5000 + " latest turn", fields={}, candidates={})
     s1 = StateEncoder(budget_tokens=300, history_steps=0, keep="tail", summary_max=500).encode("g", obs, [])
     assert s1.state["observation"]["summary"].endswith("latest turn") and "first turn" not in s1.state["observation"]["summary"]

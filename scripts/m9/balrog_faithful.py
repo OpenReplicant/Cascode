@@ -1,12 +1,12 @@
-"""BALROG's naive agent on BabyAI with a Claude model on the user's plan (s1pair/experiment/balrog_naive.py).
+"""BALROG's naive agent on BabyAI with a Claude model on the user's plan (cascode/experiment/balrog_naive.py).
 
     .venv/bin/python scripts/m9/balrog_faithful.py --model haiku --seeds 0-49 --workers 2 --out runs/m9-balrog-faithful-haiku --env-file .env
 """
 import argparse
 import json
 
-from s1pair.experiment.balrog_naive import claude_code_generate, run
-from s1pair.experiment.runner import load_env_file, parse_seeds
+from cascode.experiment.balrog_naive import claude_code_generate, run
+from cascode.experiment.runner import load_env_file, parse_seeds
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--model", default="haiku")

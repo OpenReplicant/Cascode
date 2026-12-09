@@ -6,10 +6,10 @@ import pytest
 
 pytest.importorskip("tau2")
 
-from s1pair.envs.tau2_retail import Tau2Retail, gold_actions, harvest, task_for_seed, tool_call  # noqa: E402
-from s1pair.evaluator.tau2_labeler import Tau2Labeler  # noqa: E402
-from s1pair.experiment.runner import run_arm  # noqa: E402
-from s1pair.skill.loader import load  # noqa: E402
+from cascode.envs.tau2_retail import Tau2Retail, gold_actions, harvest, task_for_seed, tool_call  # noqa: E402
+from cascode.evaluator.tau2_labeler import Tau2Labeler  # noqa: E402
+from cascode.experiment.runner import run_arm  # noqa: E402
+from cascode.skill.loader import load  # noqa: E402
 
 SKILL = Path(__file__).resolve().parents[1] / "skills" / "tau2-retail"
 MOCK = "Hi, I need help with order #W2378156."
@@ -17,7 +17,7 @@ MOCK = "Hi, I need help with order #W2378156."
 
 @pytest.fixture
 def mock_customer(monkeypatch):
-    monkeypatch.setenv("S1PAIR_TAU2_USER_MOCK", MOCK)
+    monkeypatch.setenv("CASCODE_TAU2_USER_MOCK", MOCK)
 
 
 def test_seeds_split_train_and_test():

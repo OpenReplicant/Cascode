@@ -1,12 +1,12 @@
 """Morphogen scorer for the `tau2-retail-pair` cell. Runs from the base, with an interpreter that has tau2-bench
-(`"${S1PAIR_TAU2_PYTHON:-python3}"`, from the operator's environment) and imports nothing from the harness.
+(`"${CASCODE_TAU2_PYTHON:-python3}"`, from the operator's environment) and imports nothing from the harness.
 
 MORPHOGEN_PRIVATE (verdicts) or the search directory (probes) holds cases.json: the seeds (as strings) this split
 expects. For each, it rebuilds τ²'s SimulationRun from the workload's line, looks the task up itself (seed 1000+ is
 train task (seed-1000) mod 74, below 1000 the test task seed mod 40, as envs/tau2_retail.py maps them), and asks
 τ²'s evaluator for the reward with strict replay: the tool calls are run again on a fresh database, so a forged or
 edited record cannot score more than its calls earn. solved = 1 when reward > 0; a missing seed counts as 0.
-τ²'s own judges (NL assertions, communicate) run on a NIM model (`S1PAIR_TAU2_JUDGE`; needs NVIDIA_API_KEY in the
+τ²'s own judges (NL assertions, communicate) run on a NIM model (`CASCODE_TAU2_JUDGE`; needs NVIDIA_API_KEY in the
 judge's environment): the user's choice, 2026-12-08 (tau2-retail Changes 20).
 
 Last line: {"solved": mean, "cases_seen", "cases_expected", "per_case": {seed: {"group", "solved"}}}.
@@ -28,10 +28,10 @@ def task_of(seed: int, tasks: dict):
 
 def configure_judges():
     """τ²'s judges on the model the run used (envs/tau2_retail.py `configure_judges`, kept equal by a test):
-    S1PAIR_TAU2_JUDGE, default NIM inkling-2-small; the NL-assertion judge by its module constants."""
+    CASCODE_TAU2_JUDGE, default NIM inkling-2-small; the NL-assertion judge by its module constants."""
     from tau2.data_model.semantic_communication import CommunicateScoring, SemanticCommunicateSettings
     import tau2.evaluator.evaluator_nl_assertions as nl
-    m = os.environ.get("S1PAIR_TAU2_JUDGE", "nvidia_nim/thinkingmachines/inkling-2-small")
+    m = os.environ.get("CASCODE_TAU2_JUDGE", "nvidia_nim/thinkingmachines/inkling-2-small")
     if m.startswith("nvidia_nim/") and not os.environ.get("NVIDIA_NIM_API_KEY") and os.environ.get("NVIDIA_API_KEY"):
         os.environ["NVIDIA_NIM_API_KEY"] = os.environ["NVIDIA_API_KEY"]
     nl.DEFAULT_LLM_NL_ASSERTIONS = m

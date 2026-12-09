@@ -32,7 +32,7 @@ import httpx
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from s1pair.calibration.fit import isotonic, wilson_upper   # noqa: E402
+from cascode.calibration.fit import isotonic, wilson_upper   # noqa: E402
 
 NIM_CHAT = "https://integrate.api.nvidia.com/v1/chat/completions"
 NONE = "not_an_entity"

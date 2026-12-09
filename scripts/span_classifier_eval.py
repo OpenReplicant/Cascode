@@ -28,16 +28,16 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from s1pair.backends import span_classifier as sc          # noqa: E402
-from s1pair.calibration.fit import choose_threshold, isotonic, wilson_upper   # noqa: E402
-from s1pair.calibration.record import NEVER, held_back_bound   # noqa: E402
+from cascode.backends import span_classifier as sc          # noqa: E402
+from cascode.calibration.fit import choose_threshold, isotonic, wilson_upper   # noqa: E402
+from cascode.calibration.record import NEVER, held_back_bound   # noqa: E402
 
 
 def load_split(data: Path, split: str) -> list[dict]:
-    os.environ.update(S1PAIR_DOCLABEL_CORPUS=str(data / "doclabel" / f"corpus-{split}.jsonl"),
-                      S1PAIR_DOCLABEL_ONTOLOGY=str(data / "doclabel" / "ontology.json"),
-                      S1PAIR_DOCLABEL_GOLD=str(data / "doclabel" / "gold.jsonl"))
-    from s1pair.envs import doclabel
+    os.environ.update(CASCODE_DOCLABEL_CORPUS=str(data / "doclabel" / f"corpus-{split}.jsonl"),
+                      CASCODE_DOCLABEL_ONTOLOGY=str(data / "doclabel" / "ontology.json"),
+                      CASCODE_DOCLABEL_GOLD=str(data / "doclabel" / "gold.jsonl"))
+    from cascode.envs import doclabel
     items = [dict(it) for it in doclabel.corpus_items()]
     raw = {}
     for line in open(data / "doclabel" / f"corpus-{split}.jsonl"):

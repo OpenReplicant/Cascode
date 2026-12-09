@@ -1,7 +1,7 @@
-# Cascode (the Dual-Process Harness, s1pair)
+# Cascode (the Dual-Process Harness, cascode)
 
 Name decided by the user on 2026-12-08: **Cascode** (a cascode is a two-stage amplifier, a fast stage feeding
-a stable one; also cascade + code). Repository, package and CLI still use the old names until renamed.
+a stable one; also cascade + code). Package, CLI, settings (`CASCODE_*`) and skill keys were renamed on 2026-12-08 (a hard cut, no aliases); the folder keeps its old name.
 
 Design lives in `s1-specs/` (README, contracts, harness-spec, skill-spec, research-world-modeler).
 The original design is `s1-specs-bundle.zip`; each spec ends with "Changes" sections recording what
@@ -14,12 +14,12 @@ building and measuring changed. Run instructions and results: `README.md`.
 - The run monitor writes `event.v1` lines to `<run>/events.jsonl`; `morphogen improve --events FILE --rules
   docs/integrations/morphogen-events-rules.yaml` routes them to a cell and, where the cell approves `worker`, an
   agent writes the fix, a probe checks it, the judge rules. Merging stays the user's.
-- Judged cells in `catalog-info.yaml`: `doclabel-skill`, `s1pair-harness` (offline BabyAI health; passed a
+- Judged cells in `catalog-info.yaml`: `doclabel-skill`, `cascode-harness` (offline BabyAI health; passed a
   worker fix on 40 held-out seeds, failed it on 10), `tau2-retail-skill` (live; the reward is replayed by τ²'s own
   evaluator in `scripts/morphogen/tau2_score.py`). Held-out sets and `run.env` live in
-  `~/.local/share/s1pair-morphogen/` and the git-ignored `morphogen.local.yaml`.
+  `~/.local/share/cascode-morphogen/` and the git-ignored `morphogen.local.yaml`.
 - Live runs without the bifrost gateway (no key available): stop `substrate-decider-1` (`podman stop`), serve the
-  decider directly on 8092, and restore the container afterwards. Export `S1PAIR_TAU2_PYTHON` for the τ² scorer.
+  decider directly on 8092, and restore the container afterwards. Export `CASCODE_TAU2_PYTHON` for the τ² scorer.
 - Next: the base's τ² solved rate (first measure); System 1 choosing a write before the confirmation turn (tau2-retail Changes 18).
 
 History, M0 onward: M0-M4 offline, M3 trust, live calibration, M4 pilot. Local Flash v1.3 served correctly scores
@@ -27,14 +27,14 @@ History, M0 onward: M0-M4 offline, M3 trust, live calibration, M4 pilot. Local F
 (from BALROG). The decisions and the verified API are in harness-spec "Changes on 2026-12-03 (M9
 decided ...)". Build in this order:
 
-1. ~~Environment adapter~~ done: `s1pair/envs/babyai.py` (extra `babyai`, runs in the project venv on
-   3.12) and the search oracle `s1pair/evaluator/babyai_oracle.py`, 50/50 test seeds solved. See
+1. ~~Environment adapter~~ done: `cascode/envs/babyai.py` (extra `babyai`, runs in the project venv on
+   3.12) and the search oracle `cascode/evaluator/babyai_oracle.py`, 50/50 test seeds solved. See
    harness-spec "Changes on 2026-12-03 (M9 step 1 ...)" (BALROG uses `num_dists: 0`; 64 or 128 steps).
-2. ~~`skills/babyai/`~~ done; runner made per-environment (`s1pair/experiment/envkit.py`). Haiku alone on test
+2. ~~`skills/babyai/`~~ done; runner made per-environment (`cascode/experiment/envkit.py`). Haiku alone on test
    seeds 0-49: `runs/m9-babyai-haiku-test`. Big picture (the user wants to build it next): `s1-specs/architecture.md`.
 3. Oracle labels by breadth-first search over `deepcopy(env.unwrapped)`. **Game label rule (decided): wrong = the step
    moves off every shortest path.** Success = reward > 0 (sealed evaluator).
-4. `s1pair watch`: the grid as text per step with actor (System 1 or System 2), confidence, hint. The user wants to watch it play.
+4. `cascode watch`: the grid as text per step with actor (System 1 or System 2), confidence, hint. The user wants to watch it play.
 5. Arms: local Flash v1.3 alone, Haiku alone, the pairs; BALROG leaderboard (balrogai.com) as reference.
 
 **The plan (2026-12-06): `s1-specs/plan.md`; its §0 (2026-12-07) sets scope: core, next, research parked.** Feedback and graders: `s1-specs/feedback.md`. This harness is the measured test bed for System 1 skills
@@ -43,7 +43,7 @@ System 2 call rate over episodes as a skill compiles itself (cascade: cache, rul
 System 2). Build order and the user's open decisions are in its sections 7-8; it overrides the list above
 where they differ.
 
-Module contracts (`s1-specs/modules.md`): `s1pair/core/` replaced SystemOneHarness, which is removed (2026-12-07;
+Module contracts (`s1-specs/modules.md`): `cascode/core/` replaced SystemOneHarness, which is removed (2026-12-07;
 frozen goldens in `tests/fixtures/parity/` remain). Next there: modules.md §9 departures, then the profile.
 
 Later (noted 2026-12-03, not now): a localhost proxy that serves Claude Code (Agent SDK, the user's plan)
@@ -60,8 +60,8 @@ Open: ε per risk level stays at the defaults for now; `p_choice` on uncalibrate
 ## Rules
 
 - Tests are offline: `.venv/bin/pytest -q` (sockets blocked, no keys; `-m "not slow"` for the quick check). Live runs are separate
-  `s1pair run --live ...` commands, never part of pytest.
-- SystemOneHarness is removed (2026-12-07). Do not reintroduce it; `s1pair/core/` is the implementation.
+  `cascode run --live ...` commands, never part of pytest.
+- SystemOneHarness is removed (2026-12-07). Do not reintroduce it; `cascode/core/` is the implementation.
 - Every result the paper may cite: run it, then `scripts/collect_results.py <run>` into `results/`, and give it a
   row in `REPRODUCE.md`. MIT licensed (the user, 2026-12-07).
 - Reward, `goal_met`, labels and eval expectations never reach a decision state, packet or prompt.

@@ -3,7 +3,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from s1pair.s2.claude_code import ClaudeCodeSystem2
+from cascode.s2.claude_code import ClaudeCodeSystem2
 
 PACKET = {"handoff_id": "r-h3", "feasible": ["pack"], "questions": {}}
 
@@ -36,7 +36,7 @@ def test_garbage_is_invalid_not_repaired():
 
 def test_session_error_is_a_provider_error():
     import pytest
-    from s1pair.core import DeciderError as ProviderError
+    from cascode.core import DeciderError as ProviderError
     with pytest.raises(ProviderError):
         ClaudeCodeSystem2("haiku", query_fn=_fake("{}", is_error=True)).respond(PACKET, "")
 
@@ -53,7 +53,7 @@ def test_options_keep_the_users_context_out(monkeypatch):
     import os
     from pathlib import Path
 
-    from s1pair.s2.claude_code import QUIET_ENV, bare_options
+    from cascode.s2.claude_code import QUIET_ENV, bare_options
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "t")
     o = bare_options("", "haiku")
     assert all(o.env[k] == v for k, v in QUIET_ENV.items())
@@ -66,14 +66,14 @@ def test_options_keep_the_users_context_out(monkeypatch):
 
 
 def test_options_need_a_plan_token(monkeypatch):
-    from s1pair.s2.claude_code import bare_options
+    from cascode.s2.claude_code import bare_options
     monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
     with pytest.raises(RuntimeError, match="claude setup-token"):
         bare_options("", "haiku")
 
 
 def test_hint_reply_and_the_prompt_says_how():
-    from s1pair.s2.client import SYSTEM
+    from cascode.s2.client import SYSTEM
     assert '"mode": "hint"' in SYSTEM and "mode_requested" in SYSTEM and '"audit"' in SYSTEM
     s2 = ClaudeCodeSystem2("haiku", query_fn=_fake('{"mode":"hint","hint":"pack next","ttl_steps":2,"why":"items picked"}'))
     r = s2.respond({**PACKET, "mode_requested": "hint"}, "SKILL")
@@ -82,7 +82,7 @@ def test_hint_reply_and_the_prompt_says_how():
 
 def test_thinking_option_keeps_only_thinking(monkeypatch):
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "x")
-    from s1pair.s2.claude_code import QUIET_ENV, ClaudeCodeSystem2, bare_options
+    from cascode.s2.claude_code import QUIET_ENV, ClaudeCodeSystem2, bare_options
     on = bare_options("", "haiku", thinking=True).env
     off = bare_options("", "haiku").env
     assert "CLAUDE_CODE_DISABLE_THINKING" not in on and off["CLAUDE_CODE_DISABLE_THINKING"] == "1"
@@ -95,7 +95,7 @@ def test_thinking_option_keeps_only_thinking(monkeypatch):
 
 def test_isolated_dirs_are_safe_across_worker_threads(monkeypatch):
     import threading
-    from s1pair.s2 import claude_code as cc
+    from cascode.s2 import claude_code as cc
     monkeypatch.setattr(cc, "_isolated", {})
     out, errs = [], []
 
@@ -112,7 +112,7 @@ def test_isolated_dirs_are_safe_across_worker_threads(monkeypatch):
 
 def test_one_repair_turn_fixes_an_over_long_hint_and_is_recorded():
     """BabyAI pair_hint: Haiku's hints went over 300 characters and ended 33/50 episodes (harness-spec item 19)."""
-    from s1pair.s2.claude_code import ClaudeCodeSystem2
+    from cascode.s2.claude_code import ClaudeCodeSystem2
     replies = iter(['{"mode": "hint", "hint": "' + "x" * 400 + '", "ttl_steps": 3, "why": "w"}',
                     '{"mode": "hint", "hint": "short", "ttl_steps": 3, "why": "w"}'])
     prompts = []
@@ -129,7 +129,7 @@ def test_one_repair_turn_fixes_an_over_long_hint_and_is_recorded():
 
 
 def test_repair_can_be_turned_off_and_a_second_invalid_reply_stays_invalid():
-    from s1pair.s2.claude_code import ClaudeCodeSystem2
+    from cascode.s2.claude_code import ClaudeCodeSystem2
     long = '{"mode": "hint", "hint": "' + "x" * 400 + '", "ttl_steps": 3, "why": "w"}'
     calls = []
 

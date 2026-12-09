@@ -7,7 +7,7 @@ license: MIT
 metadata:
   system1-spec: v0
   system1-manifest: system1.yaml
-  author: s1pair new-skill
+  author: cascode new-skill
 ---
 
 # τ² retail

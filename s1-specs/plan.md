@@ -17,7 +17,7 @@ public benchmarks. The grader it is calibrated against is declared and bound (fe
 | Tier | What | Where |
 |---|---|---|
 | **Core: the paper needs it** | runner, gate, calibration, sealing (done); the standard layout (done); a second public environment; the first cheap tiers (exact cache, kNN) for the headline curve; graders bound to calibrations | §7 steps 2 and 7, feedback.md §4.1 |
-| **Next: after the paper's runs** | `s1pair distill` (an existing `SKILL.md` to a System 1 skill); counterfactual replay as a labeller; the adversary contract for Morphogen; the cost model and the front | feedback.md §4.2-4.3, §2d steps 1-2 |
+| **Next: after the paper's runs** | `cascode distill` (an existing `SKILL.md` to a System 1 skill); counterfactual replay as a labeller; the adversary contract for Morphogen; the cost model and the front | feedback.md §4.2-4.3, §2d steps 1-2 |
 | **Research, parked** | situations (§2a), searching over backends (§2c), RL backends, MORL and embedding progress (§2d beyond steps 1-2), System 2 artifacts (§2e), graph reasoning, the world modeler, voice and turn-taking (§7a), TextWorld, the browser task | each section keeps its notes; none is built until a core result asks for it |
 
 **The second environment, decided 2026-12-07 (the user):** τ² retail first, with a NIM model (design:
@@ -61,10 +61,10 @@ the standard says it lacks, each of which the harness already has in some form:
 
 | The standard says (standard.md section 4) | The harness has |
 |---|---|
-| "Confidence is whatever the observer reports; nothing calibrates it" | `s1pair/calibration/`, fitted on labelled dev runs, bound to the model |
+| "Confidence is whatever the observer reports; nothing calibrates it" | `cascode/calibration/`, fitted on labelled dev runs, bound to the model |
 | "No typed reason (no match, tie, low confidence) is given" | the gate's verdict: `run / refused / finish / escalate` with the weakest judgment |
 | Effect `risk` is a note; nothing enforces it | risk levels per action, thresholds per risk, host-owned floors |
-| "No sandbox" | `s1pair/sandbox` for observers |
+| "No sandbox" | `cascode/sandbox` for observers |
 | "Nothing records approval or pins files, models or server settings" | manifest hashes and staleness (frozen scope, section 7) |
 | L1 shows only the author's own vectors pass | sealed evaluators, oracle labels, held-out seeds, off-the-shelf benchmarks |
 
@@ -317,14 +317,14 @@ keyboard"?), another by a decision model or a classifier, and the rest stay with
   harness-spec item 32), QA-Emb (questions as features), §2a's compile rule (a question is compiled when its answers
   are consistent and graded right), and the split mode (a question whose answers vary splits the situation).
 - **Skill triggering without relying on the LLM** (the user, 2026-12-08; trigger layer 3 unfrozen). Stage 1, built:
-  a Claude Code `UserPromptSubmit` hook in the plugin (`s1pair hook`, `plugin/hooks/hooks.json`) adds every skill and
+  a Claude Code `UserPromptSubmit` hook in the plugin (`cascode hook`, `plugin/hooks/hooks.json`) adds every skill and
   its latest decisions with episode_ids to each prompt; files only, about 0.25 s. Stage 2 is layer 3: the decision
   model chooses which skill a message concerns, with a calibrated abstain threshold. The user's condition: calibrate
   and benchmark it against alternatives before relying on it, on published benchmarks where they exist (ask before
   downloading). Arms: no trigger (descriptions only), always inject (stage 1), keyword/BM25, embedding similarity,
   the decider with abstain. Measures: right skill chosen, false triggers on messages that need none, latency, added
   context. Plugin hooks load under graphboard's launch flags (checked by graphboard, 2026-12-08); under Substrate's
-  start.sh the hook needs S1PAIR_SKILLS/S1PAIR_STATE set (the owner's edit).
+  start.sh the hook needs CASCODE_SKILLS/CASCODE_STATE set (the owner's edit).
   **Benchmark data: MetaTool** (Huang et al., ICLR 2024; github.com/HowieHwong/MetaTool @35e81bb, **MIT**; cloned
   2026-12-08 to `../metatool-dl/src`, 45 MB, outside this repo). Tools stand in for skills (199 tool descriptions).
   Task1, whether a tool is needed: 1,040 queries, 520 positive and 520 negative (the false-trigger measure). Task2
@@ -478,7 +478,7 @@ Multi-objective RL (MORL) offers several ways to handle them:
 
 ### Reward as a module, and progress by distance (the user, 2026-12-06) [P]
 
-**Reward is tied to the environment only at its source.** A reward module (`s1pair/reward/`, not built) emits a
+**Reward is tied to the environment only at its source.** A reward module (`cascode/reward/`, not built) emits a
 vector of signals per step, from three kinds of component:
 - **native:** the environment's own reward or success, passed through, and sealed as now;
 - **observational:** computed on the observation the observer already produces, usable in any environment. Two kinds:
@@ -534,7 +534,7 @@ Three signals, only the first of which existed:
 
 | Signal | Asks | Status | Use |
 |---|---|---|---|
-| **Novelty** | have I seen a state like this? (distance to dev states) | built (M3, `s1pair/novelty.py`); not yet on τ² | gate: an unfamiliar state goes to System 2 |
+| **Novelty** | have I seen a state like this? (distance to dev states) | built (M3, `cascode/novelty.py`); not yet on τ² | gate: an unfamiliar state goes to System 2 |
 | **Surprise** (prediction error) | did what I expected happen? | first form built 2026-12-07 | gate: the outcome was not expected, so hand over; monitor: rising surprise over episodes means shift |
 | **Free energy** (active inference: surprise with an explicit model of uncertainty) | which action would most reduce my uncertainty? | not built | choose which question to ask or lookup to do next: questions as actions, closing gaps on purpose (§2c) |
 
@@ -724,7 +724,7 @@ be checked.
 - `skills/babyai` and `skills/order-desk` use the SystemOneHarness format (`system1/manifest.yaml`,
   `config.yaml`, `triggers.yaml`), which is being phased out anyway. **[D]** Convert them to standard v0
   (`system1.yaml`, `observers/`, `scripts/`, `tests/`, `cases/`) as part of that phase-out, and run them with
-  our own core (`s1pair/core/`) as the runner.
+  our own core (`cascode/core/`) as the runner.
 - Where the standard has no field for something the harness needs (calibration binding, risk enforcement,
   timing budget, environment profile, staleness pins), put it under an extension key and propose it to the
   standard with the measurement that justifies it.
@@ -891,7 +891,7 @@ and has been making sure it is good agent memory, also for this harness. Where i
   counts: the shape section 2a needs. That is a generate-side
   procedure whose output (action-effect rules) could feed controllers and preconditions; Morphogen would judge it.
 - **A shared calibration record.** Its `calibrate.py` writes `decision/1` records ("shared in shape with anything
-  else that asks a decision model") and uses this harness's method, copied from `s1pair/calibration/fit.py`
+  else that asks a decision model") and uses this harness's method, copied from `cascode/calibration/fit.py`
   (isotonic curve, widest region whose Wilson upper bound is within the target), plus one addition: the
   accepted region never reaches where the curve says the other answer is as likely. Worth taking back here,
   and agreeing one record format before either side grows.
@@ -911,7 +911,7 @@ and dev and test runs must use the same serving.
 "The harness edge" is mostly the environment. Make it pluggable, but **only along the shapes that
 off-the-shelf benchmarks already have**, so every environment arrives with its own grader.
 
-**The contract** (what `s1pair/envs/` already roughly is): `reset(seed)`, `observe() -> Observation`,
+**The contract** (what `cascode/envs/` already roughly is): `reset(seed)`, `observe() -> Observation`,
 `step(action) -> Result`, a sealed `score()`, an **episode profile** (workflow, game or realtime; what ends
 an episode; whether refusing is ever right), and optionally `snapshot()` / `restore()` for oracles.
 
@@ -954,12 +954,12 @@ Each step ends in a measurement; later steps may change with what earlier ones s
 
 1. **Finish M9 on BabyAI** with the current skill: local Flash v1.3 alone; Haiku alone **twice**, with and
    without thinking (39/50 without; the earlier 46/50 had it), and the pairs with each; BALROG as reference.
-   Measure the label rule's partial-observability error rate. `s1pair watch` with the actor per step.
+   Measure the label rule's partial-observability error rate. `cascode watch` with the actor per step.
 1b. **The situation test** of section 2a, on the dev labels from step 1.
 2. **Tier field in the trace and two cheap tiers:** an exact cache and a kNN, each a `Decider`, fed by System
    2's decisions on dev seeds only. Plot System 2 call rate and success over episodes. This is the first
    version of the headline curve.
-3. **Convert `skills/babyai` to system1-skills v0** [D] and run it through `s1pair/core` as the runner, with
+3. **Convert `skills/babyai` to system1-skills v0** [D] and run it through `cascode/core` as the runner, with
    calibration, typed reasons and risk around it. Pass `python -m system1 check` and `conform`.
 4. **Requests and the builder, one loop by hand:** the agent's requests are written to a file; Claude Code
    writes a `policy.py` or a controller (`go_to`) from them; Morphogen judges it as a cell on dev seeds;
@@ -986,7 +986,7 @@ Three outputs, each with its own home:
 |---|---|---|
 | **A paper** | this repository's write-up | skills that compile themselves behind a judge they cannot edit; System 2 call rate over episodes at fixed success on public benchmarks (BabyAI, Mario, tau2-bench); which tiers take over, and where System One models earn their place |
 | **A standard** | `../system1-skills` | what the measurements justify adding: calibration binding, typed handoff reasons, enforced risk, staleness pins, the environment profile, the judge contract |
-| **An implementation** | this repository (`s1pair/`), with Morphogen as the judge | the runner, the cascade, the gate, the environment layer, the generate loop |
+| **An implementation** | this repository (`cascode/`), with Morphogen as the judge | the runner, the cascade, the gate, the environment layer, the generate loop |
 
 The paper needs the second environment (step 6) before it is written; the standard proposals need the
 measurement behind each one.
@@ -1014,7 +1014,7 @@ Decided:
 - every call through Substrate's bifrost gateway, under a key per caller.
 
 **Build order:**
-1. **Here:** the harness as a service (`s1pair serve`: decide, outcome, health) and a container image. The same
+1. **Here:** the harness as a service (`cascode serve`: decide, outcome, health) and a container image. The same
    image serves Morphogen's Podman runs.
 2. **In Substrate, on a branch:**
    - compose services for the harness and the decider;
@@ -1032,7 +1032,7 @@ a refit is proposed and judged. The whole loop runs on free models, with every c
 
 1. Convert our skills to the system1-skills standard (section 3)? **Decided 2026-12-07 (the user): read both.**
    The harness loads standard v0 skills as well as its own layout; `new-skill` writes the standard; what the standard
-   lacks goes under `x-s1pair` and is proposed to it (`docs/integrations/standard-proposals.md`). Then the same day
+   lacks goes under `x-cascode` and is proposed to it (`docs/integrations/standard-proposals.md`). Then the same day
    (the user): the old layout is dropped; the standard is the only one, the built-in skills converted.
 2. Write episodes in OpenEnv's record format and keep an OpenEnv adapter as optional (section 6)? **Decided
    2026-12-07 (the user): yes, OpenEnv at the edge only.** Public OpenEnv environments may be used to train and test.

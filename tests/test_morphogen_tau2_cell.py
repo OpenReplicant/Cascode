@@ -1,5 +1,5 @@
 """The `tau2-retail-pair` cell's scorer (scripts/morphogen/tau2_score.py) replays τ²'s own record of a run, saved
-without its reward (envs/tau2_retail.py, S1PAIR_TAU2_SIMS), and agrees with the reward the environment reported."""
+without its reward (envs/tau2_retail.py, CASCODE_TAU2_SIMS), and agrees with the reward the environment reported."""
 import importlib.util
 import json
 from pathlib import Path
@@ -8,7 +8,7 @@ import pytest
 
 pytest.importorskip("tau2")
 
-from s1pair.experiment.runner import run_arm  # noqa: E402
+from cascode.experiment.runner import run_arm  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("tau2_score", ROOT / "scripts/morphogen/tau2_score.py")
@@ -17,16 +17,16 @@ spec.loader.exec_module(ts)
 
 
 def test_the_scorer_imports_nothing_of_the_harness():
-    assert "s1pair" not in (ROOT / "scripts/morphogen/tau2_score.py").read_text().split('"""', 2)[2]
+    assert "cascode" not in (ROOT / "scripts/morphogen/tau2_score.py").read_text().split('"""', 2)[2]
 
 
 @pytest.mark.slow
 def test_replayed_reward_matches_the_run(tmp_path, monkeypatch):
     """Gold actions then τ²'s stop: the environment's reward and the scorer's replay must agree (and be 1);
     the record with one write dropped must replay to 0."""
-    from s1pair.envs.tau2_retail import Tau2Retail, gold_actions
-    monkeypatch.setenv("S1PAIR_TAU2_USER_MOCK", "Hi, I need help with order #W2378156.")
-    monkeypatch.setenv("S1PAIR_TAU2_SIMS", str(tmp_path / "sims"))
+    from cascode.envs.tau2_retail import Tau2Retail, gold_actions
+    monkeypatch.setenv("CASCODE_TAU2_USER_MOCK", "Hi, I need help with order #W2378156.")
+    monkeypatch.setenv("CASCODE_TAU2_SIMS", str(tmp_path / "sims"))
     seed = 1000
     env = Tau2Retail(seed)
     env.reset()
@@ -54,12 +54,12 @@ def test_replayed_reward_matches_the_run(tmp_path, monkeypatch):
 
 def test_the_scorer_and_the_run_use_the_same_judges(monkeypatch):
     import tau2.evaluator.evaluator_nl_assertions as nl
-    from s1pair.envs.tau2_retail import configure_judges
+    from cascode.envs.tau2_retail import configure_judges
     for v in (None, "nvidia_nim/moonshotai/kimi-k3.1-pro"):
         if v is None:
-            monkeypatch.delenv("S1PAIR_TAU2_JUDGE", raising=False)
+            monkeypatch.delenv("CASCODE_TAU2_JUDGE", raising=False)
         else:
-            monkeypatch.setenv("S1PAIR_TAU2_JUDGE", v)
+            monkeypatch.setenv("CASCODE_TAU2_JUDGE", v)
         a = configure_judges()
         run_nl = (nl.DEFAULT_LLM_NL_ASSERTIONS, dict(nl.DEFAULT_LLM_NL_ASSERTIONS_ARGS))
         assert ts.configure_judges() == a and (nl.DEFAULT_LLM_NL_ASSERTIONS, nl.DEFAULT_LLM_NL_ASSERTIONS_ARGS) == run_nl

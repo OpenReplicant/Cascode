@@ -2,10 +2,10 @@
 import json
 
 import httpx
-from s1pair.envs.order_desk_world import FixedOrderDesk as OrderWorkflow  # noqa: E402
-from s1pair.envs.order_desk_world import action_space as _od_space  # noqa: E402
+from cascode.envs.order_desk_world import FixedOrderDesk as OrderWorkflow  # noqa: E402
+from cascode.envs.order_desk_world import action_space as _od_space  # noqa: E402
 
-from s1pair.bindings.local_logprob import LocalLogprobProvider, _letter_probs
+from cascode.bindings.local_logprob import LocalLogprobProvider, _letter_probs
 
 
 def test_letter_probs_merge_spaced_tokens_and_floor_missing_letters():

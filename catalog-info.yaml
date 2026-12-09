@@ -4,7 +4,7 @@
 apiVersion: backstage.io/v1alpha1
 kind: System
 metadata:
-  name: s1pair
+  name: cascode
   description: Dual-process harness. A fast System 1 (decision model, gate, calibration) hands off to a slower System 2.
 spec:
   owner: operator
@@ -24,11 +24,11 @@ spec:
   type: skill
   lifecycle: experimental
   owner: operator
-  system: s1pair
+  system: cascode
   providesApis: [systemone-wire]
   morphogen:
     change: skills/doclabel/**
-    run: PYTHONPATH=. "$S1PAIR_PYTHON" scripts/morphogen/doclabel_run.py
+    run: PYTHONPATH=. "$CASCODE_PYTHON" scripts/morphogen/doclabel_run.py
     score: python3 scripts/morphogen/doclabel_score.py   # the judge's code: standard library, no harness import
     better:
       held: {lower: true, min: 0.01, gain: absolute, aggregate: mean}
@@ -47,7 +47,7 @@ spec:
   owner: operator
   definition: s1-specs/contracts.md
   morphogen:
-    tests: PYTHONPATH=. "$S1PAIR_PYTHON" -m pytest -q -p no:cacheprovider tests/test_contracts_c0.py tests/test_doclabel_env.py
+    tests: PYTHONPATH=. "$CASCODE_PYTHON" -m pytest -q -p no:cacheprovider tests/test_contracts_c0.py tests/test_doclabel_env.py
 ---
 apiVersion: backstage.io/v1alpha1
 kind: Component
@@ -55,17 +55,17 @@ metadata:
   name: tau2-retail-skill
   description: >-
     System 1 skill for τ²-bench retail (skills/tau2-retail) and the System 2 client whose prompt it is read
-    through (s1pair/s2/). Judged live: the pair on fixed τ² tasks; better = more tasks solved, the reward
+    through (cascode/s2/). Judged live: the pair on fixed τ² tasks; better = more tasks solved, the reward
     recomputed by τ²'s own evaluator from the run's record (scripts/morphogen/tau2_score.py). Costs GPU and NIM time.
 spec:
   type: skill
   lifecycle: experimental
   owner: operator
-  system: s1pair
+  system: cascode
   morphogen:
-    change: [skills/tau2-retail/**, s1pair/s2/**]
-    run: PYTHONPATH=. "$S1PAIR_PYTHON" scripts/morphogen/tau2_run.py
-    score: '"${S1PAIR_TAU2_PYTHON:-python3}" scripts/morphogen/tau2_score.py'   # judge's code: tau2-bench, no harness import
+    change: [skills/tau2-retail/**, cascode/s2/**]
+    run: PYTHONPATH=. "$CASCODE_PYTHON" scripts/morphogen/tau2_run.py
+    score: '"${CASCODE_TAU2_PYTHON:-python3}" scripts/morphogen/tau2_score.py'   # judge's code: tau2-bench, no harness import
     better:
       solved: {higher: true, min: 0.05, gain: absolute, aggregate: mean}
     rounds: {warmup: 0, repeats: 1, max_repeats: 1}   # one run per task; the test is across tasks
@@ -75,7 +75,7 @@ spec:
 apiVersion: backstage.io/v1alpha1
 kind: Component
 metadata:
-  name: s1pair-harness
+  name: cascode-harness
   description: >-
     The harness code (controller, parsing, adapters, monitor). Judged offline for health: the BabyAI pair with
     recorded policies on fixed seeds, old against new; better = more episodes run to an end without the harness
@@ -84,10 +84,10 @@ spec:
   type: library
   lifecycle: experimental
   owner: operator
-  system: s1pair
+  system: cascode
   morphogen:
-    change: s1pair/**
-    run: PYTHONPATH=. "$S1PAIR_PYTHON" scripts/morphogen/harness_run.py
+    change: cascode/**
+    run: PYTHONPATH=. "$CASCODE_PYTHON" scripts/morphogen/harness_run.py
     score: python3 scripts/morphogen/harness_score.py   # the judge's code: standard library, no harness import
     better:
       completed: {higher: true, min: 0.05, gain: absolute, aggregate: mean}

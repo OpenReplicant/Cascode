@@ -36,7 +36,7 @@ System 1 should mostly take the verifiable parts: that is where calibration mean
 A skill names its feedback, so a calibration can say what it was fitted against:
 
 ```yaml
-x-s1pair:
+x-cascode:
   graders:
     - id: end-state
       kind: empirical            # empirical | preference

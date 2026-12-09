@@ -1,4 +1,4 @@
-"""Morphogen scorer for the `s1pair-harness` cell. Runs from the base, standard library only, no harness import.
+"""Morphogen scorer for the `cascode-harness` cell. Runs from the base, standard library only, no harness import.
 
 MORPHOGEN_PRIVATE (verdicts) or the search directory (probes) holds cases.json: the seeds (as strings) this split
 expects. Per case: completed = 1 when the workload printed the seed with a status other than harness_error (an

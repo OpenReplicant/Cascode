@@ -13,9 +13,9 @@ Anthropic-compatible endpoint). So the harness should reach Substrate as a **ser
   - `calibration.json`;
   - the labelled-decision and doclabel file formats (`s1-specs/doclabel-format.md`).
 - **Not stable:**
-  - the Python API (`s1pair.core`, `s1pair.loop`; module contracts in `s1-specs/modules.md`, mid-rewrite);
+  - the Python API (`cascode.core`, `cascode.loop`; module contracts in `s1-specs/modules.md`, mid-rewrite);
   - the skill format: now the system1-skills v0 layout (decided and done 2026-12-07), with harness extras under
-    `x-s1pair` that may still move as the standard adopts them.
+    `x-cascode` that may still move as the standard adopts them.
 
 ## The service Substrate would call: one decision, calibrated
 
@@ -90,7 +90,7 @@ Kinds today: `systematic` (stops a live run), `provider_error`, `s2_invalid`, `r
 Proposed additions: the run directory, the harness and skill versions (commit, pins), and a timestamp, so an event
 names exactly what was running.
 
-**In: controls** (not built; MCP tools or HTTP on `s1pair serve`):
+**In: controls** (not built; MCP tools or HTTP on `cascode serve`):
 - `run_status(run)`: episodes done, reasons so far, alerts;
 - `stop_run(run)`: stop after the episodes in flight;
 - `rerun(run, seeds, version)`: the same seeds on a given harness commit and skill pin;

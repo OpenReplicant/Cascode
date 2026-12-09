@@ -31,9 +31,9 @@ and larger environments are built by wiring the same modules together.
 | **Actuator** | `(action, params) -> payload` | turns a chosen action into what the port accepts | spec only (contract test 4) |
 | **Skill** | SKILL.md + `system1/` assets + manifest | procedural memory: how to act in a kind of world, portable between hosts | `skills/order-desk`, `skills/babyai` |
 | **System 1** | `decide(state, questions) -> probabilities` | a fast decision model choosing among offered options | Decider Flash v1.3 local, letter-logprob GGUFs |
-| **Gate** | probabilities + risk level -> run / refuse / hand off | trust: calibrated thresholds per risk level, error bounds | `s1pair/calibration/`, host policy |
+| **Gate** | probabilities + risk level -> run / refuse / hand off | trust: calibrated thresholds per risk level, error bounds | `cascode/calibration/`, host policy |
 | **System 2** | `respond(packet, skill_md) -> step / hint / stop` | slow deliberation on handoffs, hints and audits | Haiku through the Agent SDK, OpenRouter models |
-| **Evaluator** | sealed: outcomes and labels the agent never reads | the grader | `s1pair/evaluator/` |
+| **Evaluator** | sealed: outcomes and labels the agent never reads | the grader | `cascode/evaluator/` |
 | **Knowledge** | query / assert / retract, with provenance | what the agent knows about this world | missing (the user's graph agent) |
 | **Manager** | a loop over the agent as an environment | monitor, analyze, plan and execute changes to the agent | designed upstream as the **dual loop** (SystemOneHarness `docs/dual-loop.md`; run once end to end on Super Mario, 1 of 3 passes to 2 of 3 with one instruction change); its platform half lives in HarnessRouter, not in the library we pin; not wired here |
 
@@ -188,7 +188,7 @@ offline on the first try.
    decides when the episode is over. [Correction 2026-12-06: this one was not made per-environment, for either system, until
    harness-spec M9 step 3 item 7 (`EnvKit.agent_stops`).]
 
-These are now per-environment settings (`s1pair/experiment/envkit.py`, and the sealed map's `evals`).
+These are now per-environment settings (`cascode/experiment/envkit.py`, and the sealed map's `evals`).
 The lesson for the standard: **a skill needs a host-side environment profile** that declares the
 episode shape: workflow, game or realtime; whether refusal is ever correct; what ends an episode; and
 which predicates the observer must state.
@@ -302,7 +302,7 @@ judge must count it.
 **Who runs the manager.** Recommended: **a Claude Code agent, not another instance of the harness.** Its decisions
 are rare, varied and high-impact: which agent needs what, policy or swap, which executor, when to ask a person.
 That is System 2 work with no recurring volume to compile. Where its own decisions do recur (triaging incoming
-requests: route to policy or swap, pick an executor), it uses the harness **as a tool** (`s1pair mcp`), like any
+requests: route to policy or swap, pick an executor), it uses the harness **as a tool** (`cascode mcp`), like any
 other agent. That is one level of recursion, not a tower: the manager can make some decisions fast, but it does not
 run itself inside the harness. Above the manager there is only the person. The judge stays outside both.
 
@@ -347,7 +347,7 @@ matching a failure signature, by hand. That is the Monitor and Analyze of MAPE-K
 
 An edit that touches both (the view, above) counts as a skill edit: the slower, stricter path.
 
-**What was built: the Monitor** (`s1pair/experiment/monitor.py`): after each episode it checks the trace for
+**What was built: the Monitor** (`cascode/experiment/monitor.py`): after each episode it checks the trace for
 the signatures above (one non-success reason for every episode so far; provider errors; invalid System 2 replies;
 repeated calls) and writes alerts to `<run>/monitor.jsonl`. A live run stops early on a systematic failure. It reads
 traces and termination reasons only, never reward or outcomes.

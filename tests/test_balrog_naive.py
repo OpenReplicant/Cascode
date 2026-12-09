@@ -7,7 +7,7 @@ import pytest
 
 pytest.importorskip("minigrid")
 
-from s1pair.experiment import balrog_naive as bn  # noqa: E402
+from cascode.experiment import balrog_naive as bn  # noqa: E402
 
 BALROG = Path.home() / "user_data" / "envs" / "BALROG" / "balrog"
 
@@ -61,8 +61,8 @@ def test_observation_text_drops_you_see():
 
 
 def test_oracle_replies_win_and_garbage_defaults_with_feedback():
-    from s1pair.envs.babyai import ACTIONS
-    from s1pair.evaluator.babyai_oracle import plan
+    from cascode.envs.babyai import ACTIONS
+    from cascode.evaluator.babyai_oracle import plan
     names = {k: v[0] for k, v in ACTIONS.items()}
     queue = [names[a] for a in plan(0)]
     ep = bn.run_episode(0, lambda prompt: (queue.pop(0) + "\n", {}, 1))

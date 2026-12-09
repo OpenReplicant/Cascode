@@ -1,12 +1,12 @@
-"""The harness as an MCP server (s1pair/mcp_server.py), offline: a skill grown from nothing, decided, corrected, refit."""
+"""The harness as an MCP server (cascode/mcp_server.py), offline: a skill grown from nothing, decided, corrected, refit."""
 import asyncio
 import json
 
 import pytest
 
-from s1pair.core import RecordedDecider
-from s1pair.mcp_server import Harness, _write_skill, build_server
-from s1pair.s2.client import ScriptedSystem2
+from cascode.core import RecordedDecider
+from cascode.mcp_server import Harness, _write_skill, build_server
+from cascode.s2.client import ScriptedSystem2
 
 
 def policy(pick, p):

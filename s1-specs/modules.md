@@ -3,7 +3,7 @@
 Status: draft, 2026-12-03. Decided by the user the same day: SystemOneHarness is phased out, and
 these contracts replace it. They are written for this project's direction, a standard for System 1
 skills and a larger agent architecture (`architecture.md`), not for one reflex over one environment.
-Implementation: `s1pair/core/`. Tags as in the other specs.
+Implementation: `cascode/core/`. Tags as in the other specs.
 
 ## 0. How the switch happens
 
@@ -12,7 +12,7 @@ Implementation: `s1pair/core/`. Tags as in the other specs.
    dict, the decision wire's request body. Tests run both side by side while upstream is still
    installed (`tests/test_core_parity.py`). This keeps every recorded result, calibration binding and
    live-server request meaning the same thing.
-2. **Switch** every import in `s1pair/` and `tests/` to `s1pair.core`.
+2. **Switch** every import in `cascode/` and `tests/` to `cascode.core`.
 3. **Then change on purpose.** Each deliberate departure from upstream (section 9) is its own change,
    recorded in this file's Changes section, with a test that fails before it.
 4. **Remove** upstream from the runtime dependencies. It stays an optional `reference` extra for as
@@ -57,13 +57,13 @@ text_must_state: []           # predicates the observer text must state outright
 decision_budget_ms: null      # realtime: the most a decision may take before the world moves on
 ```
 
-`s1pair/experiment/envkit.py` is the first version of this. It moves into `s1pair/core/profile.py`
+`cascode/experiment/envkit.py` is the first version of this. It moves into `cascode/core/profile.py`
 with the switch.
 
 ## 3. Observer
 
 `observe(raw: dict, goal: str, prev: dict | None) -> Observation-shaped dict`. Pure: standard library
-allowlist, no I/O, clock or randomness; runs in the sandbox (`s1pair/sandbox/`). Unchanged from c0.
+allowlist, no I/O, clock or randomness; runs in the sandbox (`cascode/sandbox/`). Unchanged from c0.
 Open [P]: a declared, read-only knowledge handle (`architecture.md` §4) instead of `prev` alone.
 
 ## 4. Action space and compiler
@@ -102,7 +102,7 @@ class Decider(Protocol):
 `judge(answers, compiled, space) -> Verdict(action, params, kind, threshold, confidence, weakest,
 judgments)`, kind `run | refused | finish | escalate`. The measure is the weakest judgment the action
 depends on (the action's probability and each parameter's), against the threshold for the action's
-risk. Calibration (`s1pair/calibration/`) maps raw scores to calibrated ones before the gate; the
+risk. Calibration (`cascode/calibration/`) maps raw scores to calibrated ones before the gate; the
 host policy owns thresholds and risk floors.
 
 ## 7. Encoder and trace
@@ -140,10 +140,10 @@ Each is a separate, recorded change:
 
 ### 2026-12-03: the switch (steps 1-4 of §0)
 
-1. **`s1pair/core/`** implements sections 1 and 4-7: `env.py` (Observation, Result, Environment),
+1. **`cascode/core/`** implements sections 1 and 4-7: `env.py` (Observation, Result, Environment),
    `actions.py` (declaration and compiler), `gate.py`, `encoder.py`, `trace.py`, `decider.py` (the
    wire, OpenRouter, recorded), `config.py` (no SKILL.md compiling), `util.py`. About 600 lines.
-   `s1pair/envs/order_desk_world.py` replaces upstream's `OrderWorkflow`, and `SeededOrderDesk` lost
+   `cascode/envs/order_desk_world.py` replaces upstream's `OrderWorkflow`, and `SeededOrderDesk` lost
    two overrides that only existed to work around upstream's fixed carrier list.
 2. **Parity, proven against golden files** written from upstream before the switch
    (`scripts/parity/make_golden.py`, `tests/fixtures/parity/`, `tests/test_core_parity.py`):
@@ -151,7 +151,7 @@ Each is a separate, recorded change:
    gate verdicts (372 random answer sets), encoder states including truncation order (40 cases),
    trace dicts and history lines (39 runs), the order desk along 200 seeds of random actions, and the
    decision wire's request body (byte-identical to upstream's, side by side).
-3. **Every import switched.** `s1pair/` no longer imports upstream. Tests that used upstream for
+3. **Every import switched.** `cascode/` no longer imports upstream. Tests that used upstream for
    incidental things (the order desk's action declaration, recorded decider, error type) use ours;
    tests whose point is a comparison with upstream's own loop (c0 traces made by upstream's
    controller, step-for-step parity of `s1_only` with upstream's controller, the pin checks) are
@@ -191,8 +191,8 @@ The user: "finish removing sys1harness". SystemOneHarness is no longer installed
 
 The user asked how this works as a developer framework; the first gap was that adding an environment meant editing
 `envkit.py`'s fixed table. Now (`tests/test_envkit_plugins.py`):
-1. **Entry-point group `s1pair.environments`**: name = environment id, value = a callable returning an `EnvKit`. The
-   three built-ins are declared there too, in this project's `pyproject.toml`. `s1pair envs` lists them with source.
+1. **Entry-point group `cascode.environments`**: name = environment id, value = a callable returning an `EnvKit`. The
+   three built-ins are declared there too, in this project's `pyproject.toml`. `cascode envs` lists them with source.
 2. **`envkit.register(id, factory)`** for one process (tests, notebooks).
 3. **Ids are unique.** Registering a taken id, or a package declaring a built-in id, is an error, never an override.
    A factory that returns something else, or an `EnvKit` with another `env_id`, is named in the error.
@@ -205,10 +205,10 @@ The user asked how this works as a developer framework; the first gap was that a
 
 ### 2026-12-07: the scaffold and the tutorial
 
-`s1pair new-skill` and `docs/tutorial.md`, with `examples/ticket-triage` (its own package, found by entry point)
+`cascode new-skill` and `docs/tutorial.md`, with `examples/ticket-triage` (its own package, found by entry point)
 and `tests/test_tutorial.py`, which runs the tutorial as written. Building them found five places where a plugin
 environment did not work, now fixed:
-1. **The scaffold** (`s1pair/skill/scaffold.py`, moved out of the MCP server, which uses it): for `--env`, actions
+1. **The scaffold** (`cascode/skill/scaffold.py`, moved out of the MCP server, which uses it): for `--env`, actions
    and risks come from the sealed map, triggers name the environment, and eval cases come from the oracle (at least
    4 must-refuse when the seeds hold them, and 3 anti-trigger cases from another environment id).
 2. **Step labels** for any environment: `PlanLabeler` over the kit's oracle plan, or the kit's own `labeler`.
@@ -229,18 +229,18 @@ from 1,000 the held-back bound (3.4%) stays above the 3% target and the gate sta
 
 ### 2026-12-07: the system1-skills standard, read both
 
-Plan decision 1, decided by the user (option "read both"). `s1pair/skill/standard.py`, `tests/test_standard.py`:
-1. **Mapping.** One `next-action` question observer (adapter `observers/next-action.s1pair.yaml`, not `.py`, so the
+Plan decision 1, decided by the user (option "read both"). `cascode/skill/standard.py`, `tests/test_standard.py`:
+1. **Mapping.** One `next-action` question observer (adapter `observers/next-action.cascode.yaml`, not `.py`, so the
    standard's reference runner defers); one policy per action, its risk in `contract.effects` (`destructive` is
    `irreversible`; reading, `external` is `write` and a policy takes the highest risk of its effects); the rest under
-   `x-s1pair`: instructions, gate, encoder, parameters, state observer, environments, triggers, evals, pins.
+   `x-cascode`: instructions, gate, encoder, parameters, state observer, environments, triggers, evals, pins.
 2. **Loader** reads either layout into the same `LoadedSkill`; `calibration_path` and `triggers_path` replace the
    hardcoded `system1/` paths.
 3. **Proven:** the order desk, BabyAI and doclabel, converted, run step for step identical to the originals; the
    standard's `conform` reports L0 for each.
 4. **Cost:** a converted skill's config hash is `system1.yaml`'s, so its old calibration no longer binds. Recalibrate.
-5. `s1pair new-skill` writes the standard by default (`--format s1pair` for the old); `s1pair to-standard`;
-   `s1pair pin` after a reviewed edit. The MCP server's `new_skill` still writes the old layout.
+5. `cascode new-skill` writes the standard by default (`--format cascode` for the old); `cascode to-standard`;
+   `cascode pin` after a reviewed edit. The MCP server's `new_skill` still writes the old layout.
 
 ### 2026-12-07: parameters System 2 writes (`author: s2`)
 
@@ -256,7 +256,7 @@ never sends one. Tests: `tests/test_s2_writes.py`.
 
 The user: "drop the old format". The three built-in skills are system1-skills v0 now (converted in place, re-pinned,
 frontmatter `system1-spec: v0`). Removed: the `system1/` loader path, `write_manifest`, the converter and
-`s1pair to-standard`, `--format`. `standard.write` is the one writer (the scaffold and the MCP server's `new_skill`
+`cascode to-standard`, `--format`. `standard.write` is the one writer (the scaffold and the MCP server's `new_skill`
 use it). A folder without `system1.yaml` is not a System 1 skill. The order desk's calibration from the live Flash
 run was bound to the old config file; it is kept as a record in `results/calibrations/`. Refit the same day from
 `runs/dev-flash13v4-std` (200/200, 715 steps all labelled optimal; Flash served by Substrate's decider through its
@@ -280,7 +280,7 @@ edge or a test bed. `tests/test_core_boundary.py` enforces the line: the core im
 - `gateway.py`.
 - Two ways in: `serve.py` (HTTP) and `mcp_server.py` (MCP).
 
-Install: `pip install s1pair` (httpx, pydantic, pyyaml, skills-ref), plus `[serve]` or `[mcp]` for a way in.
+Install: `pip install cascode` (httpx, pydantic, pyyaml, skills-ref), plus `[serve]` or `[mcp]` for a way in.
 
 **Edges** (import the core, never imported by it):
 - `envs/`: environment adapters: BabyAI, doclabel, order desk; OpenEnv when added.
@@ -289,7 +289,7 @@ Install: `pip install s1pair` (httpx, pydantic, pyyaml, skills-ref), plus `[serv
 - `experiment/`: the runner, arms and grids.
 
 An edge request format reaches `serve` by name only: `serve.REQUEST_ADAPTERS`, for example
-`"span": "s1pair.envs.doclabel:request_parts"`.
+`"span": "cascode.envs.doclabel:request_parts"`.
 
 **Test bed** (not shipped as the module): `scripts/`, `runs/`, the PET and BabyAI studies.
 

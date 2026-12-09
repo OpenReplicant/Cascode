@@ -3,9 +3,9 @@ import json
 
 import httpx
 
-from s1pair.bindings.graph_first import GraphFirst
-from s1pair.core import RecordedDecider
-from s1pair.envs.tau2_confirm import explicit_yes
+from cascode.bindings.graph_first import GraphFirst
+from cascode.core import RecordedDecider
+from cascode.envs.tau2_confirm import explicit_yes
 
 ASK = "assistant: I will cancel order #W1234567 (reason: no longer needed). Do you confirm (yes/no)?"
 CALL = 'assistant: cancel_pending_order({"order_id": "#W1234567", "reason": "no longer needed"})'
@@ -63,10 +63,10 @@ def test_the_rule_answers_confirmed_only_when_the_customer_said_yes():
 
 
 def test_the_rule_is_off_unless_asked(monkeypatch):
-    from s1pair.envs.tau2_retail import Tau2Retail
+    from cascode.envs.tau2_retail import Tau2Retail
     env = Tau2Retail(1000)
     env._turns = ["user: hi", ASK, "user: yes"]
-    monkeypatch.delenv("S1PAIR_TAU2_CONFIRM_RULE", raising=False)
+    monkeypatch.delenv("CASCODE_TAU2_CONFIRM_RULE", raising=False)
     assert env.customer_said_yes() is False
-    monkeypatch.setenv("S1PAIR_TAU2_CONFIRM_RULE", "1")
+    monkeypatch.setenv("CASCODE_TAU2_CONFIRM_RULE", "1")
     assert env.customer_said_yes() is True

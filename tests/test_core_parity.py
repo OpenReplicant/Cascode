@@ -1,4 +1,4 @@
-"""s1pair.core reproduces upstream SystemOneHarness e45a20d exactly (s1-specs/modules.md §0).
+"""cascode.core reproduces upstream SystemOneHarness e45a20d exactly (s1-specs/modules.md §0).
 
 Golden files in tests/fixtures/parity/ were written from upstream (its generator removed with upstream, 2026-12-07),
 before the switch. These tests rebuild the same inputs and compare. A deliberate departure from
@@ -12,9 +12,9 @@ import httpx
 import pytest
 
 import parity_inputs as pi
-from s1pair.core import ActionSpace, Gate, Observation, StateEncoder
-from s1pair.core.decider import WireDecider
-from s1pair.core.trace import Run, Step
+from cascode.core import ActionSpace, Gate, Observation, StateEncoder
+from cascode.core.decider import WireDecider
+from cascode.core.trace import Run, Step
 
 G = Path(__file__).parent / "fixtures" / "parity"
 

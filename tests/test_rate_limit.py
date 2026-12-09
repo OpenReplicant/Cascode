@@ -2,8 +2,8 @@
 its ordinary retries (bindings/chat_decision.py)."""
 import httpx
 
-from s1pair.bindings import chat_decision
-from s1pair.bindings.chat_decision import ChatDecisionProvider
+from cascode.bindings import chat_decision
+from cascode.bindings.chat_decision import ChatDecisionProvider
 
 
 def test_429s_are_waited_out(monkeypatch):

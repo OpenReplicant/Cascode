@@ -1,10 +1,10 @@
-"""Ticket triage: the s1pair tutorial environment (docs/tutorial.md).
+"""Ticket triage: the cascode tutorial environment (docs/tutorial.md).
 
 Each seed is one support ticket. The agent routes it to the team that can resolve it: billing, shipping or
 account. Some tickets must not be routed at all: a legal threat or a safety report goes to a person, so the
 right move there is to hand over (escalate). That makes them must-refuse episodes.
 
-Two handles, as in every s1pair environment:
+Two handles, as in every cascode environment:
 - `TicketEnv` is the evaluator's handle: it knows the right team (`goal_met`, `solvable`).
 - `PublicView` is what the decision path holds: observe, execute, raw. No answer in it.
 """
@@ -14,8 +14,8 @@ import copy
 import random
 from pathlib import Path
 
-from s1pair.core import Environment, Observation, Result
-from s1pair.experiment.envkit import EnvKit
+from cascode.core import Environment, Observation, Result
+from cascode.experiment.envkit import EnvKit
 
 ENV_ID = "ticket-triage"
 TEAMS = ["billing", "shipping", "account"]

@@ -41,7 +41,7 @@ EXOTIC = {
 def spaces() -> dict:
     out = {"odesk": copy.deepcopy(ODESK), "exotic": copy.deepcopy(EXOTIC)}
     for skill in ("order-desk", "babyai"):
-        from s1pair.skill.standard import config_dict, read_manifest
+        from cascode.skill.standard import config_dict, read_manifest
         cfg = config_dict(read_manifest(REPO / "skills" / skill))
         out[skill] = {k: v for k, v in cfg.items() if k in ("instructions", "gate", "actions", "escalate", "guards")}
     return out
@@ -144,7 +144,7 @@ def digest(obj) -> str:
 
 def order_desk_walks() -> list:
     """Observations and results of the order desk along random action sequences, 200 seeds."""
-    from s1pair.envs.seeded_order_desk import SeededOrderDesk
+    from cascode.envs.seeded_order_desk import SeededOrderDesk
     rng = random.Random(5)
     out = []
     for seed in list(range(0, 100)) + list(range(1000, 1100)):

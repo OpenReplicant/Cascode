@@ -1,4 +1,4 @@
-"""Morphogen workload for the `s1pair-harness` cell, offline: the BabyAI pair (System 1 and System 2 both recorded
+"""Morphogen workload for the `cascode-harness` cell, offline: the BabyAI pair (System 1 and System 2 both recorded
 policies, no model calls) on every seed in MORPHOGEN_INPUTS/seeds.json (unset: seeds 0-19).
 
 What it measures is the harness's health, not task success: does every episode finish without the harness itself
@@ -19,7 +19,7 @@ from pathlib import Path
 def main() -> int:
     inputs = os.environ.get("MORPHOGEN_INPUTS")
     seeds = json.loads((Path(inputs) / "seeds.json").read_text()) if inputs else list(range(20))
-    from s1pair.experiment.runner import run_arm
+    from cascode.experiment.runner import run_arm
     tmp = Path(tempfile.mkdtemp(prefix="harness-run-"))
     for seed in seeds:                       # one run per seed, so one crash costs one case, not the rest
         out = tmp / f"s{seed}"

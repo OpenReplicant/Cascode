@@ -3,12 +3,12 @@ import json
 
 import pytest
 
-from s1pair.contracts.hidden import find_forbidden
-from s1pair.envs import doclabel as dl
-from s1pair.evaluator.labeler import DocLabelLabeler
-from s1pair.experiment.envkit import for_skill
-from s1pair.experiment.runner import run_arm
-from s1pair.skill.loader import load
+from cascode.contracts.hidden import find_forbidden
+from cascode.envs import doclabel as dl
+from cascode.evaluator.labeler import DocLabelLabeler
+from cascode.experiment.envkit import for_skill
+from cascode.experiment.runner import run_arm
+from cascode.skill.loader import load
 
 
 def _write(tmp_path, docs, gold, types=None):
@@ -25,9 +25,9 @@ def _write(tmp_path, docs, gold, types=None):
 def files(tmp_path, monkeypatch):
     def use(docs, gold, types=None):
         c, o, g = _write(tmp_path, docs, gold, types)
-        monkeypatch.setenv("S1PAIR_DOCLABEL_CORPUS", str(c))
-        monkeypatch.setenv("S1PAIR_DOCLABEL_ONTOLOGY", str(o))
-        monkeypatch.setenv("S1PAIR_DOCLABEL_GOLD", str(g))
+        monkeypatch.setenv("CASCODE_DOCLABEL_CORPUS", str(c))
+        monkeypatch.setenv("CASCODE_DOCLABEL_ONTOLOGY", str(o))
+        monkeypatch.setenv("CASCODE_DOCLABEL_GOLD", str(g))
     return use
 
 
@@ -105,6 +105,6 @@ def test_morphogen_scorer_applies_the_same_matching_rule_as_the_environment(tmp_
     spec = importlib.util.spec_from_file_location("doclabel_score", "scripts/morphogen/doclabel_score.py")
     sc = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(sc)
-    gold = sc.load_gold(Path("s1pair/envs/doclabel_sample/gold.jsonl"))
+    gold = sc.load_gold(Path("cascode/envs/doclabel_sample/gold.jsonl"))
     for it in dl.corpus_items():
         assert sc.gold_type(gold, it["doc_id"], it["line_no"], it["start"], it["end"]) == dl.gold_type(it)

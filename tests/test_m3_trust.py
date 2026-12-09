@@ -4,24 +4,24 @@ import random
 import shutil
 
 import pytest
-from s1pair.core import Gate, RecordedDecider as RecordedProvider
+from cascode.core import Gate, RecordedDecider as RecordedProvider
 
-from s1pair.calibration import record as calrec
-from s1pair.calibration.fit import choose_threshold, isotonic, kfold_ece, step_scores, wilson_upper
-from s1pair.cli import main
-from s1pair.contracts import Run
-from s1pair.contracts.models import Calibration
-from s1pair.envs import ENV_ID, PublicView, SeededOrderDesk, make_scenario
-from s1pair.evaluator.labeler import OracleLabeler, audit_labels
-from s1pair.evaluator.oracle import plan
-from s1pair.experiment.policies import _fill, choice_answer, plan_policy
-from s1pair.experiment.runner import DEFAULT_SKILL, HOST_POLICY, SEALED, run_arm
-from s1pair.loop.controller import EpisodeInfo, PairController
-from s1pair.loop.host import HostPolicy
-from s1pair.novelty import NoveltyDetector
-from s1pair.s2.client import ScriptedSystem2
-from s1pair.sandbox import SandboxedObserver
-from s1pair.skill.loader import load
+from cascode.calibration import record as calrec
+from cascode.calibration.fit import choose_threshold, isotonic, kfold_ece, step_scores, wilson_upper
+from cascode.cli import main
+from cascode.contracts import Run
+from cascode.contracts.models import Calibration
+from cascode.envs import ENV_ID, PublicView, SeededOrderDesk, make_scenario
+from cascode.evaluator.labeler import OracleLabeler, audit_labels
+from cascode.evaluator.oracle import plan
+from cascode.experiment.policies import _fill, choice_answer, plan_policy
+from cascode.experiment.runner import DEFAULT_SKILL, HOST_POLICY, SEALED, run_arm
+from cascode.loop.controller import EpisodeInfo, PairController
+from cascode.loop.host import HostPolicy
+from cascode.novelty import NoveltyDetector
+from cascode.s2.client import ScriptedSystem2
+from cascode.sandbox import SandboxedObserver
+from cascode.skill.loader import load
 
 SKILL = load(DEFAULT_SKILL)
 RISK = {n: a["risk"] for n, a in json.loads(SEALED.read_text())["actions"].items()}
@@ -161,7 +161,7 @@ def test_runner_uses_a_bound_calibration_and_ignores_a_mismatched_one(tmp_path):
     assert first["calibration"]["why_not"] == "no calibration.json"
     with SandboxedObserver(SKILL.observer_path) as o:
         obs_sha = o.sha256
-    from s1pair.experiment.runner import bound_to
+    from cascode.experiment.runner import bound_to
     rows = [{"risk": r, "wrong": False, "scores": {"confidence": 0.97, "p_choice": 0.97}}
             for r in ("write", "destructive") for _ in range(3)]
     cal = calrec.build(rows, bound_to(load(skill_dir), "B2", "recorded/perfect", obs_sha))

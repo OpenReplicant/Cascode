@@ -1,7 +1,7 @@
 """System 2 writes questions; System 1 answers them (plan §2e, harness-spec item 32). PET doclabel as the test bed.
 
     # the decision model through Substrate's gateway (or direct: leave the gateway variables unset)
-    S1PAIR_GATEWAY_URL=http://127.0.0.1:8090 S1PAIR_GATEWAY_KEY=... S1PAIR_DECIDER_MODEL=local/<gguf> NVIDIA_API_KEY=... \
+    CASCODE_GATEWAY_URL=http://127.0.0.1:8090 CASCODE_GATEWAY_KEY=... CASCODE_DECIDER_MODEL=local/<gguf> NVIDIA_API_KEY=... \
     .venv/bin/python scripts/s2_questions_eval.py --data ../graphboard/bench/data/pet-spacy --out runs/s2-questions-pet
 
 For the harness and the skills standard, this tests one artifact kind: **a skill's own questions**
@@ -37,8 +37,8 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from s1pair.backends import span_classifier as sc                     # noqa: E402
-from s1pair.calibration.fit import isotonic                            # noqa: E402
+from cascode.backends import span_classifier as sc                     # noqa: E402
+from cascode.calibration.fit import isotonic                            # noqa: E402
 from s2_artifacts_eval import case_line, generate                      # noqa: E402
 from progress_proxy_eval import auroc                                  # noqa: E402
 
@@ -170,7 +170,7 @@ def main(argv=None) -> int:
     out.mkdir(parents=True, exist_ok=True)
 
     from span_classifier_eval import load_split
-    from s1pair.experiment.runner import make_s1
+    from cascode.experiment.runner import make_s1
     data = Path(a.data)
     dev, test = load_split(data, "dev"), load_split(data, "test")
     types = list(json.loads((data / "doclabel" / "ontology.json").read_text())["types"]) + [sc.NONE]

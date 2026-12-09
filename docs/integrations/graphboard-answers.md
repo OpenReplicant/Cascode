@@ -9,8 +9,8 @@ mapkit-specific code here.
 
 **Today the command needs run directories; the function does not.**
 
-- `s1pair calibrate RUN_DIR... --skill SKILL` (`s1pair/cli.py:127`) reads traces and `evaluator/labels.jsonl`
-  through `labelled_decisions` (`s1pair/calibration/record.py:44`). It also reads each run's `summary.json` to bind
+- `cascode calibrate RUN_DIR... --skill SKILL` (`cascode/cli.py:127`) reads traces and `evaluator/labels.jsonl`
+  through `labelled_decisions` (`cascode/calibration/record.py:44`). It also reads each run's `summary.json` to bind
   the record to one System 1.
 - `record.build(rows, bound_to)` (`record.py:73`) needs only rows, and from each row only three fields:
   - `risk`: `read`, `write` or `destructive`;
@@ -19,7 +19,7 @@ mapkit-specific code here.
 
   The other row fields (`run_id`, `step`, `binding`, `model`) are not read. `bound_to` is
   `{binding, model, config_version, config_sha256, observer_sha256, skill_md_sha256}`
-  (`s1pair/contracts/models.py:380`). These are plain strings, so the caller decides what they hash: for an
+  (`cascode/contracts/models.py:380`). These are plain strings, so the caller decides what they hash: for an
   extraction pack, the wording and the pack.
 - A one-step decision fits as-is. With one question, both scores are that answer's probability:
   - `p_choice` is `probabilities[choice]`;
@@ -31,13 +31,13 @@ mapkit-specific code here.
   - **What counts as wrong.** `wrong` means the label is `wrong`; `optimal` and `acceptable` both count as right.
 
 So mapkit cannot use it from its files today. **What I would add on our side**, generic and not mapkit-specific:
-`s1pair calibrate --decisions FILE.jsonl --bound-to BOUND.json`. Each line would be
+`cascode calibrate --decisions FILE.jsonl --bound-to BOUND.json`. Each line would be
 `{risk, label, label_source, scores: {confidence, p_choice}}`, plus optional `split` and `situation`. Its output
 would be the same `calibration.json` (contracts §5.1). Then mapkit's adapter writes that file and calls the
 command, and `calibrate.py`'s fit can go.
 
 **A correction on our side too.** Your note on `calibrate.widest` applies to ours. `choose_threshold`
-(`s1pair/calibration/fit.py:134`) scans cut-offs from the bottom, takes the first whose Wilson bound passes, and does
+(`cascode/calibration/fit.py:134`) scans cut-offs from the bottom, takes the first whose Wilson bound passes, and does
 this on the same rows the isotonic curve was fitted on. So the `error_upper95` stored in `calibration.json` is
 in-sample too.
 
@@ -76,21 +76,21 @@ This shows the wire works at 15 options and that the probabilities look graded. 
 That needs a few hundred labelled spans, all from text I did not write and types I did not choose. PET would supply
 them.
 
-One thing to know: the server answers each question independently (`s1pair/bindings/lazy.py:2`), so a single
+One thing to know: the server answers each question independently (`cascode/bindings/lazy.py:2`), so a single
 `choice` over 15 types is one request, against your 13 yes/no questions.
 
 ## 3. Typed reasons
 
-**Gate verdicts** (`s1pair/core/gate.py:18`): `run`, `refused`, `finish`, `escalate`.
+**Gate verdicts** (`cascode/core/gate.py:18`): `run`, `refused`, `finish`, `escalate`.
 
-**Handoff reasons** (`HandoffReason`, `s1pair/contracts/models.py:138`):
+**Handoff reasons** (`HandoffReason`, `cascode/contracts/models.py:138`):
 
 | Reason | Emitted today | Meaning |
 |---|---|---|
 | `no_confident_action` | yes | the weakest judgment is below the threshold for the action's risk (your `gate` / `low`) |
 | `refused_once` | yes | as above, in the pair arms, when System 1 hands over after one refusal |
 | `escalation_requested` | yes | System 1 chose `escalate` |
-| `novelty` | yes | the novelty detector fired (`s1pair/loop/controller.py:190`); overrides confidence (your `novel`) |
+| `novelty` | yes | the novelty detector fired (`cascode/loop/controller.py:190`); overrides confidence (your `novel`) |
 | `audit` | yes | System 2 judges a step System 1 already chose, independently |
 | `observer_error` | yes | the observer failed |
 | `s2_only` | yes | the System 2 baseline arm |
@@ -108,7 +108,7 @@ them unused.
 
 ## 4. Document labelling as a third environment
 
-**Yes, it fits the Environment contract** (`s1pair/core/env.py:38`). The contract asks for `observe()` and
+**Yes, it fits the Environment contract** (`cascode/core/env.py:38`). The contract asks for `observe()` and
 `execute(action, params)`, with every parameter value enumerated as candidates.
 
 - **Observe:** the line or chunk as `text`; the proposed spans and the ontology's types as `candidates`.
@@ -126,7 +126,7 @@ them unused.
   cannot be labelled. Report the proposer's recall separately, as you already do (95% of gold things on
   Re-DocRED).
 
-The profile (`s1-specs/modules.md` §2; today `s1pair/experiment/envkit.py:16`):
+The profile (`s1-specs/modules.md` §2; today `cascode/experiment/envkit.py:16`):
 
 ```yaml
 kind: workflow
@@ -174,8 +174,8 @@ decision log).
 ## What changes on our side
 
 1. **Done today:** BabyAI's `next_action` instructions no longer mention `finish` when `finish` is not offered
-   (`s1pair/core/actions.py`; test in `tests/test_babyai_env.py`). This is what turned up while checking question 2.
-2. `s1pair calibrate --decisions FILE.jsonl --bound-to BOUND.json` (question 1).
+   (`cascode/core/actions.py`; test in `tests/test_babyai_env.py`). This is what turned up while checking question 2.
+2. `cascode calibrate --decisions FILE.jsonl --bound-to BOUND.json` (question 1).
 3. Threshold chosen on one part of the data, bound reported on another (question 1 correction).
 4. `situation` in the decision record, with a per-situation fit (plan §2a).
 5. `tie` and `disagree` handoff reasons with the cascade, plus clean-up of the two unused reasons (question 3).
@@ -186,7 +186,7 @@ Items 2-6 wait for the owner's go-ahead. Item 1 is done.
 
 ## Built the same day (the owner approved all items; formats fixed in `s1-specs/doclabel-format.md`)
 
-- **`s1pair calibrate --decisions FILE --bound-to FILE --out FILE`.** The decision line format is in doclabel-format.md
+- **`cascode calibrate --decisions FILE --bound-to FILE --out FILE`.** The decision line format is in doclabel-format.md
   §1. One addition to the format proposed above: `group` (document id). Held-back folds are split by it.
 - **Held-back bound.** `error_upper95` is now a two-fold cross-fit by group (`bound_from: "held_back"`). If it misses
   the target, nothing of that risk runs unreviewed.

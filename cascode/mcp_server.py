@@ -1,0 +1,250 @@
+"""The harness as an MCP server: an agent that starts blank grows System 1 skills from a conversation.
+
+    cascode mcp --skills DIR [--state DIR]        (stdio)
+
+Any harness that speaks MCP (graphboard's agent, Claude Code, Substrate's assistant) can:
+- `skills` / `skill`: see the skills it has, and one skill's actions, decisions, outcomes and calibration (read-only);
+- `new_skill`: write a System 1 skill (SKILL.md and system1.yaml, the system1-skills standard) for a decision the conversation
+  keeps needing: the choice, its options, how risky it is;
+- `decide`: ask a skill for one decision. System 1 (the local decision model) answers when the calibrated gate allows,
+  otherwise System 2 (NIM through the gateway). When neither may answer, the result says to ask the person: that is
+  a normal outcome, not a failure. The harness decides and never acts;
+- `record_outcome`: what was actually right (the person's answer, or a later check). This is the feedback every fit
+  learns from;
+- `refit`: fit the skill's calibration from its outcomes, so System 1 takes over the decisions it is reliably right on.
+
+Read-only tools: skills, skill. `decide` writes a trace and calls models but changes nothing outside the harness's
+state. new_skill, record_outcome and refit write.
+
+Environment: the same as `cascode serve`. CASCODE_S1_MODEL (default http://127.0.0.1:8092, the decision server, or the
+gateway when CASCODE_GATEWAY_URL and CASCODE_DECIDER_MODEL are set) and CASCODE_S2_MODEL (default NIM Nemotron VL; needs
+NVIDIA_API_KEY, or the gateway). Labels and outcomes never reach a decision prompt.
+"""
+from __future__ import annotations
+
+import json
+import os
+import threading
+from pathlib import Path
+
+
+from .skill.scaffold import NAME, RISKS  # noqa: F401  (re-exported: the tools validate with them)
+from .skill.scaffold import write_skill as _write_skill
+
+
+class Harness:
+    def __init__(self, skills: Path, state: Path, s1_model: str | None = None, s2_model: str | None = None,
+                 s1_wire: str = "systemone"):
+        self.skills, self.state = Path(skills), Path(state)
+        self.skills.mkdir(parents=True, exist_ok=True)
+        self.state.mkdir(parents=True, exist_ok=True)
+        self.s1_model = s1_model or os.environ.get("CASCODE_S1_MODEL", "http://127.0.0.1:8092")
+        self.s2_model = s2_model or os.environ.get("CASCODE_S2_MODEL", "")
+        self.s1_wire = s1_wire
+        self._svc: dict[str, object] = {}
+        self._lock = threading.Lock()
+        self._models = None
+
+    def models(self):
+        if self._models is None:
+            from .models import DEFAULT_S2_MODEL, make_s1, make_s2, s1_model_id
+            provider, binding = make_s1(self.s1_wire, self.s1_model)
+            self._models = (provider, binding, make_s2(self.s2_model or DEFAULT_S2_MODEL),
+                            s1_model_id(True, self.s1_wire, self.s1_model, "", provider))
+        return self._models
+
+    def service(self, name: str, fresh: bool = False):
+        from .serve import DecisionService
+        if not NAME.match(name) or not (self.skills / name / "SKILL.md").is_file():
+            raise ValueError(f"no skill {name!r} (see the skills tool)")
+        with self._lock:
+            if fresh or name not in self._svc:
+                old = self._svc.pop(name, None)
+                if old is not None:
+                    old.close()
+                provider, binding, s2, model_id = self.models()
+                self._svc[name] = DecisionService(self.skills / name, self.state / name, provider=provider, system2=s2,
+                                                  arm="pair_step" if s2 is not None else "s1_only",
+                                                  binding=binding, model_id=model_id,
+                                                  calibration="auto")
+            return self._svc[name]
+
+    # ---- tools
+    def list_skills(self) -> list[dict]:
+        out = []
+        for d in sorted(p for p in self.skills.iterdir() if (p / "SKILL.md").is_file()):
+            from .skill.loader import load
+            try:
+                s = load(d)
+                out.append({"name": s.name, "description": s.frontmatter.get("description"),
+                            "actions": sorted(s.space.actions), "outcomes": self._count(d.name, "decisions.jsonl"),
+                            "decisions": self._count(d.name, "traces"),
+                            "calibrated": s.calibration_path.is_file(),
+                            "stale": bool(s.stale_reasons)})
+            except Exception as exc:  # noqa: BLE001 - a broken skill is listed with its error, not hidden
+                out.append({"name": d.name, "error": str(exc)[:300]})
+        return out
+
+    def _count(self, name: str, what: str) -> int:
+        p = self.state / name / what
+        if what == "traces":
+            return len(list(p.glob("*.json"))) if p.is_dir() else 0
+        return sum(1 for line in open(p) if line.strip()) if p.is_file() else 0
+
+    def show(self, name: str) -> dict:
+        svc = self.service(name)
+        rows = [json.loads(line) for line in open(self.state / name / "decisions.jsonl")] \
+            if (self.state / name / "decisions.jsonl").is_file() else []
+        right = sum(r["label"] != "wrong" for r in rows)
+        return {**svc.health(), "instructions": svc.space.instructions,
+                "actions": {k: {"risk": v.risk, "description": v.description} for k, v in svc.space.actions.items()},
+                "decisions": self._count(name, "traces"), "outcomes": len(rows),
+                "system1_right_on_outcomes": f"{right}/{len(rows)}" if rows else None}
+
+    def recent(self, name: str, limit: int = 10) -> list[dict]:
+        """The latest decisions, newest first, so an agent in a new session can find the episode_id it needs to
+        record an outcome (graphboard's demo, 2026-12-08: "those two decisions were right" had no way back)."""
+        return recent_decisions(self.state, name, limit)
+
+    def decide(self, name: str, situation: str, options: list[str] | None = None, fields: dict | None = None,
+               episode_id: str = "", group: str = "") -> dict:
+        svc = self.service(name)
+        req = {"raw": {"situation": situation, "options": options or [], "fields": fields or {}},
+               "observation": {"text": situation, "fields": fields or {},
+                               "candidates": {"options": {str(o): str(o) for o in options or []}}},
+               "group": group or None}
+        if episode_id:
+            req["episode_id"] = episode_id
+        r = svc.decide(req)
+        if r["status"] == "held":
+            r["next"] = ("Neither System 1 nor System 2 may decide this. Ask the person, then call record_outcome "
+                         "with their answer: that is how the skill learns.")
+        else:
+            r["next"] = "Act on it if it fits. When you learn what was right, call record_outcome."
+        return r
+
+    def outcome(self, name: str, episode_id: str, action: str = "", choice: str = "", label: str = "",
+                source: str = "human") -> dict:
+        req = {"episode_id": episode_id, "label_source": source}
+        if action:
+            req["correct"] = {"action": action, "params": {"choice": choice} if choice else {}}
+        else:
+            req["label"] = label
+        return self.service(name).outcome(req)
+
+    def refit(self, name: str, min_labels: int = 50) -> dict:
+        from .calibration import record
+        from .models import bound_to
+        svc = self.service(name)
+        path = self.state / name / "decisions.jsonl"
+        if not path.is_file():
+            return {"refit": False, "why": "no outcomes yet: record some with record_outcome"}
+        rows, counts = record.decisions_from_file(path)
+        provider, binding, _, model_id = self.models()
+        cal = record.build(rows, bound_to(svc.skill, binding, model_id, svc._observer.sha256),
+                           source=counts["source"], min_labels=min_labels)
+        out = record.write(cal, svc.skill.calibration_path)
+        self.service(name, fresh=True)
+        return {"refit": True, "out": str(out), "outcomes": counts, "calibration_id": cal.calibration_id,
+                "thresholds": {k: v.model_dump() for k, v in cal.thresholds.items()},
+                "note": "a threshold of 1.01 means System 1 is not yet trusted at that risk level: more outcomes needed"}
+
+    def close(self):
+        for s in self._svc.values():
+            s.close()
+
+
+
+def recent_decisions(state: Path, name: str, limit: int = 10) -> list[dict]:
+    """A skill's latest decisions from its serve traces, newest first (also read by the prompt hook, cascode/hook.py)."""
+    tdir = Path(state) / name / "traces"
+    if not tdir.is_dir():
+        return []
+    dfile = Path(state) / name / "decisions.jsonl"
+    labelled = {json.loads(line)["id"] for line in open(dfile) if line.strip()} if dfile.is_file() else set()
+    out = []
+    for p in sorted(tdir.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:max(1, min(limit, 100))]:
+        t = json.loads(p.read_text())
+        serve, steps = t.get("serve") or {}, t.get("steps") or []
+        last = steps[-1] if steps else {}
+        out.append({"episode_id": serve.get("episode_id") or (t.get("episode") or {}).get("case_id") or t.get("run_id"),
+                    "situation": (serve.get("situation") or "")[:300], "group": serve.get("group"),
+                    "action": last.get("action"), "params": last.get("params") or {},
+                    "actor": last.get("actor"), "status": t.get("status"), "reason": t.get("reason"),
+                    "at": serve.get("received_at"), "outcome_recorded": t.get("run_id") in labelled})
+    return out
+
+def build_server(h: Harness):
+    from mcp.server import MCPServer
+    mcp = MCPServer("cascode")
+
+    def j(x) -> str:
+        return json.dumps(x, indent=1, default=str)
+
+    @mcp.tool()
+    def skills() -> str:
+        """The System 1 skills this agent has grown: each one's actions, decisions made, outcomes recorded, whether
+        it is calibrated. Read-only. Start here."""
+        return j(h.list_skills())
+
+    @mcp.tool()
+    def skill(name: str) -> str:
+        """One skill in detail: instructions, actions and risks, how often System 1 was right on recorded outcomes,
+        calibration. Read-only."""
+        return j(h.show(name))
+
+    @mcp.tool()
+    def new_skill(name: str, description: str, instructions: str, actions: list[dict], when_to_use: str = "",
+                  source: str = "") -> str:
+        """Write a new System 1 skill for a decision that keeps coming up. name: lowercase-hyphenated.
+        description: what it decides and when to use it. instructions: how to decide, in plain words.
+        actions: [{name: snake_case, description, risk: read|write|destructive, options?: true, choose?: "..."}];
+        an action with options: true takes one of the options passed to `decide` (as its `choice`).
+        source: where the need came from (a map item id or a note path), kept in SKILL.md's frontmatter."""
+        return j({"created": str(_write_skill(h.skills, name, description, instructions, actions, when_to_use, source))})
+
+    @mcp.tool()
+    def decide(skill: str, situation: str, options: list[str] | None = None, fields: dict | None = None,
+               episode_id: str = "", group: str = "") -> str:
+        """Ask a skill for one decision. situation: what is known now, in plain text. options: the choices, when the
+        action picks one. Returns who decided (s1 = the fast local model, s2 = the larger model), the action, its
+        confidence, and `held` when a person should decide. Decides only; you act."""
+        return j(h.decide(skill, situation, options, fields, episode_id, group))
+
+    @mcp.tool()
+    def recent_decisions(skill: str, limit: int = 10) -> str:
+        """The skill's latest decisions, newest first: episode_id, situation, action and params, who decided, and
+        whether an outcome is already recorded. Use it to find the episode_id for record_outcome. Read-only."""
+        return j(h.recent(skill, limit))
+
+    @mcp.tool()
+    def record_outcome(skill: str, episode_id: str, action: str = "", choice: str = "", label: str = "",
+                       source: str = "human") -> str:
+        """Record what was right for a decision (episode_id from `decide`): the correct action and choice, or a label
+        optimal | acceptable | wrong. source: human (a person said so), oracle (a check), s2_audit, replay."""
+        return j(h.outcome(skill, episode_id, action, choice, label, source))
+
+    @mcp.tool()
+    def refit(skill: str, min_labels: int = 50) -> str:
+        """Fit the skill's calibration from its recorded outcomes, so System 1 takes the decisions it is reliably
+        right on and hands over the rest."""
+        return j(h.refit(skill, min_labels))
+
+    return mcp
+
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+    ap = argparse.ArgumentParser(prog="cascode mcp")
+    ap.add_argument("--skills", required=True, help="folder of skills (each a folder with SKILL.md and system1.yaml)")
+    ap.add_argument("--state", default=None, help="traces and outcomes; default <skills>/../.cascode")
+    ap.add_argument("--s1-model", default=None)
+    ap.add_argument("--s2-model", default=None)
+    a = ap.parse_args(argv)
+    skills = Path(a.skills)
+    h = Harness(skills, Path(a.state) if a.state else skills.parent / ".cascode", a.s1_model, a.s2_model)
+    try:
+        build_server(h).run()
+    finally:
+        h.close()
+    return 0

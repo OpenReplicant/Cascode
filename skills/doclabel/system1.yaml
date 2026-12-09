@@ -12,7 +12,7 @@ observers:
       options:
         set_type: record the span's type (one of the ontology's types, or not_an_entity)
     adapters:
-      s1pair: observers/next-action.s1pair.yaml
+      cascode: observers/next-action.cascode.yaml
 policies:
   set_type:
     when:
@@ -28,7 +28,7 @@ policies:
 guards:
   effect_allowlist: true
 fallback: model
-x-s1pair:
+x-cascode:
   spec: 0-draft
   config_version: 1
   instructions: You label one span of a document. The span is shown with its line. Choose set_type, with the type
@@ -54,7 +54,7 @@ x-s1pair:
   environments:
   - id: doclabel
     kind: harness-builtin
-    ref: s1pair.envs.doclabel.DocLabelEnv
+    ref: cascode.envs.doclabel.DocLabelEnv
   state_observer: observers/state.py
   triggers: triggers.yaml
   evals: evals/cases.jsonl
@@ -62,7 +62,7 @@ x-s1pair:
     skill_md_sha256: e0106c738eb614e34093afbf57043caf41fd95b34d1ca5206df2eb271e96b858
     files:
       evals/cases.jsonl: c45442e705ec09a2e942f5b50c8e0561cccfea8b50b3d7fe878de20efd211a25
-      observers/next-action.s1pair.yaml: e5ebda824d6ebd43ffe16bb78a6897662f7487c94b033297a29480e07312d262
+      observers/next-action.cascode.yaml: 30aac240953d0a706132bf11b2381d7e933246551b087211acdf655ed01551c8
       observers/state.py: 45f8601aff4fea6baf554f236da25d7d372cb1c2c25b7cc010b76ef0b344e162
       scripts/act.py: eedddfd87869553b243af3f1c472b10a3f79fcba6c1de4e6eb582e543de04615
       triggers.yaml: 8970757eb4d10b57f2db9e4e197451b58a6d2a7f8896ef7c4604a8db5b99c0ed

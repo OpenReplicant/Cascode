@@ -4,22 +4,22 @@ import json
 from pathlib import Path
 
 import pytest
-from s1pair.core import RecordedDecider as RecordedProvider
-from s1pair.envs.order_desk_world import FixedOrderDesk as OrderWorkflow
-from s1pair.envs.order_desk_world import action_space as _od_space
+from cascode.core import RecordedDecider as RecordedProvider
+from cascode.envs.order_desk_world import FixedOrderDesk as OrderWorkflow
+from cascode.envs.order_desk_world import action_space as _od_space
 
-from s1pair.cli import main
-from s1pair.contracts import FORBIDDEN_KEYS, HandoffCore, HandoffPacket, Run, find_forbidden
-from s1pair.envs import ENV_ID, PublicView, SeededOrderDesk
-from s1pair.envs.seeded_order_desk import hidden_literals, make_scenario
-from s1pair.evaluator.oracle import plan
-from s1pair.experiment.policies import always, plan_policy
-from s1pair.experiment.runner import DEFAULT_SKILL
-from s1pair.loop.controller import EpisodeInfo, PairController
-from s1pair.sandbox import SandboxedObserver
-from s1pair.skill.loader import load
+from cascode.cli import main
+from cascode.contracts import FORBIDDEN_KEYS, HandoffCore, HandoffPacket, Run, find_forbidden
+from cascode.envs import ENV_ID, PublicView, SeededOrderDesk
+from cascode.envs.seeded_order_desk import hidden_literals, make_scenario
+from cascode.evaluator.oracle import plan
+from cascode.experiment.policies import always, plan_policy
+from cascode.experiment.runner import DEFAULT_SKILL
+from cascode.loop.controller import EpisodeInfo, PairController
+from cascode.sandbox import SandboxedObserver
+from cascode.skill.loader import load
 
-PKG = Path(__file__).resolve().parents[1] / "s1pair"
+PKG = Path(__file__).resolve().parents[1] / "cascode"
 
 
 @pytest.fixture(scope="module")

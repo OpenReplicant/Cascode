@@ -8,13 +8,13 @@ from pathlib import Path
 import pytest
 import yaml
 
-from s1pair.envs import ENV_ID
-from s1pair.experiment import order_desk
-from s1pair.experiment.runner import DEFAULT_SKILL, SEALED, run_s1_only
-from s1pair.sandbox import ObserverError, SandboxedObserver
-from s1pair.skill.contract_tests import run_contract_tests
-from s1pair.skill.loader import StaleSkillError, load
-from s1pair.skill.triggers import TriggerError, Triggers, parse_predicate
+from cascode.envs import ENV_ID
+from cascode.experiment import order_desk
+from cascode.experiment.runner import DEFAULT_SKILL, SEALED, run_s1_only
+from cascode.sandbox import ObserverError, SandboxedObserver
+from cascode.skill.contract_tests import run_contract_tests
+from cascode.skill.loader import StaleSkillError, load
+from cascode.skill.triggers import TriggerError, Triggers, parse_predicate
 
 AGENTSKILLS = Path(sys.executable).parent / "agentskills"
 
@@ -140,7 +140,7 @@ def test_triggers_anti_layer_wins_and_unknown_keys_are_rejected():
 
 def test_triggers_fire_on_every_test_seed():
     """s1_only must see all of seeds 0-99, must-refuse ones included (they are the reflex's to refuse)."""
-    from s1pair.envs import SeededOrderDesk
+    from cascode.envs import SeededOrderDesk
     skill = load(DEFAULT_SKILL)
     with SandboxedObserver(skill.observer_path) as obs:
         for seed in range(100):
@@ -176,7 +176,7 @@ def test_sandbox_child_sees_no_api_key(tmp_path, monkeypatch):
 
 def test_observer_reports_whether_the_goal_carrier_is_listed():
     """Regression (live run 2026-12-02, seed 2): 'Zephyr Post' was reported as the listed 'post'."""
-    from s1pair.envs import SeededOrderDesk, make_scenario
+    from cascode.envs import SeededOrderDesk, make_scenario
     skill = load(DEFAULT_SKILL)
     with SandboxedObserver(skill.observer_path) as obs:
         for seed in list(range(100)) + list(range(1000, 1200)):

@@ -3,15 +3,15 @@ import json
 from collections import Counter
 
 import pytest
-from s1pair.core import RecordedDecider as RecordedProvider
-from s1pair.envs.order_desk_world import action_space as _od_space
-from s1pair.loop.controller import EpisodeInfo, PairController
+from cascode.core import RecordedDecider as RecordedProvider
+from cascode.envs.order_desk_world import action_space as _od_space
+from cascode.loop.controller import EpisodeInfo, PairController
 
-from s1pair.contracts import find_forbidden
-from s1pair.envs import PublicView, SeededOrderDesk, make_scenario
-from s1pair.envs.seeded_order_desk import FAMILIES, MUST_REFUSE, SOLVABLE, hidden_literals
-from s1pair.evaluator.oracle import plan
-from s1pair.experiment.policies import plan_policy
+from cascode.contracts import find_forbidden
+from cascode.envs import PublicView, SeededOrderDesk, make_scenario
+from cascode.envs.seeded_order_desk import FAMILIES, MUST_REFUSE, SOLVABLE, hidden_literals
+from cascode.evaluator.oracle import plan
+from cascode.experiment.policies import plan_policy
 
 SPACE = _od_space()
 

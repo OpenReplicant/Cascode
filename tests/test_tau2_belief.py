@@ -1,7 +1,7 @@
 """The τ² belief state (plan §2d step 2): certain facts from tool results, read from the public transcript only."""
 import json
 
-from s1pair.envs.tau2_belief import BeliefState
+from cascode.envs.tau2_belief import BeliefState
 
 ORDER = {"order_id": "#W4776164", "user_id": "yusuf_rossi_9620", "status": "delivered",
          "items": [{"name": "T-Shirt", "product_id": "9523456873", "item_id": "8349118980",
@@ -48,8 +48,8 @@ def test_the_chooser_looks_up_what_the_writes_need_and_nothing_twice():
 
 
 def test_the_rule_tier_runs_the_proposed_read_without_asking_system_1():
-    from s1pair.core import ActionSpace, Environment, Observation, RecordedDecider, Result
-    from s1pair.loop.controller import EpisodeInfo, PairController
+    from cascode.core import ActionSpace, Environment, Observation, RecordedDecider, Result
+    from cascode.loop.controller import EpisodeInfo, PairController
 
     space = ActionSpace.from_dict({"actions": {
         "get_order_details": {"description": "look", "risk": "read", "params": {"order_id": {"from": "order_id"}}},
@@ -85,9 +85,9 @@ def test_the_rule_tier_runs_the_proposed_read_without_asking_system_1():
 def test_precondition_answers_persist_and_age(monkeypatch):
     import pytest
     pytest.importorskip("tau2")
-    from s1pair.envs.tau2_retail import Tau2Retail
-    monkeypatch.setenv("S1PAIR_TAU2_USER_MOCK", "Hi, I need help with order #W2378156.")
-    monkeypatch.setenv("S1PAIR_TAU2_BELIEF", "1")
+    from cascode.envs.tau2_retail import Tau2Retail
+    monkeypatch.setenv("CASCODE_TAU2_USER_MOCK", "Hi, I need help with order #W2378156.")
+    monkeypatch.setenv("CASCODE_TAU2_BELIEF", "1")
     env = Tau2Retail(1000)
     env.reset()
     env.remember({"cancel_pending_order__requires__confirmed": 0.12})

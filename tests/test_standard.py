@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 import yaml
 
-from s1pair.cli import main
-from s1pair.skill import standard
-from s1pair.skill.loader import load
+from cascode.cli import main
+from cascode.skill import standard
+from cascode.skill.loader import load
 
 SKILLS = Path(__file__).resolve().parents[1] / "skills"
 
@@ -25,7 +25,7 @@ def test_the_standard_core_is_what_its_tools_read():
     assert doc["system1"] == "v0" and doc["fallback"] == "model"
     assert doc["policies"]["ship"]["contract"]["effects"] == [{"tool": "ship", "risk": "irreversible"}]
     assert doc["policies"]["ship"]["when"] == {"observer": "next-action", "match": "ship", "min_confidence": 0.9}
-    adapter = doc["observers"]["next-action"]["adapters"]["s1pair"]
+    adapter = doc["observers"]["next-action"]["adapters"]["cascode"]
     assert (SKILLS / "order-desk" / adapter).is_file() and not adapter.endswith(".py")   # the reference runner defers
 
 

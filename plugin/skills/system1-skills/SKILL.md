@@ -1,6 +1,6 @@
 ---
 name: system1-skills
-description: "Grow fast, calibrated System 1 skills for decisions that keep coming up in a conversation or a job, using the s1pair MCP server (skills, new_skill, decide, recent_decisions, record_outcome, refit). Use when the same kind of choice recurs (routing, labelling, triage, approving), when a decision should get cheaper and faster over time, or when the person asks the agent to learn a task."
+description: "Grow fast, calibrated System 1 skills for decisions that keep coming up in a conversation or a job, using the cascode MCP server (skills, new_skill, decide, recent_decisions, record_outcome, refit). Use when the same kind of choice recurs (routing, labelling, triage, approving), when a decision should get cheaper and faster over time, or when the person asks the agent to learn a task."
 license: Apache-2.0
 metadata:
   standard: "system1-skills v0 (../system1-skills/docs/standard.md)"

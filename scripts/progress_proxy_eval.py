@@ -32,9 +32,9 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from s1pair.backends.span_classifier import Embedder     # noqa: E402
-from s1pair.envs.babyai import BabyAIEnv                  # noqa: E402
-from s1pair.evaluator import babyai_oracle as bo           # noqa: E402
+from cascode.backends.span_classifier import Embedder     # noqa: E402
+from cascode.envs.babyai import BabyAIEnv                  # noqa: E402
+from cascode.evaluator import babyai_oracle as bo           # noqa: E402
 
 COLOURS = ("red", "green", "blue", "purple", "yellow", "grey")
 TYPES = ("key", "ball", "box", "door")

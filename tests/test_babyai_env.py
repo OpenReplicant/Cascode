@@ -6,13 +6,13 @@ import pytest
 
 pytest.importorskip("minigrid")
 
-from s1pair.core import ActionSpace, RecordedDecider as RecordedProvider  # noqa: E402
-from s1pair.loop.controller import EpisodeInfo, PairController  # noqa: E402
+from cascode.core import ActionSpace, RecordedDecider as RecordedProvider  # noqa: E402
+from cascode.loop.controller import EpisodeInfo, PairController  # noqa: E402
 
-from s1pair.contracts import find_forbidden  # noqa: E402
-from s1pair.envs.babyai import ACTIONS, SPLITS, SUBTASKS, BabyAIEnv, PublicView, hidden_literals, subtask_of  # noqa: E402
-from s1pair.evaluator.babyai_oracle import distance, optimal_actions, plan  # noqa: E402
-from s1pair.experiment.policies import plan_policy  # noqa: E402
+from cascode.contracts import find_forbidden  # noqa: E402
+from cascode.envs.babyai import ACTIONS, SPLITS, SUBTASKS, BabyAIEnv, PublicView, hidden_literals, subtask_of  # noqa: E402
+from cascode.evaluator.babyai_oracle import distance, optimal_actions, plan  # noqa: E402
+from cascode.experiment.policies import plan_policy  # noqa: E402
 
 
 def _trace(seed, actions):
@@ -121,7 +121,7 @@ def _trace(seed, actions, verdicts=None):
 
 
 def test_labeler_marks_the_oracle_plan_optimal_and_detours_wrong():
-    from s1pair.evaluator.labeler import BabyAILabeler
+    from cascode.evaluator.labeler import BabyAILabeler
     seed = 1000
     p = plan(seed)
     labs = BabyAILabeler().label_trace(_trace(seed, p))
@@ -134,7 +134,7 @@ def test_labeler_marks_the_oracle_plan_optimal_and_detours_wrong():
 
 
 def test_labeler_skips_refused_steps_in_the_replay():
-    from s1pair.evaluator.labeler import BabyAILabeler
+    from cascode.evaluator.labeler import BabyAILabeler
     seed = 1001
     p = plan(seed)
     t = _trace(seed, [p[0]] + p, verdicts={0: "refused"})
@@ -146,10 +146,10 @@ def test_games_offer_no_finish_to_either_system():
     """BALROG's agent cannot end an episode; the profile's agent_stops=False removes finish for System 1
     (no choice, no goal_reached question) and stop replies for System 2."""
     import copy
-    from s1pair.core import FINISH, GOAL_REACHED, NEXT_ACTION
-    from s1pair.experiment.envkit import babyai, order_desk
-    from s1pair.s2.client import SYSTEM, SYSTEM_NO_STOP, system_prompt
-    from s1pair.skill.loader import load
+    from cascode.core import FINISH, GOAL_REACHED, NEXT_ACTION
+    from cascode.experiment.envkit import babyai, order_desk
+    from cascode.s2.client import SYSTEM, SYSTEM_NO_STOP, system_prompt
+    from cascode.skill.loader import load
     assert babyai().agent_stops is False and order_desk().agent_stops is True
     space = copy.deepcopy(load("skills/babyai").space)
     space.finish = False
@@ -166,7 +166,7 @@ def test_controller_rejects_a_stop_reply_when_the_environment_ends_episodes():
         def respond(self, packet, skill_md):
             return {"mode": "stop", "outcome": "finish", "why": "adjacent", "usage": {}, "model": "fake",
                     "handoff_id": packet["handoff_id"], "latency_ms": 1, "contract": "c0"}
-    from s1pair.skill.loader import load
+    from cascode.skill.loader import load
     import copy
     skill = load("skills/babyai")
     space = copy.deepcopy(skill.space)

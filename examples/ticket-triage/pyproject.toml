@@ -1,13 +1,13 @@
 [project]
 name = "ticket-triage"
 version = "0.1.0"
-description = "Tutorial environment for s1pair: route support tickets, and hand over the ones a person must see."
+description = "Tutorial environment for cascode: route support tickets, and hand over the ones a person must see."
 requires-python = ">=3.10"
 license = { text = "MIT" }
-dependencies = ["s1pair"]
+dependencies = ["cascode"]
 
-# This line is the whole integration: s1pair finds the environment by its id.
-[project.entry-points."s1pair.environments"]
+# This line is the whole integration: cascode finds the environment by its id.
+[project.entry-points."cascode.environments"]
 ticket-triage = "ticket_triage:kit"
 
 [build-system]

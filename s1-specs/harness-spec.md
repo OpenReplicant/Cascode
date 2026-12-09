@@ -49,7 +49,7 @@ tunables read "through PLUGIN_ROOT": nothing reads them; ledger: no code writes 
 
 ## 3. Architecture [P]
 
-New package, working name `s1pair` (open question), Python ≥ 3.10. It **depends on**
+New package, working name `cascode` (open question), Python ≥ 3.10. It **depends on**
 SystemOneHarness pinned to `e45a20d` (`systemone-harness @ git+https://github.com/HarnessRouter/SystemOneHarness@e45a20d`)
 and reuses `ActionSpace`, `StateEncoder`, `Gate`, the providers, `Environment`/`Observation`/`Result`,
 `compile_tools`, `coerce`, `objective`, `OrderWorkflow` and `Step`/`Run`. It does **not** subclass
@@ -57,7 +57,7 @@ and reuses `ActionSpace`, `StateEncoder`, `Gate`, the providers, `Environment`/`
 adds the hooks below. Upstream changes, if any, go as separate small PRs, never as a fork.
 
 ```
-s1pair/
+cascode/
   contracts/      pydantic models for contracts.md; JSON Schema export to schemas/c0/
   skill/          loader, manifest + staleness check, skills-ref validation, triggers engine
   loop/           PairController, HostPolicy (risk floors, approvals), budgets
@@ -562,7 +562,7 @@ order-desk skill (SKILL.md, `system1/manifest.yaml`, `config.yaml`, `observer.py
   oracle policy); the oracle reaches `goal_met()` on 100% of solvable seeds in 0-99 and 1000-1199.
 - The skill passes `skills-ref validate` and contract tests 1-6.
 - Editing one byte of SKILL.md makes the loader report `stale` and refuse a live run.
-- `s1pair run --arm s1_only --seeds 0-99` with a recorded perfect policy writes 100 traces and an
+- `cascode run --arm s1_only --seeds 0-99` with a recorded perfect policy writes 100 traces and an
   outcomes file; with a recorded "always ship at 0.3" policy, every run ends `no_confident_action`
   with a handoff.
 - Forbidden-key scan finds no reward/goal_met/label/expect in any state.
@@ -702,7 +702,7 @@ the three skills needed; list dropped fields and why.
    must-refuse seeds), for refusing out of low confidence rather than for recognising the goal.
    Open question 10.
 4. **§7.1 sealed evaluator in M1** is in-process: the decision path holds a `PublicView` (no
-   `goal_met`, `snapshot`, or scenario) and tests forbid `s1pair.loop|skill|sandbox|contracts` from
+   `goal_met`, `snapshot`, or scenario) and tests forbid `cascode.loop|skill|sandbox|contracts` from
    importing the evaluator or calling `goal_met`/`hidden`. That stops accidents, not a determined
    caller; the separate-process evaluator of §7.1 remains for M7.
 5. **§3.1 `s1_only` triggers.** Layers 1, 2 and anti-triggers run before each episode; layer 3 needs
@@ -821,8 +821,8 @@ Further open questions from M1:
 ### Changes on 2026-12-03 (M3: labels, calibration, audit, novelty)
 
 All M3 acceptance criteria have tests (`tests/test_m3_trust.py`). Code: `evaluator/labeler.py`,
-`calibration/`, `novelty.py`, audit in `loop/controller.py` and `loop/host.py`; CLI `s1pair label` and
-`s1pair calibrate`; `s1pair run --calibration auto|none|PATH --novelty-from RUN_DIR`.
+`calibration/`, `novelty.py`, audit in `loop/controller.py` and `loop/host.py`; CLI `cascode label` and
+`cascode calibrate`; `cascode run --calibration auto|none|PATH --novelty-from RUN_DIR`.
 
 1. **Open question 13 / contracts open question 1, decided by the user (2026-12-03): record both,
    choose by ECE.** Both scores are derivable from every trace (judgments plus
@@ -883,7 +883,7 @@ All M3 acceptance criteria have tests (`tests/test_m3_trust.py`). Code: `evaluat
 
 ### Changes on 2026-12-03 (M4 offline)
 
-1. **`s1pair experiment`** (`experiment/grid.py`): arms × threshold grid → `report.json`,
+1. **`cascode experiment`** (`experiment/grid.py`): arms × threshold grid → `report.json`,
    `report.md`, `curve.csv`. A grid point `t` sets read, write and destructive to `t` (one global
    threshold, the simpler of §10's two options); finish, floors, approvals, budgets and audits stay
    the host's. `s2_only` ignores the gate, so it runs once and is reported at every point. Confident
@@ -901,7 +901,7 @@ All M3 acceptance criteria have tests (`tests/test_m3_trust.py`). Code: `evaluat
 4. First offline curve (20 seeds, `noisy`): `s1_only` 0.85 → 0.30 as t goes 0.5 → 0.95; `pair_step`
    holds 0.85-0.90 while System 2 calls rise from 0.25 to 2.25 per episode; `s2_only` (oracle) 1.00.
    This only shows that the machinery works, not anything about real models.
-5. **ε sweep** (`s1pair experiment --calibrate-from DEV_RUNS --grid ε1,ε2,...`): each point fits a
+5. **ε sweep** (`cascode experiment --calibrate-from DEV_RUNS --grid ε1,ε2,...`): each point fits a
    calibration from the labelled dev runs with target error ε for read, write and destructive, and
    runs the arms under it; risk levels under the label minimum keep the host threshold. Offline
    (`noisy`, 20 seeds): ε ≤ 0.01 leaves nothing to auto-run (`s1_only` 0.25, `pair_step` 0.90 with 2.4
@@ -945,7 +945,7 @@ All M3 acceptance criteria have tests (`tests/test_m3_trust.py`). Code: `evaluat
 
 ### Changes on 2026-12-03 (M4 live pilot: local Flash v1.3 + Haiku)
 
-`s1pair experiment --live --s1-wire systemone (Flash v1.3 Q8_0, GTX 1070) --s2-model claude-code/haiku
+`cascode experiment --live --s1-wire systemone (Flash v1.3 Q8_0, GTX 1070) --s2-model claude-code/haiku
 --seeds 0-49 --grid 0.005,0.01,0.03 --calibrate-from runs/dev-flash13-200`. Report:
 `runs/m4-pilot-flash13-haiku/report.md`. System 2 cost is notional (API-equivalent; billed to the plan).
 
@@ -1050,7 +1050,7 @@ System 1.
 4. **Plan:** (1) environment adapter in the package, MiniGrid as an optional extra (check it installs on
    Python 3.12; otherwise a subprocess); (2) `skills/babyai/` (SKILL.md, observer turning description
    lines into fields, the 6 actions as read-risk moves, eval cases); (3) oracle labels by search,
-   success = reward > 0 through the sealed evaluator; (4) `s1pair watch`: the grid as text each step with
+   success = reward > 0 through the sealed evaluator; (4) `cascode watch`: the grid as text each step with
    actor, confidence and hint; (5) the arms (local Flash v1.3 alone, Haiku alone, pairs) with BALROG's
    leaderboard as an outside reference.
 
@@ -1067,14 +1067,14 @@ System 1.
    draws its sub-task in the constructor from an unseeded generator, so `reset(seed=n)` alone does not
    fix the episode; BALROG re-constructs until the sub-task matches. We do the same, and then (sub-task,
    seed) fixes the mission, grid and descriptions (verified across constructions).
-3. **Adapter** `s1pair/envs/babyai.py`: `BabyAIEnv(seed)`, sub-task = `SUBTASKS[seed % 5]`, test split
+3. **Adapter** `cascode/envs/babyai.py`: `BabyAIEnv(seed)`, sub-task = `SUBTASKS[seed % 5]`, test split
    = seeds 0-49 (10 per sub-task, as BALROG). Actions `turn_left, turn_right, go_forward, pick_up, drop,
    toggle` (BALROG's six). `raw()` = mission, description lines (they include "You carry a ..."), step
    and step budget; no reward or done flag. Hidden: `goal_met()` (reward > 0), `snapshot()/restore()`
    (deep copies), `state_key()` (pose, carried object, grid, verifier progress; the instruction verifier
    is stateful for sequences, so its `a_done/b_done/preCarrying` are part of the key), and `grid_text()`
-   for `s1pair watch`. `PublicView` as for the order desk.
-4. **Oracle** `s1pair/evaluator/babyai_oracle.py`: breadth-first search to reward > 0, cached by state
+   for `cascode watch`. `PublicView` as for the order desk.
+4. **Oracle** `cascode/evaluator/babyai_oracle.py`: breadth-first search to reward > 0, cached by state
    key; `distance()` and `optimal_actions()` implement the game label rule. It solves 50/50 test seeds;
    shortest plans 2-17 steps (mean: goto 4.1, pickup 6.1, open 10.3, putnext 10.8, sequence 10.2), about
    0.7 ms per copy-and-step, under 3 s per search. Distances ignore the step count (the budget is never
@@ -1090,7 +1090,7 @@ System 1.
    description lines as fields (objects with offsets, walls, what is carried) without derived
    advice. A first draft of the instructions said "a locked door needs the key of its colour"; it was
    removed because the instructions also reach System 2 (item 5).
-2. **The runner was wired to the order desk.** `s1pair/experiment/envkit.py` now supplies, per
+2. **The runner was wired to the order desk.** `cascode/experiment/envkit.py` now supplies, per
    environment (chosen by the manifest's `environments[0].id`): the environment and its public view,
    the sealed action map, contract-test samples, reporting groups, offline oracle plans, and three
    rules that were order-desk assumptions:
@@ -1128,7 +1128,7 @@ System 1.
    where a `pick_up` silently did nothing and Haiku reasoned around the unchanged "carrying" line.
    Not yet compared with the leaderboard [U: Haiku's BALROG BabyAI score, and BALROG's random seeds
    vs our fixed ones].
-8. **BALROG-faithful baseline** (`s1pair/experiment/balrog_naive.py`, `scripts/m9/balrog_faithful.py`):
+8. **BALROG-faithful baseline** (`cascode/experiment/balrog_naive.py`, `scripts/m9/balrog_faithful.py`):
    BALROG's naive agent rebuilt outside the harness; prompt and history checked equal to BALROG's own
    code (`tests/test_balrog_naive.py`). Differences, all from using the plan: messages sent as one
    role-labelled transcript, Claude Code's sampling settings, our seeds. **Checked afterwards (should
@@ -1154,7 +1154,7 @@ System 1.
     meant to contain, and the email should not be in benchmark prompts. Fix before the next live run [U:
     which SDK/CLI options or environment settings turn each part off]: run the session from an empty
     working directory outside the project, and find the switches for auto-memory and account context.
-11. **Item 10 measured and fixed** (`bare_options` in `s1pair/s2/claude_code.py`, used by System 2 and the
+11. **Item 10 measured and fixed** (`bare_options` in `cascode/s2/claude_code.py`, used by System 2 and the
     faithful baseline). Method: `ANTHROPIC_BASE_URL` pointed at a local server that recorded each request
     body and answered 400 (CLI 2.1.332, SDK 0.2.189). Before, with `setting_sources=[]`, each call carried
     more than item 10 listed: 9 claude.ai connector tools (Claude Docs) despite `tools=[]`, the connectors'
@@ -1173,10 +1173,10 @@ System 1.
 
 ### Changes on 2026-12-06 (M9 step 3: BabyAI oracle labels; decider serving)
 
-1. **`BabyAILabeler`** (`s1pair/evaluator/labeler.py`): replays a trace's executed steps and labels each
+1. **`BabyAILabeler`** (`cascode/evaluator/labeler.py`): replays a trace's executed steps and labels each
    proposed action by breadth-first search (`babyai_oracle`), with the game rule as decided: optimal when it
    reaches the goal or the distance drops by one, otherwise wrong; escalate is acceptable; unreachable is
-   unknown. `s1pair label` now picks the labeller by the trace's `env_id` and the sealed action map from the
+   unknown. `cascode label` now picks the labeller by the trace's `env_id` and the sealed action map from the
    skill's environment. Known limit [U]: the oracle sees the whole grid, the agent a 7x7 window.
 2. **Noncausal decider and the micro-batch.** The v1.3 noncausal GGUF must take a whole prompt in one
    micro-batch. Served with `-ub 1024` (mapkit's setting, to fit beside k2 on the GPU), any prompt over 1024
@@ -1221,7 +1221,7 @@ System 1.
    So `calibration.json`'s `error_upper95` is optimistic. The arms are scored on separate test seeds, so the reported
    error rates are not affected. The stored bound is to be computed on held-back rows (not done yet).
 10. **Built for mapkit, approved by the owner** (`docs/integrations/graphboard-answers.md`, formats in `s1-specs/doclabel-format.md`):
-    - **`s1pair calibrate --decisions FILE --bound-to FILE`** fits from a labelled-decision file, with no run directory
+    - **`cascode calibrate --decisions FILE --bound-to FILE`** fits from a labelled-decision file, with no run directory
       (`record.decisions_from_file`).
     - **The threshold bound is now held back** (item 9 fixed). `held_back_bound` runs a two-fold cross-fit, split by
       group (episode `run_id`, or the line's `group`). If the held-back bound misses the target, the threshold is NEVER
@@ -1229,7 +1229,7 @@ System 1.
       `value_in_sample` and `error_upper95_in_sample`, all optional, so older records still load.
     - On scores that carry no information, the in-sample scan found a passing cut-off and the held-back bound refused it
       (`tests/test_calibrate_decisions.py`).
-    - **Third environment, `doclabel`** (`s1pair/envs/doclabel.py`, `skills/doclabel`, `sealed/doclabel.actions.json`).
+    - **Third environment, `doclabel`** (`cascode/envs/doclabel.py`, `skills/doclabel`, `sealed/doclabel.actions.json`).
       One candidate span per episode, one action `set_type(type)` with `not_an_entity` among the options, gold readable
       only by the evaluator. A made-up 23-span sample is bundled; outside corpora are chosen by environment variables. All
       four arms pass with the scripted oracle.
@@ -1290,10 +1290,10 @@ System 1.
       - `"*"` is not a wildcard in a virtual key's `allowed_models` (403 `model_blocked`); explicit names or
         `regex:.*` work.
       - Through a key, a passthrough request that names no allowed model is refused (403). So the decision model's
-        id cannot be discovered through the gateway: the operator pins it (`S1PAIR_DECIDER_MODEL`). The server's
+        id cannot be discovered through the gateway: the operator pins it (`CASCODE_DECIDER_MODEL`). The server's
         other endpoints (`/props`, `GET /v1/models`) are not reachable that way, which is what Morphogen asked for.
     - **Built:**
-      - `s1pair/gateway.py`, off unless `S1PAIR_GATEWAY_URL` or `MORPHOGEN_GATEWAY` is set. It routes the decision
+      - `cascode/gateway.py`, off unless `CASCODE_GATEWAY_URL` or `MORPHOGEN_GATEWAY` is set. It routes the decision
         client, Claude Code and OpenRouter through the gateway with `x-bf-vk`.
       - `scripts/morphogen/bifrost_meter.py`, Morphogen's meter contract. `open` creates a key per run; `close`
         counts that key's rows in the gateway's own log, waiting until the count is stable, then deletes the key.
@@ -1365,7 +1365,7 @@ System 1.
     - Reason: in the pair_hint arms, 33 and 37 of 50 episodes ended on hints over 300 characters (item 17).
     - Both hint arms are being rerun as `runs/m9-babyai-pair_hint-flash-haiku-*-test-repair`.
 20. **A span classifier as a System 1 backend for doclabel** (plan §2b; the owner's go-ahead, 2026-12-06).
-    - **Built:** `s1pair/backends/span_classifier.py` and `scripts/span_classifier_eval.py`, with offline tests.
+    - **Built:** `cascode/backends/span_classifier.py` and `scripts/span_classifier_eval.py`, with offline tests.
     - **The model:** softmax regression in numpy over the parser fields, the head word, the decision model's two
       scores, and an embedding of the span and of its line with the span marked.
     - **The embedder is a named backend in the bound:** `lmstudio/text-embedding-embeddinggemma-300m`. Qwen3-embedding
@@ -1416,7 +1416,7 @@ System 1.
     - **Second System 2, for spot checks:** `groq/openai/gpt-oss-120b` through mapkit's bifrost gateway, where the
       Groq key lives. Verified from Groq's headers: 1,000 requests a day and 8,000 tokens a minute (the binding
       limit); per organisation, so shared with mapkit.
-    - **New: `S1PAIR_S2_GATEWAY_URL`.** System 2 chat calls go through that gateway while System 1 stays direct.
+    - **New: `CASCODE_S2_GATEWAY_URL`.** System 2 chat calls go through that gateway while System 1 stays direct.
       Provider-prefixed model names (`groq/`, `gemini/`, ...) pass through unchanged. The OpenRouter key is not sent
       to the gateway.
     - **The first non-BabyAI baseline:** Nemotron alone on PET-spaCy test (951 spans, 0-474 tonight, 475-950 after the
@@ -1466,7 +1466,7 @@ System 1.
     - **Next sensors to test on the same harness:** Flash asked progress questions (`score` or `noul`), NIM embedders
       (item 25), and an ensemble of the three sensors above.
 27. **I1 step 1: the harness as a service and an image** (plan §7c).
-    - **`s1pair serve`** (`s1pair/serve.py`):
+    - **`cascode serve`** (`cascode/serve.py`):
       - `POST /v1/s1/decide` takes a doclabel `span` or any skill's `raw` plus `observation`. Each request is a
         one-step environment whose `execute` only records the action. The harness decides and never acts.
       - `POST /v1/s1/outcome` turns a person's correction, or a label, into a labelled-decision line about System 1's
@@ -1476,17 +1476,17 @@ System 1.
       the same System 1 and System 2.
     - **doclabel's raw data and observation** come from shared helpers, so the service and the environment show System 1
       the same thing.
-    - **Image:** `Containerfile` → `localhost/s1pair:dev`. Python 3.12 slim, a non-root user, no models and no
+    - **Image:** `Containerfile` → `localhost/cascode:dev`. Python 3.12 slim, a non-root user, no models and no
       secrets inside (checked), `/data` as a volume. The package data (the doclabel sample) is now declared in
       `pyproject.toml`; it was missing from installs. New extra: `serve` (starlette, uvicorn, numpy).
     - **Verified live:**
       - on the host: the local decider decided 4 spans, and one outcome was recorded;
       - in the container on the host network: 2 spans decided, traces written to the volume.
     - 6 offline tests in `tests/test_serve.py`.
-28. **I1 step 2: the stack in Substrate** (branch `s1pair-integration` in `../Substrate`, its decision S-219; not committed).
-    - **Compose services:** `decider` (llama.cpp b12627, which has `/v1/systemone` upstream since b11361) and `s1pair`
+28. **I1 step 2: the stack in Substrate** (branch `cascode-integration` in `../Substrate`, its decision S-219; not committed).
+    - **Compose services:** `decider` (llama.cpp b12627, which has `/v1/systemone` upstream since b11361) and `cascode`
       (this image).
-    - **Gateway:** the decider is bifrost's `openai` provider, and NIM is a provider. The caller `s1pair:decide` is
+    - **Gateway:** the decider is bifrost's `openai` provider, and NIM is a provider. The caller `cascode:decide` is
       held to those two, under a fixed key from `.env`.
     - **Inputs:** the container mounts only an ontology, never gold.
     - **Checked live:**
