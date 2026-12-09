@@ -112,9 +112,23 @@ registered queries generalised; no arbitrary SQL crosses the wire), row-level se
 
 **The graph in "graphboard".** The store is nodes and edges; the graph is the model and its projections, not a requirement
 on the engine. Projections come from the same rows: RDF (ontologies, SPARQL, the crisp checks), networkx, and a Cypher
-graph. On Postgres, Apache AGE can hold a Cypher graph to project into or use natively as a source, and (the user's note,
-not verified here) another extension projects a Cypher graph over existing tables. Neither is needed for what is built.
-Check each extension's current version and licence before relying on it.
+graph. On Postgres there are two different extensions (read 2026-12-09 at their repositories, not run here):
+- **Apache AGE** is a property graph database inside Postgres (its own vertex and edge tables, `agtype`, openCypher): a graph
+  to project into, or a source. Official 1.7.0 (2026-01-21); EDB packages 1.8.0 for Postgres 18 only.
+- **pgGraph** (`github.com/evokoa/pggraph`, Evokoa, Apache-2.0, 1.2.1 of 2026-09-23, Rust/pgrx, Postgres 14 to 18) is a derived
+  graph index over ordinary tables: the tables stay the source of truth, `graph.build()` compiles forward and reverse CSR
+  edge stores, and SQL functions in the `graph` schema query them (`traverse`, `neighborhood`, `shortest_path`,
+  `weighted_shortest_path`, `connected_components`, `search`, `find_related`, `aggregate`; subsets of Cypher and GQL as
+  `graph.cypher()` and `graph.gql()`). Its own docs say it is not a full Cypher, GQL or SPARQL engine and that topology
+  changes need a sync (manual or trigger) or rebuild. Native SQL/PGQ was reverted from Postgres 19 (2026-09-07), and pgGraph does not depend on it.
+- **pgContext** (same maker, Apache-2.0): hybrid dense plus full-text retrieval with rank fusion, filter-aware ANN. A candidate for
+  `nearest` and `search`, to measure against pgvector; the vendor's benchmarks are marketing until we run them.
+
+Where each would help: `ancestors`, impact analysis, path explanation and clustering of same-entity candidates
+(`connected_components`) are what pgGraph does over the `gb_edge` rows without copying them. The hot, high-churn parts (the ledger's
+counts, the cache's keyed lookups) stay plain SQL and do not belong in a graph index. Not adopted yet: no query needs it,
+and the pgGraph image has Postgres, pg_cron and its extension but no pgvector (by its Dockerfile), so the stack would need
+an image with both.
 
 **`Files` stays a possible backend**, not an engine to drop (the user): it needs a file format and an *encoder* (what turns
 files and external sources into internal structures, as graphboard's own encoders do). Today it is the reference engine
@@ -128,3 +142,11 @@ checks on `MemoryStore` and `WireStore` (stand-in server), and the real route wa
 **Open.** Substrate removed Postgres on 2026-12-08 (S-228); it needs one service again as the knowledge store, which is a
 Substrate decision (a row there). The cache's lookup is a localhost call per decision step on a miss: measure before adding
 anything more than the read-through memo it has.
+
+**Polygres (read 2026-12-09, marketing pages only).** Evokoa's managed platform over Postgres: relational records plus semantic,
+graph, full-text and hybrid retrieval, an SDK, CLI and Runtime API, and use-case tiles for agent memory and grounded answers;
+"your source remains the system of record". It overlaps graphboard's index over sources that stay where they live and its
+recall. What graphboard has and the pages do not mention: per-item provenance and citations, review and approval, sealed
+boards, and the link to the cascade and the judge. The duplicated layer is the graph index and hybrid search engine; the
+reason to use pgGraph and pgContext (open source) there is to not write it. The wire stays the contract, so that swap is
+one backend.
