@@ -1,0 +1,24 @@
+diff --git a/docs/standard.md b/docs/standard.md
+index ca18857..68f6ce3 100644
+--- a/docs/standard.md
++++ b/docs/standard.md
+@@ -126,6 +126,19 @@ for private data before recording or sharing. The `data` block is not enforced.
+ if the run's metadata already says otherwise), and never overwrites a run. The schemas follow
+ `openenv.core.harness.collect.RolloutSerializer` in openenv 0.15.0; a harness without OpenEnv can write the same fields.
+ 
++**Proposal, awaiting the owner's decision (not adopted; from the Dual-Process Harness, 2026-12-06).** Two record formats,
++so that calibration can be fitted and shipped without either side importing the other:
++- `schemas/labelled-decision.schema.json`: a case plus what calibration needs and the case lacks. That is a `label`
++  (`optimal`, `acceptable`, `wrong`, `unknown`) with its `label_source`, the action's `risk`, the raw `scores`, and a
++  `group` (document or episode) so that held-back folds keep correlated decisions together.
++- `schemas/calibration.schema.json`: the fitted record, bound to the model, config, observer and SKILL.md it was fitted
++  for. Its error bound is measured on held-back groups. A bound read off after scanning thresholds on the fitted rows
++  is in-sample (section 9).
++
++The Dual-Process Harness reads and writes exactly these (`s1pair calibrate --decisions`), and mapkit writes the first.
++Nothing in `system1/` reads them yet. Open point: the risk names. Effects here use `read`, `write`, `external` and
++`irreversible`; the harness uses `read`, `write` and `destructive`. The schemas accept both until one is chosen.
++
+ ## 6. Tests and conformance (tools)
+ 
+ `tests/*.json` hold vectors, one or a list per file: `{"name": ..., "state": ..., "expect": ...}`. Expectations:

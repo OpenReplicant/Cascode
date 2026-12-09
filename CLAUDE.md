@@ -7,7 +7,19 @@ Design lives in `s1-specs/` (README, contracts, harness-spec, skill-spec, resear
 The original design is `s1-specs-bundle.zip`; each spec ends with "Changes" sections recording what
 building and measuring changed. Run instructions and results: `README.md`.
 
-## Start here (next session)
+## Start here (2026-12-09 addendum, read first)
+
+- Decided with the user 2026-12-09: finish the harness for graphboard before new territory. Boundary and what graphboard
+  needs, in order: `docs/integrations/graphboard-boundary.md` (tiers, the calibration refinement, one blank `start.sh`).
+- Done 2026-12-09: Substrate `start.sh` runs the pinned commits (S-230, branch `pins-run-from-repos`, staged, not
+  committed); `cascode/envs/retro.py` (generic emulator, pixels and buttons, vision not RAM; plan §6a, §6b) with its
+  tests; the saved schemas in `schemas/`. Nothing of this is committed yet.
+- Parked as proposals: Mario/emulator agent (plan §6a), questions as operations (§6b), a voice assistant, which is to be Substrate's first agent
+  configuration (graphboard as its store; this repo and the paper cite it as an example); the cascade and the compile steps are
+  configured, not coded (boundary doc). `../system1-skills` is the standard's own repo to be (the user creates the
+  GitHub repo); the paper comes before the standard is revised.
+
+## Start here (earlier, 2026-12-08)
 
 **Morning of 2026-12-09, read first.** State at the end of 2026-12-08:
 - This repo is on GitHub (`OpenReplicant/Cascode`, public, `origin`); renamed from s1pair everywhere (hard cut).

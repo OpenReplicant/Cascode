@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:system1-skills:schema:calibration.schema.json",
+  "title": "Calibration record (PROPOSAL, not adopted; awaiting the owner's decision)",
+  "description": "A calibration fitted on labelled decisions (labelled-decision.schema.json) and bound to what it was fitted for: used only where every bound_to field matches. Proposed 2026-12-06 from the Dual-Process Harness (its contracts.md section 5.1 and s1pair/contracts/models.py `Calibration`), which writes and reads exactly this. A skill could ship it in its folder beside the observer it calibrates. The error bound is measured on held-back groups, not read off after scanning thresholds on the fitted rows (standard section 9: plan first, judge once).",
+  "type": "object",
+  "required": ["contract", "calibration_id", "created_at", "bound_to", "method", "per_risk", "thresholds", "labels_from"],
+  "additionalProperties": true,
+  "$defs": {
+    "risk": {"enum": ["read", "write", "destructive", "external", "irreversible"]}
+  },
+  "properties": {
+    "contract": {"const": "c0"},
+    "calibration_id": {"type": "string", "description": "sha256 of the record's body."},
+    "created_at": {"type": "string"},
+    "bound_to": {
+      "type": "object",
+      "required": ["binding", "model", "config_version", "config_sha256", "observer_sha256", "skill_md_sha256"],
+      "properties": {
+        "binding": {"type": "string"}, "model": {"type": "string"},
+        "config_version": {"type": "integer"}, "config_sha256": {"type": "string"},
+        "observer_sha256": {"type": ["string", "null"]}, "skill_md_sha256": {"type": "string"}
+      }
+    },
+    "method": {"enum": ["isotonic", "platt", "identity"]},
+    "per_risk": {
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/risk"},
+      "additionalProperties": {
+        "type": "object",
+        "required": ["n_labels", "knots", "ece"],
+        "properties": {
+          "n_labels": {"type": "integer", "minimum": 0},
+          "knots": {"type": "array", "items": {"type": "array", "prefixItems": [{"type": "number"}, {"type": "number"}], "minItems": 2, "maxItems": 2}, "description": "Monotone (raw, calibrated) points; linear between, flat outside."},
+          "ece": {"type": "number", "description": "Held-out expected calibration error (k-fold) when fitted; in-sample for the identity."}
+        }
+      }
+    },
+    "thresholds": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["value", "target_error", "coverage", "error_upper95"],
+        "properties": {
+          "value": {"type": "number", "description": "Calibrated score at or above which a decision of this risk acts without review. 1.01 = never."},
+          "target_error": {"type": "number"},
+          "coverage": {"type": "number", "minimum": 0, "maximum": 1},
+          "error_upper95": {"type": "number", "description": "Wilson 95% upper bound of the error rate above value."},
+          "bound_from": {"enum": ["in_sample", "held_back"], "description": "held_back: measured on groups the threshold was not chosen on. Absent: an older, in-sample record."},
+          "held_back_n": {"type": "integer"},
+          "value_in_sample": {"type": ["number", "null"]},
+          "error_upper95_in_sample": {"type": ["number", "null"]}
+        }
+      }
+    },
+    "labels_from": {"type": "array", "items": {"enum": ["oracle", "replay", "human", "s2_audit"]}},
+    "score": {"enum": ["confidence", "p_choice"]},
+    "score_ece": {"type": ["object", "null"]}
+  }
+}

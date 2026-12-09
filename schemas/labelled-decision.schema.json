@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:system1-skills:schema:labelled-decision.schema.json",
+  "title": "Labelled decision (PROPOSAL, not adopted; awaiting the owner's decision)",
+  "description": "One decision with its label and raw scores, one JSON line each: the input a calibration fit needs, with no run directory. Proposed 2026-12-06 from the Dual-Process Harness, where `s1pair calibrate --decisions` reads exactly this (its s1-specs/doclabel-format.md section 1), for mapkit and any other producer. It extends a case record (case.schema.json) with what calibration needs and the case lacks: a label and who gave it, the action's risk, and the raw scores. Open point for the owner: the standard's effect risks are read/write/external/irreversible, the harness's are read/write/destructive; both are accepted here until one is chosen.",
+  "type": "object",
+  "required": ["risk", "label", "label_source", "scores"],
+  "additionalProperties": true,
+  "properties": {
+    "id": {"type": "string", "description": "Optional; for joins with a case record (case.schema.json `id`)."},
+    "group": {"type": "string", "description": "What correlated decisions share (document, episode). Held-back folds are split by group. Strongly advised."},
+    "risk": {"enum": ["read", "write", "destructive", "external", "irreversible"], "description": "Risk of the action the decision would take. One curve and one threshold per level."},
+    "label": {"enum": ["optimal", "acceptable", "wrong", "unknown"], "description": "wrong = an error; optimal and acceptable both count as right; unknown is not fitted."},
+    "label_source": {"enum": ["oracle", "replay", "human", "s2_audit"], "description": "Who labelled it. One source per fit."},
+    "scores": {
+      "type": "object",
+      "required": ["confidence"],
+      "properties": {
+        "confidence": {"type": "number", "minimum": 0, "maximum": 1, "description": "The decision's raw score (the lowest over the questions behind the action)."},
+        "p_choice": {"type": "number", "minimum": 0, "maximum": 1, "description": "The chosen option's probability; defaults to confidence."}
+      }
+    },
+    "split": {"enum": ["train", "dev", "heldout"], "description": "heldout lines are never fitted on (as case.schema.json `split`)."},
+    "situation": {"type": "string", "description": "A situation class, for a per-situation fit (group-conditional calibration)."},
+    "run": {"type": "string"},
+    "commit": {"type": "string"}
+  }
+}

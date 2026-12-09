@@ -942,11 +942,38 @@ seeds before trusting BabyAI calibration, or label against what the agent could 
 "Throw the harness at anything and let it adapt to build out observers and controllers." Super Mario Bros through
 an existing environment with the user's own ROM: stable-retro (Farama's fork of gym-retro; the ROM is imported
 by the user, the game's integration gives reward and done) is the candidate, not a package that bundles the ROM.
-The harness starts from raw frames (or RAM) and buttons only; System 2 writes the observer (positions of Mario,
-enemies, gaps) and the controller (button sequences as actions); Morphogen judges each version on the game's own
-reward, which needs no key, no customer simulator and no LLM judge (the opposite of τ², Changes 20). Real time at
-the frame rate, so System 1 decides every few frames. After the Substrate launch (the user, 2026-12-08). Not
-verified yet: stable-retro's current version, Python 3.12 support, and its SMB integration.
+The harness starts from raw frames and buttons only. **Vision, not RAM (the user, 2026-12-09):** reading RAM is a
+hack that only works for a game someone has mapped; the agent should see the screen and decide for itself how to
+understand it (the user has suggestions for an arbitrary-game vision approach, to be added here). RAM stays allowed
+for one thing only: a sealed check that a vision-built observer is right, never an input to a decision. System 2
+writes the observer (positions of Mario, enemies, gaps, found from pixels) and the controller (button sequences as
+actions); Morphogen judges each version on the game's own reward, which needs no key, no customer simulator and no
+LLM judge (the opposite of τ², Changes 20). Real time at the frame rate, so System 1 decides every few frames. After
+the Substrate launch (the user, 2026-12-08).
+
+Verified 2026-12-09 at PyPI: stable-retro 1.0.2 (Python >=3.11,<3.15, manylinux x86_64 wheels for 3.12; no bundled
+ROMs). Not verified: its Super Mario Bros integration (reward, done). The ROM is the user's own, imported locally
+and never committed, put in a run directory or put in `results/`; tests stay offline and need no ROM.
+
+**Build the generic emulator environment first, Mario as its first game [P].** What the harness must show is that
+System 2 can add observers and actuators it did not have. An adapter over stable-retro that exposes frames and the
+buttons, and nothing game-specific, gives that for any game it supports, and a second environment for the paper.
+
+### 6b. Questions as operations (the user, 2026-12-09) [P]
+
+Thinking is asking questions. Instead of the free-form reasoning trace recent models are trained to emit, System 2
+asks better questions and each question is turned into an operation: something that can be run, versioned, tested and
+judged. Already so in this harness: a skill is a set of questions the decision model answers, and its confidence
+in the answers routes the decision. The proposal is to make it the unit of compilation:
+- BabyAI: "is there a wall ahead?" is an observer field, and its answer selects a move.
+- Mario, from pixels: "is there a gap within the next few tiles?" is a vision observer; its answer selects
+  "run and jump" as a controller action.
+- A trace becomes a list of questions asked and answers found, which can be replayed and tested, unlike prose.
+
+What would show it: on an unfamiliar game, the questions System 2 writes (a) become observers that pass a sealed
+check against ground truth, (b) lower the System 2 call rate over episodes, and (c) beat the same System 2 reasoning
+freely. (c) is the control that makes it a claim about questions and not about extra compute. Candidate central idea
+for the paper (plan §0 scope: proposal only; nothing here is decided).
 
 ## 7. Build order
 
