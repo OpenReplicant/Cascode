@@ -937,6 +937,17 @@ neighbours at the edge.
 sees a 7x7 window, so a reasonable exploring step can be labelled wrong. Measure how often on the 50 test
 seeds before trusting BabyAI calibration, or label against what the agent could see. [U]
 
+### 6a. Mario: an unknown environment the harness adapts to (the user, 2026-12-08) [P]
+
+"Throw the harness at anything and let it adapt to build out observers and controllers." Super Mario Bros through
+an existing environment with the user's own ROM: stable-retro (Farama's fork of gym-retro; the ROM is imported
+by the user, the game's integration gives reward and done) is the candidate, not a package that bundles the ROM.
+The harness starts from raw frames (or RAM) and buttons only; System 2 writes the observer (positions of Mario,
+enemies, gaps) and the controller (button sequences as actions); Morphogen judges each version on the game's own
+reward, which needs no key, no customer simulator and no LLM judge (the opposite of τ², Changes 20). Real time at
+the frame rate, so System 1 decides every few frames. After the Substrate launch (the user, 2026-12-08). Not
+verified yet: stable-retro's current version, Python 3.12 support, and its SMB integration.
+
 ## 7. Build order
 
 Each step ends in a measurement; later steps may change with what earlier ones show.
