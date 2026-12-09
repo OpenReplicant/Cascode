@@ -15,6 +15,8 @@ dependencies = [
 claude = ["claude-agent-sdk>=0.2"]
 # BabyAI as BALROG packages it (M9): BALROG's MiniGrid fork, which adds the text descriptions
 babyai = ["minigrid @ git+https://github.com/BartekCupial/Minigrid.git@cf73dd148e51276bd675a37e3bfb0bf2b42329b2"]
+# any emulated game (plan §6a): stable-retro; the ROM is the user's own, imported with `python -m stable_retro.import DIR`
+retro = ["stable-retro>=1.0.2"]
 tau2 = ["tau2 @ git+https://github.com/sierra-research/tau2-bench@768f3d8f"]   # or `uv pip install -e ../tau2-bench` (same commit)
 dev = ["pytest>=8"]
 # the decision service (`cascode serve`, plan §7c)
