@@ -38,18 +38,31 @@ def candidates(pet: Path, split: str):
     return out
 
 
-def hashed(text: str, dim: int = 256) -> list[float]:
-    import hashlib
-    v = [0.0] * dim
-    for g in (text[i:i + 3].lower() for i in range(max(len(text) - 2, 1))):
-        v[int(hashlib.md5(g.encode()).hexdigest()[:6], 16) % dim] += 1.0
-    return v
+VECTORS: dict = {}
+
+
+def marked(it: dict, what: str = "marked") -> str:
+    line, span = it["line"], it["span"]
+    if what == "span":
+        return span
+    i = line.find(span)
+    return f"{line[:i]}[[{span}]]{line[i + len(span):]}"
+
+
+def load_vectors(items: list[dict], url: str, model: str, cache: Path, what: str = "marked") -> str:
+    """Embed every span with its line (the span marked) through an OpenAI-compatible server; the vectors are cached on disk
+    by (model, text). The tier looks them up by the state's span and line: the embedder is a named backend, not imported."""
+    from cascode.backends.span_classifier import Embedder
+    emb = Embedder(url, model, cache_dir=cache, provider="llamacpp")
+    vecs = emb.embed([marked(it, what) for it in items])
+    for it, v in zip(items, vecs):
+        VECTORS[(it["doc_id"], it["line"], it["span"])] = [float(x) for x in v]
+    return emb.name
 
 
 def embed(state) -> list[float]:
     o = state["observation"]
-    span, line = hashed(o["span"]), hashed(o["line"])
-    return [a * 3 + b * 0.3 for a, b in zip(span, line)]
+    return VECTORS[(o["doc_id"], o["line"], o["span"])]
 
 
 def make_recorded(items, choice):
@@ -128,7 +141,7 @@ class Shadow:
 
 
 def run_arm(name: str, items: list[dict], choice: dict, window: int, work: Path, calibration: Path | None,
-            target: float = 0.10, min_n: int = 40) -> dict:
+            target: float = 0.10, min_n: int = 40, knn_similarity: float = 0.95) -> dict:
     from cascode.core import Abstain, ExactCache, MemoryStore, NearestCase, RecordedDecider, first
     from cascode.envs import doclabel
     from cascode.s2.client import ScriptedSystem2
@@ -147,7 +160,7 @@ def run_arm(name: str, items: list[dict], choice: dict, window: int, work: Path,
         cascade = model
     else:
         from cascode.core import Ledger, SituationRouter
-        cache, knn = ExactCache(store=store), NearestCase(store, embed)
+        cache, knn = ExactCache(store=store), NearestCase(store, embed, min_similarity=knn_similarity)
         shadow = Shadow({"cache": cache, "knn": knn, "model": model})
         ledger = Ledger()
         router = SituationRouter({"situations": [{"name": "span", "when": {"field": "observation.span", "exists": True},
@@ -196,6 +209,10 @@ def main(argv=None):
     ap.add_argument("--ledger-target", type=float, default=0.10, help="error a tier must show (Wilson 95%% bound) to be switched on")
     ap.add_argument("--min-n", type=int, default=40, help="graded answers a tier needs before it can be switched on")
     ap.add_argument("--stream", choices=("test", "all"), default="all", help="which spans arrive (default: all headline spans)")
+    ap.add_argument("--embed-url", default="http://127.0.0.1:8093", help="an OpenAI-compatible /v1/embeddings server")
+    ap.add_argument("--embed-model", default="embeddinggemma-300m")
+    ap.add_argument("--embed-text", choices=("marked", "span"), default="marked", help="embed the line with the span marked, or the span alone")
+    ap.add_argument("--knn-similarity", type=float, default=0.95, help="cosine a neighbour must reach")
     ap.add_argument("--limit", type=int, default=0, help="first N spans only (a quick look)")
     a = ap.parse_args(argv)
     pet, out = Path(a.pet).resolve(), Path(a.out)
@@ -216,10 +233,11 @@ def main(argv=None):
     if missing:
         sys.exit(f"{len(missing)} spans have no recorded answer, e.g. {missing[:3]}")
     out.mkdir(parents=True, exist_ok=True)
+    embedder = load_vectors(items + dev, a.embed_url, a.embed_model, REPO / "runs" / "embeddings-cache", a.embed_text)
     cal = fit_calibration(dev, choice, out, a.min_labels, a.target)
     result = {"note": "System 1 recorded; System 2 an ideal teacher (gold); best case of the teaching", "seed": a.seed,
-              "target_error": a.target, "calibrated_on": f"{len(dev)} dev spans (gold-graded)", "streamed": f"{len(items)} spans ({a.stream})",
-              "arms": [run_arm(n, items, choice, a.window, out, cal, a.ledger_target, a.min_n) for n in ("model", "cascade")]}
+              "embedder": embedder, "target_error": a.target, "calibrated_on": f"{len(dev)} dev spans (gold-graded)", "streamed": f"{len(items)} spans ({a.stream})",
+              "arms": [run_arm(n, items, choice, a.window, out, cal, a.ledger_target, a.min_n, a.knn_similarity) for n in ("model", "cascade")]}
     (out / "curve.json").write_text(json.dumps(result, indent=1))
     for arm in result["arms"]:
         print(f"\n{arm['arm']}: {arm['episodes']} episodes, System 2 call rate {arm['s2_call_rate']:.3f}, System 1 error {arm['s1_error_overall']}"
