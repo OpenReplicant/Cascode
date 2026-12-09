@@ -1,0 +1,77 @@
+"""Cascade (plan §2c, the boundary doc's "configured, not coded"): an ordered list of tiers, each one a `Decider`.
+
+A tier either answers (it returns a `Decision`) or raises `Pass`, and the next tier is asked. The cascade is itself a
+`Decider`, so the controller needs no change: `PairController(space, env, cascade, ...)`. A cascade of one decision model is
+today's `s1_only`; a cache or a kNN ahead of it is a longer list. No tier assumes another is present. System 2 is not in
+the list: it is what the controller hands over to when the gate refuses what the cascade answered.
+
+    cascade = Cascade([("cache", ExactCache(...)), ("decider", WireDecider(...))])
+    cascade = build(["cache", "decider"], {"cache": lambda: ExactCache(...), "decider": lambda: WireDecider(...)})
+
+`learn(state, questions, answers, source)` is passed on to every tier that has one, so that a tier can be fed from
+System 2's answers and a person's. It is never called with a label or a reward (modules.md §7 hidden keys).
+"""
+from __future__ import annotations
+
+from typing import Callable
+
+from .decider import Decision, DeciderError
+
+
+class Pass(Exception):
+    """This tier does not answer this step."""
+
+
+class Cascade:
+    def __init__(self, tiers: list[tuple[str, object]]):
+        if not tiers:
+            raise ValueError("a cascade needs at least one tier")
+        names = [n for n, _ in tiers]
+        if len(set(names)) != len(names):
+            raise ValueError(f"tier names must be unique: {names}")
+        self.tiers = list(tiers)
+        self.model = tiers[-1][1].model if hasattr(tiers[-1][1], "model") else "cascade"
+
+    def decide(self, state, questions: dict) -> Decision:
+        for name, tier in self.tiers:
+            try:
+                dec = tier.decide(state, questions)
+            except Pass:
+                continue
+            dec.tier = name
+            return dec
+        raise DeciderError("no tier of the cascade answered")
+
+    def learn(self, state, questions: dict, answers: dict, source: str) -> None:
+        for _, tier in self.tiers:
+            fn = getattr(tier, "learn", None)
+            if callable(fn):
+                fn(state, questions, answers, source)
+
+    @property
+    def customer_yes(self) -> bool:
+        return any(getattr(t, "customer_yes", False) for _, t in self.tiers)
+
+    @customer_yes.setter
+    def customer_yes(self, value: bool) -> None:          # the controller sets it on its decider (the explicit-yes rule)
+        for _, tier in self.tiers:
+            if hasattr(tier, "customer_yes"):
+                tier.customer_yes = value
+
+    def close(self) -> None:
+        for _, tier in self.tiers:
+            fn = getattr(tier, "close", None)
+            if callable(fn):
+                fn()
+
+
+def build(spec: list, registry: dict[str, Callable[..., object]]) -> Cascade:
+    """A cascade from configuration: `spec` is a list of tier names, or of `{tier: name, **options}`; `registry` maps a
+    name to a factory that takes the options and returns the tier. An unknown name is an error, not a skipped tier."""
+    tiers = []
+    for item in spec:
+        name, opts = (item, {}) if isinstance(item, str) else ({**item}.pop("tier"), {k: v for k, v in item.items() if k != "tier"})
+        if name not in registry:
+            raise ValueError(f"no tier called {name!r}; known: {', '.join(sorted(registry))}")
+        tiers.append((name, registry[name](**opts)))
+    return Cascade(tiers)

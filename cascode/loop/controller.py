@@ -203,6 +203,8 @@ class PairController:
                             latency_ms=dec.latency_ms, usage=dec.usage, served_model=dec.model,
                             request_id=dec.request_id, note=note)
                 cal = getattr(verdict, "calibrated", None) or {}
+                if getattr(dec, "tier", ""):          # a cascade says which tier answered (the c0 actor stays s1)
+                    step.note = _join(step.note, f"tier: {dec.tier}")
                 if proposed:
                     step.note = _join(step.note, proposed[1])
                 remember = getattr(self.env, "remember", None)

@@ -29,6 +29,7 @@ class Decision:
     request_id: str
     latency_ms: int
     raw: dict = field(default_factory=dict)
+    tier: str = ""          # which tier of a cascade answered (core/cascade.py); empty for a lone decider
 
 
 class WireDecider:
