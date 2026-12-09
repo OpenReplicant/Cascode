@@ -75,17 +75,29 @@ def matches(state, cond: dict) -> bool:
 class Ledger:
     """counts[situation][tier] = [right, wrong]. Built where grades are known; only read in the loop."""
     counts: dict = field(default_factory=dict)
+    store: object = None      # a core.store Store: counts then live there, as `situation:X --tier--> T` with right and wrong
+
+    def _held(self, situation: str, tier: str) -> list:
+        if self.store is not None:
+            for e in self.store.neighbours(f"situation:{situation}", "tier"):
+                if e["target"] == tier:
+                    return [int(e["fields"].get("right", 0)), int(e["fields"].get("wrong", 0))]
+            return [0, 0]
+        return self.counts.get(situation, {}).get(tier, [0, 0])
 
     def add(self, situation: str, tier: str, right: bool) -> None:
+        if self.store is not None:
+            self.store.count(f"situation:{situation}", "tier", tier, "right" if right else "wrong")
+            return
         c = self.counts.setdefault(situation, {}).setdefault(tier, [0, 0])
         c[0 if right else 1] += 1
 
     def n(self, situation: str, tier: str) -> int:
-        return sum(self.counts.get(situation, {}).get(tier, [0, 0]))
+        return sum(self._held(situation, tier))
 
     def error_upper(self, situation: str, tier: str) -> float:
         from ..calibration.fit import wilson_upper      # here, not at the top: calibration imports core
-        right, wrong = self.counts.get(situation, {}).get(tier, [0, 0])
+        right, wrong = self._held(situation, tier)
         return wilson_upper(wrong, right + wrong) if right + wrong else 1.0
 
     def eligible(self, situation: str, tier: str, target_error: float, min_n: int) -> bool:

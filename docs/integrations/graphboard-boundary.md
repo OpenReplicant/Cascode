@@ -90,3 +90,41 @@ provenance, and a person can read and correct them on the board (a correction is
 already trusts). What it needs from graphboard: a wire for write and `nearest` (its engine has none yet). Until then the
 dict-backed versions here are the reference implementations, and the swap is one class per piece, not a redesign.
 Nothing here asks graphboard to import Cascode code, or the reverse (files and wires only).
+
+## The wire, and the engine behind it (decided with the user 2026-12-09; built the same day)
+
+**Decision.** Postgres is the engine of choice (the user: "I kept coming back to Postgres"; it holds the data types through
+its extensions). The wire is a small contract and the engine is an implementation detail behind it.
+
+**Operations, by what they serve** (graphboard `enginewire.py`, `POST /engine/<graph>/v1/<op>`, built on branch
+`engine-wire`; Cascode's client is `cascode/core/store.py`):
+
+| Operation | Serves | Best on |
+| --- | --- | --- |
+| `node`, `get` | cache entries, situations, skills, with source and provenance | Postgres rows (JSONB) |
+| `count` (atomic add on an edge's named number) | the ledger; call rate over episodes | Postgres (`ON CONFLICT ... DO UPDATE`); SQL beats a graph engine here |
+| `edge`, `neighbours`, `ancestors` | the situation hierarchy and backing off, provenance, impact | recursive queries over an edge table |
+| `vector`, `nearest` | the kNN tier, same-or-new matching | pgvector |
+
+Built: all of the above. **Not yet built, same contract style:** `append`/`scan` (event streams: traces, feedback, labels,
+with `LISTEN/NOTIFY` for the monitor), `search` (full-text and fuzzy names), named parameterised `query` (graphboard's
+registered queries generalised; no arbitrary SQL crosses the wire), row-level security per caller (the privacy rules).
+
+**The graph in "graphboard".** The store is nodes and edges; the graph is the model and its projections, not a requirement
+on the engine. Projections come from the same rows: RDF (ontologies, SPARQL, the crisp checks), networkx, and a Cypher
+graph. On Postgres, Apache AGE can hold a Cypher graph to project into or use natively as a source, and (the user's note,
+not verified here) another extension projects a Cypher graph over existing tables. Neither is needed for what is built.
+Check each extension's current version and licence before relying on it.
+
+**`Files` stays a possible backend**, not an engine to drop (the user): it needs a file format and an *encoder* (what turns
+files and external sources into internal structures, as graphboard's own encoders do). Today it is the reference engine
+and the default of the route when `GRAPHBOARD_PG` is not set: one writer, kept under the board root, rewritten after each write.
+
+**Tested.** graphboard: 111 tests pass (2 new: the operations and a reopened engine over HTTP; refusals), Postgres
+tests skipped, so `get_node` and `ancestors` on Postgres are written but not run against a database. Cascode: `tests/test_store.py` runs the same
+checks on `MemoryStore` and `WireStore` (stand-in server), and the real route was driven once by hand
+(cache learned in one cache and hit by a fresh one, ledger 40 of 40, ancestors, nearest).
+
+**Open.** Substrate removed Postgres on 2026-12-08 (S-228); it needs one service again as the knowledge store, which is a
+Substrate decision (a row there). The cache's lookup is a localhost call per decision step on a miss: measure before adding
+anything more than the read-through memo it has.

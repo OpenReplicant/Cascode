@@ -24,13 +24,18 @@ def _key(state, questions: dict) -> str:
 class ExactCache:
     model = "cache/exact"
 
-    def __init__(self, sources: tuple[str, ...] = ("s2", "person"), max_confidence: float = 0.85):
+    def __init__(self, sources: tuple[str, ...] = ("s2", "person"), max_confidence: float = 0.85, store=None):
         self.sources, self.max_confidence = set(sources), max_confidence
-        self.store: dict[str, dict] = {}
+        self.store: dict[str, dict] = {}     # what this process has seen; with `backing`, a read-through memo of its hits
+        self.backing = store                 # a core.store Store: entries live there as nodes `cache:<key>`, with their source
         self.hits = 0
 
     def decide(self, state, questions: dict) -> Decision:
-        got = self.store.get(_key(state, questions))
+        key = _key(state, questions)
+        got = self.store.get(key)
+        if got is None and self.backing is not None:
+            node = self.backing.get(f"cache:{key}")
+            got = self.store[key] = node["answers"] if node else None
         if got is None:
             raise Pass()
         self.hits += 1
@@ -44,4 +49,7 @@ class ExactCache:
         for a in capped.values():
             if isinstance(a, dict) and isinstance(a.get("confidence"), (int, float)):
                 a["confidence"] = min(float(a["confidence"]), self.max_confidence)
-        self.store[_key(state, questions)] = capped
+        key = _key(state, questions)
+        self.store[key] = capped
+        if self.backing is not None:
+            self.backing.put(f"cache:{key}", {"answers": capped, "source": source})
