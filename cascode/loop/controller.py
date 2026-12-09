@@ -204,7 +204,7 @@ class PairController:
                             request_id=dec.request_id, note=note)
                 cal = getattr(verdict, "calibrated", None) or {}
                 if getattr(dec, "tier", ""):          # a cascade says which tier answered (the c0 actor stays s1)
-                    step.note = _join(step.note, f"tier: {dec.tier}")
+                    step.note = _join(step.note, f"tier: {dec.tier}" + (f" (situation: {dec.situation})" if getattr(dec, "situation", "") else ""))
                 if proposed:
                     step.note = _join(step.note, proposed[1])
                 remember = getattr(self.env, "remember", None)
@@ -654,6 +654,11 @@ class PairController:
             return self._end(run, "failed", "environment_error", info, extras)
         step.result = result.to_dict()
         run.artifacts.extend(a for a in result.artifacts if a not in run.artifacts)
+        learn = getattr(self.provider, "learn", None)
+        if callable(learn) and action in compiled.feasible:     # a tier learns what System 2 chose, never a grade
+            taught = _certain_answers(compiled, action, params)
+            if taught is not None:
+                learn(enc.state, compiled.s1_questions, taught, "s2")
         if result.terminal:
             return self._end(run, "completed", "environment_terminal", info, extras)
         return None
@@ -713,11 +718,20 @@ def _proposal(env, compiled, space):
     action, params, why = got
     if action not in compiled.feasible or space.actions[action].risk != "read":
         return None
+    answers = _certain_answers(compiled, action, params)
+    if answers is None:
+        return None
+    from ..core import Decision
+    return Decision(answers=answers, usage={}, model="rule/belief", request_id="", latency_ms=0), f"rule: {why}"
+
+
+def _certain_answers(compiled, action, params):
+    """The wire answers that say `action` with `params`, probability 1 on each; None if a parameter is not one of the
+    offered choices. Used for a rule's proposal and to teach a cascade tier what System 2 chose."""
     answers = {NEXT_ACTION: {"type": "choice", "choice": action, "confidence": 1.0, "probabilities": {action: 1.0}}}
     for pname, key in compiled.param_keys[action].items():
         q, v = compiled.questions[key], params.get(pname)
         if q.get("type") != "choice" or v not in (q.get("criteria") or {}):
             return None
         answers[key] = {"type": "choice", "choice": v, "confidence": 1.0, "probabilities": {v: 1.0}}
-    from ..core import Decision
-    return Decision(answers=answers, usage={}, model="rule/belief", request_id="", latency_ms=0), f"rule: {why}"
+    return answers

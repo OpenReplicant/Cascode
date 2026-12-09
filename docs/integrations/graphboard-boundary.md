@@ -72,3 +72,21 @@ valid. The compile steps above are a workflow of stages with file contracts betw
 judge, promote), each swappable or skippable and runnable by a person, Morphogen or an agent. No stage may assume
 another is present. The voice assistant is not an environment of this repo: it is a Substrate configuration that the
 harness and the paper cite as an example in action; its benchmarks (tau-Voice, SLURP/MASSIVE) belong to that configuration.
+
+## Where each new piece lands in graphboard (2026-12-09, after core/situation.py and core/tiers.py) [P]
+
+The loop now has three things that accumulate and get queried. Each is graphboard's to store; none should grow a second
+store here.
+
+| Cascode piece | What it holds today | In graphboard | Wire today |
+| --- | --- | --- | --- |
+| `Ledger` (right/wrong per situation and tier) | a dict, loaded from JSON | `transition`-style links with counts (`count` operation, `engine.py`), one per (situation, tier) | read: a registered query on `/v1/systemone`; write: the evaluator's export, by files |
+| `ExactCache` entries | a dict in memory, lost at exit | nodes keyed by the state hash, with the answers as fields and the source (`s2`, `person`) as provenance | read: a registered query (what `bindings/graph_first.py` already does); write: MCP / files |
+| a kNN tier (not built) | none | `nearest` over embeddings (`engine.py`, Postgres + pgvector), the model named and pinned | none yet: graphboard's engine has no wire (its HANDOFF) |
+| `Situations` (rules over state fields) | a spec in config | the situation ontology with a typed hierarchy, so a sparse situation backs off to its parent ("door of unknown colour" to "door", plan §2a) | files; graphboard's typed hierarchy is the part Cascode does not have |
+
+What this saves: the cache and ledger survive across sessions and agents without a store in this repo, every entry has
+provenance, and a person can read and correct them on the board (a correction is a `person` source, which the cache
+already trusts). What it needs from graphboard: a wire for write and `nearest` (its engine has none yet). Until then the
+dict-backed versions here are the reference implementations, and the swap is one class per piece, not a redesign.
+Nothing here asks graphboard to import Cascode code, or the reverse (files and wires only).

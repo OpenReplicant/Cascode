@@ -23,22 +23,28 @@ class Pass(Exception):
 
 
 class Cascade:
-    def __init__(self, tiers: list[tuple[str, object]]):
+    def __init__(self, tiers: list[tuple[str, object]], router: Callable | None = None):
         if not tiers:
             raise ValueError("a cascade needs at least one tier")
         names = [n for n, _ in tiers]
         if len(set(names)) != len(names):
             raise ValueError(f"tier names must be unique: {names}")
         self.tiers = list(tiers)
+        self.router = router      # (state, questions) -> the tier names to ask, in order (core/situation.py); None: all
         self.model = tiers[-1][1].model if hasattr(tiers[-1][1], "model") else "cascade"
 
     def decide(self, state, questions: dict) -> Decision:
-        for name, tier in self.tiers:
+        order = self.tiers
+        if self.router is not None:
+            by_name = dict(self.tiers)
+            order = [(n, by_name[n]) for n in self.router(state, questions) if n in by_name]
+        for name, tier in order:
             try:
                 dec = tier.decide(state, questions)
             except Pass:
                 continue
             dec.tier = name
+            dec.situation = getattr(self.router, "last", "")
             return dec
         raise DeciderError("no tier of the cascade answered")
 
@@ -65,7 +71,7 @@ class Cascade:
                 fn()
 
 
-def build(spec: list, registry: dict[str, Callable[..., object]]) -> Cascade:
+def build(spec: list, registry: dict[str, Callable[..., object]], router: Callable | None = None) -> Cascade:
     """A cascade from configuration: `spec` is a list of tier names, or of `{tier: name, **options}`; `registry` maps a
     name to a factory that takes the options and returns the tier. An unknown name is an error, not a skipped tier."""
     tiers = []
@@ -74,4 +80,4 @@ def build(spec: list, registry: dict[str, Callable[..., object]]) -> Cascade:
         if name not in registry:
             raise ValueError(f"no tier called {name!r}; known: {', '.join(sorted(registry))}")
         tiers.append((name, registry[name](**opts)))
-    return Cascade(tiers)
+    return Cascade(tiers, router)
