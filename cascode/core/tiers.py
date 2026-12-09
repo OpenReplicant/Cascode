@@ -53,3 +53,56 @@ class ExactCache:
         self.store[key] = capped
         if self.backing is not None:
             self.backing.put(f"cache:{key}", {"answers": capped, "source": source})
+
+
+def _signature(questions: dict) -> str:
+    return json.dumps({k: [v.get("type"), sorted((v.get("criteria") or {}))] for k, v in sorted(questions.items())})
+
+
+def _choices(answers: dict) -> str:
+    """What a set of answers decided, without how sure it was: the vote compares these."""
+    return json.dumps({k: (a.get("choice") if isinstance(a, dict) else a) for k, a in sorted(answers.items())},
+                      sort_keys=True, default=str)
+
+
+class NearestCase:
+    """A kNN tier (plan §2c): the answers given to the closest earlier cases, when those cases agree.
+
+    `embed(state) -> vector` is injected (the harness imports no embedding model). Cases live in a core.store Store as nodes
+    `case:<id>` with a vector under `model`; only cases taught by `sources` (default System 2 and a person, never System 1's
+    own answers) are kept. It answers when at least `agree` of the `k` nearest cases that asked the same questions are within
+    `min_similarity` and all decided the same; otherwise it passes. Its confidence is capped at `max_confidence`, below the
+    irreversible threshold. Whether it may answer at all is the router's call, from the ledger (core/situation.py)."""
+
+    model = "cache/nearest"
+
+    def __init__(self, store, embed, *, k: int = 3, agree: int = 2, min_similarity: float = 0.95, vectors: str = "knn",
+                 sources: tuple[str, ...] = ("s2", "person"), max_confidence: float = 0.85):
+        if not 1 <= agree <= k:
+            raise ValueError("agree must be between 1 and k")
+        self.store, self.embed, self.k, self.agree = store, embed, k, agree
+        self.min_similarity, self.vectors, self.sources, self.max_confidence = min_similarity, vectors, set(sources), max_confidence
+        self.hits = 0
+
+    def decide(self, state, questions: dict) -> Decision:
+        sig = _signature(questions)
+        close = []
+        for cid, sim in self.store.nearest(self.vectors, self.embed(state), self.k):
+            node = self.store.get(cid) if sim >= self.min_similarity else None
+            if node and node.get("questions") == sig:
+                close.append(node["answers"])
+        if len(close) < self.agree or len({_choices(a) for a in close}) != 1:
+            raise Pass()
+        self.hits += 1
+        answers = copy.deepcopy(close[0])
+        for a in answers.values():
+            if isinstance(a, dict) and isinstance(a.get("confidence"), (int, float)):
+                a["confidence"] = min(float(a["confidence"]), self.max_confidence)
+        return Decision(answers, {}, self.model, "knn", 0, {"answers": answers})
+
+    def learn(self, state, questions: dict, answers: dict, source: str) -> None:
+        if source not in self.sources:
+            return
+        cid = f"case:{_key(state, questions)}"
+        self.store.put(cid, {"answers": copy.deepcopy(answers), "questions": _signature(questions), "source": source})
+        self.store.vector(cid, self.vectors, self.embed(state))

@@ -96,3 +96,43 @@ def test_a_cache_on_a_store_survives_a_new_process(store):
         fresh.decide({"goal": "g", "observation": {"x": 2}}, qs)
     node = store.get(next(k for k in (["cache:" + __import__("cascode.core.tiers", fromlist=["_key"])._key(state, qs)])))
     assert node["source"] == "s2"
+
+
+from cascode.core.tiers import _key
+
+
+def _embed(state):
+    return state["v"]
+
+
+def _q(*crit):
+    return {"type": {"type": "choice", "criteria": {c: "" for c in crit}}}
+
+
+def _ans(choice, confidence=0.99):
+    return {"type": {"type": "choice", "choice": choice, "confidence": confidence}}
+
+
+def test_nearest_case_answers_when_close_cases_agree_and_passes_otherwise(store):
+    from cascode.core import NearestCase
+    t = NearestCase(store, _embed, k=3, agree=2, min_similarity=0.95)
+    for i, v in enumerate(([1, 0.00], [1, 0.02], [1, 0.03])):
+        t.learn({"goal": "g", "v": v, "observation": {"i": i}}, _q("a", "b"), _ans("a"), "s2")
+    t.learn({"goal": "g", "v": [0, 1], "observation": {"i": 9}}, _q("a", "b"), _ans("b"), "s2")
+    d = t.decide({"goal": "g", "v": [1, 0.01]}, _q("a", "b"))
+    assert d.answers["type"]["choice"] == "a" and d.answers["type"]["confidence"] == 0.85 and d.request_id == "knn"
+    with pytest.raises(Pass):
+        t.decide({"goal": "g", "v": [0.7, 0.7]}, _q("a", "b"))          # too far from anything
+    with pytest.raises(Pass):
+        t.decide({"goal": "g", "v": [1, 0.01]}, _q("a", "c"))           # near, but other questions were asked there
+
+
+def test_nearest_case_passes_on_disagreement_and_never_learns_from_system1(store):
+    from cascode.core import NearestCase
+    t = NearestCase(store, _embed, k=2, agree=2, min_similarity=0.9)
+    t.learn({"goal": "g", "v": [1, 0], "observation": {"i": 1}}, _q("a", "b"), _ans("a"), "s2")
+    t.learn({"goal": "g", "v": [1, 0.01], "observation": {"i": 2}}, _q("a", "b"), _ans("b"), "person")
+    t.learn({"goal": "g", "v": [1, 0.02], "observation": {"i": 3}}, _q("a", "b"), _ans("a"), "s1")      # ignored
+    with pytest.raises(Pass):
+        t.decide({"goal": "g", "v": [1, 0.005]}, _q("a", "b"))
+    assert t.store.get(f"case:{_key({'goal': 'g', 'observation': {'i': 3}}, _q('a', 'b'))}") is None
