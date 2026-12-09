@@ -328,3 +328,11 @@ def test_refine_never_reaches_where_the_model_is_mostly_wrong():
     assert loose.value < 0.5 <= 0.9 <= tight.value and tight.error_upper95 <= 0.05
     assert choose_threshold(scores, wrong, 0.05, refine=True).coverage == pytest.approx(2000 / 2060, abs=0.01)
     assert choose_threshold([0.2, 0.3, 0.4], [True, True, True], 0.5, refine=True).value > 1
+
+
+def test_widest_gives_the_region_and_its_bound():
+    from cascode.calibration import widest
+    pts = [(0.5 + 0.0005 * i, True) for i in range(1000)] + [(0.2, False)] * 30
+    w = widest(pts, 0.05)
+    assert w["at"] == 0.5 and w["accepted"] == 1000 and w["errors"] == 0 and w["upper"] <= 0.05
+    assert widest([(0.3, False)] * 20, 0.05) is None and widest([], 0.05) is None

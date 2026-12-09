@@ -168,3 +168,15 @@ def choose_threshold(scores: list[float], wrong: list[bool], target: float, *, r
     if best is None:
         return Threshold(value=NEVER, target_error=target, coverage=0.0, error_upper95=1.0)
     return best
+
+
+def widest(points: list[tuple[float, bool]], target: float) -> dict | None:
+    """The lowest score from which every point of POINTS, [(score, right)], can be accepted with the Wilson 95% upper bound
+    on the error within TARGET, never below where the curve says wrong is as likely (`choose_threshold(refine=True)`).
+    {at, accepted, errors, upper}, or None if there is no such score. Graphboard's decision lines use this."""
+    th = choose_threshold([s for s, _ in points], [not r for _, r in points], target, refine=True)
+    if th.value >= NEVER:
+        return None
+    taken = [r for s, r in points if s >= th.value]
+    errors = sum(not r for r in taken)
+    return {"at": th.value, "accepted": len(taken), "errors": errors, "upper": wilson_upper(errors, len(taken))}
