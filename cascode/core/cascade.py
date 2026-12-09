@@ -22,6 +22,14 @@ class Pass(Exception):
     """This tier does not answer this step."""
 
 
+class NoTierAnswered(Pass, DeciderError):
+    """Every tier passed. To an enclosing cascade this is one more pass; with nothing enclosing it, it is the decider error
+    the controller already handles."""
+
+    def __init__(self, message: str = "no tier of the cascade answered"):
+        DeciderError.__init__(self, message)
+
+
 class Cascade:
     def __init__(self, tiers: list[tuple[str, object]], router: Callable | None = None):
         if not tiers:
@@ -43,10 +51,11 @@ class Cascade:
                 dec = tier.decide(state, questions)
             except Pass:
                 continue
-            dec.tier = name
-            dec.situation = getattr(self.router, "last", "")
+            dec.tier = f"{name}/{dec.tier}" if dec.tier else name      # a nested cascade's tier is a path
+            if self.router is not None:
+                dec.situation = getattr(self.router, "last", "")
             return dec
-        raise DeciderError("no tier of the cascade answered")
+        raise NoTierAnswered()
 
     def learn(self, state, questions: dict, answers: dict, source: str) -> None:
         for _, tier in self.tiers:

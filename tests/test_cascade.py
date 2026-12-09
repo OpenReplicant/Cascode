@@ -60,3 +60,11 @@ def test_build_from_names_with_options_and_an_unknown_name_is_an_error():
         build_cascade(["nope"], reg)
     with pytest.raises(ValueError):
         Cascade([("a", _Never()), ("a", _Never())])
+
+
+def test_cascades_nest_and_the_tier_is_a_path():
+    inner = Cascade([("cache", _Never()), ("knn", _answers({"x": 1}))])
+    outer = Cascade([("rules", _Never()), ("fast", inner), ("model", _answers({"x": 2}))])
+    d = outer.decide({}, {})
+    assert d.answers == {"x": 1} and d.tier == "fast/knn"
+    assert Cascade([("fast", Cascade([("cache", _Never())])), ("model", _answers({"x": 2}))]).decide({}, {}).tier == "model"   # an inner pass is a pass
