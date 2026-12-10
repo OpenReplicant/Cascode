@@ -2,5 +2,5 @@
   "name": "cascode",
   "version": "0.1.0",
   "description": "System 1 skills: grow fast, calibrated decision skills from a conversation with the cascode MCP server (the dual-process harness and the system1-skills standard).",
-  "license": "Apache-2.0"
+  "license": "MIT"
 }

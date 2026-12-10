@@ -2,7 +2,7 @@
   "description": "cascode: list System 1 skills and their recent decisions (with episode_ids) on every prompt, so skill use does not depend on the model remembering to look",
   "hooks": {
     "UserPromptSubmit": [
-      {"hooks": [{"type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/../.venv/bin/cascode\" hook", "timeout": 10}]}
+      {"hooks": [{"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.sh\"", "timeout": 10}]}
     ]
   }
 }
