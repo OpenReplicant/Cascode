@@ -178,7 +178,7 @@ def recent_decisions(state: Path, name: str, limit: int = 10) -> list[dict]:
         last = steps[-1] if steps else {}
         s1 = next((x for x in steps if x.get("actor") == "s1" and x.get("weakest") is not None), {})
         actor = last.get("actor")
-        if t.get("status") != "decided" and actor != "s1" and not any(x.get("actor") == "s2" for x in steps):
+        if t.get("status") == "incomplete":      # held: neither system decided, the person does
             actor = "person"
         out.append({"episode_id": serve.get("episode_id") or (t.get("episode") or {}).get("case_id") or t.get("run_id"),
                     "situation": (serve.get("situation") or "")[:300], "group": serve.get("group"),
