@@ -197,9 +197,10 @@ def build_server(h: Harness):
     def new_skill(name: str, description: str, instructions: str, actions: list[dict], when_to_use: str = "",
                   source: str = "") -> str:
         """Write a new System 1 skill for a decision that keeps coming up. name: lowercase-hyphenated.
-        description: what it decides and when to use it. instructions: how to decide, in plain words.
-        actions: [{name: snake_case, description, risk: read|write|destructive, options?: true, choose?: "..."}];
-        an action with options: true takes one of the options passed to `decide` (as its `choice`).
+        description: what it decides and when to use it. instructions: how to decide, in plain words (the one text the decider reads; it is
+        stored once, as x-cascode.instructions in system1.yaml). actions: [{name: snake_case, description, risk: read|write|destructive, options?: true, choose?: "..."}];
+        an action with options: true takes one of the options passed to `decide` (as its `choice`); `choose` is the
+        question the decider is asked for that choice, the only other text it reads.
         source: where the need came from (a map item id or a note path), kept in SKILL.md's frontmatter."""
         return j({"created": str(_write_skill(h.skills, name, description, instructions, actions, when_to_use, source))})
 

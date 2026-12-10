@@ -174,7 +174,9 @@ def write(out: Path, *, name: str, skill_md: str, cfg: dict, environments: list[
     doc = {"system1": "v0", "name": name, "version": version,
            "observers": {"next-action": {
                "question": {"type": "choice", "text": "Which action comes next?",
-                            "instructions": str(cfg.get("instructions") or ""),
+                            # not a copy of the reflex's text: the decider reads only x-cascode.instructions, and a second
+                            # copy here let an edit to the wrong one change nothing (found 2026-12-09, a judged run)
+                            "instructions": "Answered by the Cascode harness; its text is x-cascode.instructions in this file.",
                             "options": {n: str(a.get("description") or n) for n, a in actions.items()}},
                "adapters": {"cascode": "observers/next-action.cascode.yaml"}}},
            "policies": {n: {"when": {"observer": "next-action", "match": n,
