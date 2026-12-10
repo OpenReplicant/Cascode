@@ -62,7 +62,7 @@ fit for "Postgres is the only service". Temporal needs a cluster; Dagster forces
 7. Then: engine adapters (scratch install first), the HTTP stage executor, output schemas, the ledger from Morphogen's evidence records (idea).
 8. Measure and note: pgvector vs pgContext, pgGraph vs recursive SQL, incremental views (pg_ivm) for continuous patterns.
 
-**Parked (proposals only):** emulator and Mario agent (vision, a sealed RAM check; the user, 2026-12-10, suggests Cactus Compute's Mirage as the vision model: 51M parameters, 22 MB, Apache-2.0, detection/OCR/masks/structured decisions in one pass, vendor numbers only, untested on game pixels: measure its detections against the sealed RAM before relying on it), questions as operations (§6b), the voice assistant (Substrate), `race`/`vote`/`speculate`/`defer` composition,
+**Parked (proposals only):** emulator and Mario agent (the user, 2026-12-10: dropped my vision-model and embedding-learner ideas; the agent in Substrate chooses how to develop its own Mario environment; keep only the rules: it sees pixels, never RAM, and the user's own ROM is never committed), questions as operations (§6b), the voice assistant (Substrate), `race`/`vote`/`speculate`/`defer` composition,
 the claims-and-evidence inventory for the paper, `../system1-skills` (the user deletes it; its schemas and patch are saved here).
 
 **Rules in force:** tests offline; never print `.env` values; no label or reward reaches a decision; a profile or stage definition comes from the operator; fix bugs in sibling repos on a branch with a test and
