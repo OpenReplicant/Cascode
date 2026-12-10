@@ -29,11 +29,18 @@ sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "scripts"))
 
 
-def run_model(label: str, items: list[dict], decider_url: str, work: Path) -> dict:
+def run_model(label: str, items: list[dict], decider_url: str, work: Path, openrouter_id: str = "") -> dict:
     from cascode.envs import doclabel
-    from cascode.models import _make_s1
     from cascode.serve import DecisionService
-    provider, _ = _make_s1("systemone", decider_url)
+    if openrouter_id:        # a decision model on OpenRouter's /api/alpha/decisions (binding B1); OPENROUTER_API_KEY in the environment
+        from cascode.core import openrouter_decider
+        key = os.environ.get("OPENROUTER_API_KEY")
+        if not key:
+            sys.exit("OPENROUTER_API_KEY is not set")
+        provider = openrouter_decider(key, openrouter_id, retries=8, timeout=90.0)
+    else:
+        from cascode.models import _make_s1
+        provider, _ = _make_s1("systemone", decider_url)
     svc = DecisionService(REPO / "skills" / "doclabel", work, provider=provider, arm="s1_only", calibration=None, model_id=label)
     rows = []
     try:
@@ -76,6 +83,7 @@ def main(argv=None):
     ap.add_argument("pet")
     ap.add_argument("out")
     ap.add_argument("--label", required=True, help="a name for the served decision model, for the table")
+    ap.add_argument("--openrouter-id", default="", help="a decision model on OpenRouter, e.g. perplexity/pplx-decider-v1.3:free (free ones: 20 calls a minute)")
     ap.add_argument("--decider-url", default="http://127.0.0.1:8092", help="the decision server's base URL (ignored through a gateway)")
     ap.add_argument("--n", type=int, default=40)
     ap.add_argument("--seed", type=int, default=0)
@@ -95,7 +103,7 @@ def main(argv=None):
     prior = json.loads(held.read_text()) if held.exists() else {"results": []}
     if prior.get("results") and (prior["n"], prior["seed"]) != (a.n, a.seed):
         sys.exit(f"{held} was made with n={prior['n']} seed={prior['seed']}: the same sample is the point; use another OUT")
-    r = run_model(a.label, items, a.decider_url, Path(tempfile.mkdtemp(dir=out)))
+    r = run_model(a.label, items, a.decider_url, Path(tempfile.mkdtemp(dir=out)), a.openrouter_id)
     results = [x for x in prior["results"] if x["model"] != a.label] + [r]
     chosen = pick(results, a.target, a.min_answered)
     held.write_text(json.dumps({"skill": "doclabel (PET dev spans)", "n": a.n, "seed": a.seed, "target": a.target,
