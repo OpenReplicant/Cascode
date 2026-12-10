@@ -93,3 +93,18 @@ def test_a_new_session_can_find_past_decisions_to_record_outcomes(harness):
     assert recent["a1"]["outcome_recorded"] and not recent["a2"]["outcome_recorded"]
     assert recent["a2"]["situation"] == "Ticket: app crashes." and recent["a2"]["action"] == "route"
     assert h.recent("nothing-yet") == []
+
+
+def test_http_flag_parses_and_the_streamable_app_answers_initialize(harness):
+    from starlette.testclient import TestClient
+    from cascode.mcp_server import parse_http
+    assert parse_http("8801") == ("127.0.0.1", 8801) and parse_http("0.0.0.0:9") == ("0.0.0.0", 9)
+    with pytest.raises(ValueError):
+        parse_http("nope")
+    app = build_server(harness).streamable_http_app()
+    hdr = {"accept": "application/json, text/event-stream", "content-type": "application/json"}
+    body = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}}
+    with TestClient(app, base_url="http://127.0.0.1:8801") as c:
+        r = c.post("/mcp", json=body, headers=hdr)
+    assert r.status_code == 200 and "cascode" in r.text

@@ -234,6 +234,14 @@ def build_server(h: Harness):
     return mcp
 
 
+def parse_http(spec: str) -> tuple[str, int]:
+    """`HOST:PORT` or a bare `PORT` (then 127.0.0.1) to (host, port)."""
+    host, _, port = spec.rpartition(":")
+    if not port.isdigit() or not 0 < int(port) < 65536:
+        raise ValueError(f"--http wants HOST:PORT or PORT, not {spec!r}")
+    return host or "127.0.0.1", int(port)
+
+
 def main(argv: list[str] | None = None) -> int:
     import argparse
     ap = argparse.ArgumentParser(prog="cascode mcp")
@@ -241,11 +249,18 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--state", default=None, help="traces and outcomes; default <skills>/../.cascode")
     ap.add_argument("--s1-model", default=None)
     ap.add_argument("--s2-model", default=None)
+    ap.add_argument("--http", metavar="HOST:PORT", default=None,
+                    help="serve MCP's Streamable HTTP at /mcp instead of stdio (a bare PORT binds 127.0.0.1). "
+                         "No authentication here: put a reverse proxy that owns it in front.")
     a = ap.parse_args(argv)
+    http = parse_http(a.http) if a.http else None
     skills = Path(a.skills)
     h = Harness(skills, Path(a.state) if a.state else skills.parent / ".cascode", a.s1_model, a.s2_model)
     try:
-        build_server(h).run()
+        if http:
+            build_server(h).run("streamable-http", host=http[0], port=http[1])
+        else:
+            build_server(h).run()
     finally:
         h.close()
     return 0
