@@ -12,13 +12,13 @@ building and measuring changed. Run instructions and results: `README.md`.
 **Aim:** finish Cascode as a harness others can use, then the user dogfoods base Substrate in a fresh copy, talking to a blank agent. **The dogfood is the user's conversation:
 I fix the friction it exposes and do not drive it by hand or choose the agent's projects (the user, 2026-12-10).**
 
-**State (all commits local; nothing pushed or merged; the user decides):**
-- Cascode `main` (this repo), 397 quick tests: the cascade (`core/`: tiers, `NearestCase`, `Abstain`, `ExactCache`, `SituationRouter`, `Ledger`), profiles (`--profile`, `config_hash`), calibration (`fit.py`, feedback types),
-  `scripts/curve_pet.py` (offline call-rate curve on PET), `scripts/model_sweep.py` (decision models only), `cascode/skillrun.py` + `scripts/morphogen/skill_score.py` (a Morphogen workload and scorer for any skill),
-  and `new_skill` storing a skill's instructions once (`x-cascode.instructions`; older skills still carry an unread copy under `observers`).
-- graphboard (`../graphboard`): branches `calibration-from-cascode` (imports `cascode.calibration.fit`) and `small-model-slot` (on top of it), 112 tests; earlier `engine-wire`.
-- Substrate (`../Substrate`), branch `graphboard-imports-cascode`: the agent runs on NIM free models through the gateway (S-230 to S-235): model roles in `.env`, the dogfood instructions as a plugin
-  (a SessionStart hook; no CLAUDE.md loads in the agent), `memory/skills` is Morphogen's project, friction goes in memory notes (S-235, not verified end to end). `docs/composition.md` there is the user's, untracked: leave it.
+**State (2026-12-10; all four repos have GitHub remotes under OpenReplicant; the user pushes; `git status`/`git log` are the truth when this disagrees):**
+- Cascode `main` (this repo), 401 quick tests: the cascade (`core/`: tiers, `NearestCase`, `Abstain`, `ExactCache`, `SituationRouter`, `Ledger`), profiles (`--profile`, `config_hash`), calibration (`fit.py`, feedback types),
+  `scripts/curve_pet.py`, `scripts/model_sweep.py`, `cascode/skillrun.py` + `scripts/morphogen/skill_score.py`, `new_skill` storing instructions once (`x-cascode.instructions`), a plugin whose hook finds `cascode` via `CASCODE_BIN`.
+- graphboard (`../graphboard`) `main`, 117 tests: calibration from `cascode.calibration.fit` (imported lazily; graphboard runs without Cascode), a plugin, `skills/concepts`, the memory pack's `hypothesis` type. Branch `librarian-proposal` holds a design doc.
+- Substrate (`../Substrate`) `main`: the agent runs on NIM free models through the gateway; pins cascode `9052a0d`, graphboard `9307e6d`; `scripts/start.sh` (`SUBSTRATE_DRY=1` prepares and prints) gives the agent the cascode and morphogen MCP servers and four plugins
+  (Cascode, Morphogen, the dogfood instructions, graphboard's concepts skill); its tests check the pins. `docs/composition.md` there is the user's, untracked: leave it.
+- Morphogen (`../Morphogen`) is pinned at `4c52f6c`; its `dogfood-switch` branch is unmerged. Tests: `uv run --extra optuna --extra gepa python -m unittest discover -s tests -t .` (369 pass).
 
 **Decisions made with the user (record, do not reopen):** Postgres is the store (upstream 17 + pgvector; pgGraph, pgContext, AGE, `pg_trgm` only once measured; the wire is a small contract and the engine sits behind it);
 a cascade is composed in a plain Python profile (trusted host code, never a skill's or System 2's); the outer loop is stages run by any engine (none chosen; Prefect is the first candidate, DBOS the tighter fit); System 1 is a decision model,
@@ -32,8 +32,11 @@ and refuses non-improvements (two candidates, one mine, one the agent's, neither
 - a candidate that changes nothing the decider receives should be rejected as invalid (a Morphogen change);
 - the call-rate curve is close to a semantic cache graded against its own teacher: it needs random audit escalations and gold-scored error beside every curve, seeds, a non-gold System 2, `collect_results.py` and a `REPRODUCE.md` row before it is citable (PET, one seed, ideal gold teacher: 1.00 falls to 0.57; kNN answers 6.5% wrong).
 
-**Waiting on the user:** merge graphboard `calibration-from-cascode` and `small-model-slot`, Substrate `graphboard-imports-cascode`, and Cascode `main` (then move Substrate's pins in `repos.yaml`); the permission default for the agent; whether the agent drafts a Morphogen cell
-and a tool on the judge's side builds the splits; rotate or remove the dead OpenRouter key in Substrate's `.env` (a fragment of it was printed once, 2026-12-09).
+**Done 2026-12-10 (with the user's go-ahead):** a four-repo audit and its fixes (`docs/worklist-2026-12-10.md`); graphboard, Cascode and Substrate merged to `main` (fast-forward) and Substrate's pins moved
+(cascode `9052a0d`, graphboard `main` `9307e6d`; local commits fetched into `Substrate/repos/`, so push before a fresh clone); graphboard has a plugin, `skills/concepts` and a `hypothesis` type; the dead OpenRouter key removed;
+Morphogen's old `stack/` notes deleted (their useful ideas are in graphboard `docs/librarian-proposal-2026-12-10.md`, branch `librarian-proposal`). Four proposals are in `s1-specs/plan.md` ("Proposals 2026-12-10").
+
+**Waiting on the user:** pushing (nothing is pushed); the permission default for the agent; whether the agent drafts a Morphogen cell and a tool on the judge's side builds the splits; merge graphboard `librarian-proposal`.
 
 **Work list, in order (ask before downloads, pushes, merges):** (1) a real conversation with the blank agent, then fix what it hits; (2) the open items above, in the order the user picks; (3) the compile trigger (a Postgres trigger on a ledger count
 emitting an `event.v1` line); (4) the call-rate curve made citable, then tau2-retail; (5) engine adapters, the HTTP stage executor, output schemas; (6) measure pgvector vs pgContext, pgGraph vs recursive SQL.
@@ -56,7 +59,7 @@ record the user's words in decisions; long runs must be watched while they run (
   spec's Changes section instead of working around it silently.
 - Verify at the source (Hugging Face API, the code, vendor docs) before saying something is
   unavailable or unsupported.
-- Never print the values in `.env` (only key names). Git is local only (no remote); commit when asked.
+- Never print the values in `.env` (only key names). Commit when asked; pushing is the user's (remotes exist on GitHub).
 - Scope frozen until prerequisites exist: OpenEnv (dropped; plan.md decision 2 proposes it at the edge only),
   c0 duplication, manifest staleness (plan.md decision 3), the ladder. Trigger layer 3 was unfrozen
   by the user on 2026-12-08 (plan §2c "Skill triggering"): stage 1 hook built; stage 2 must be benchmarked first. GEPA is no longer
