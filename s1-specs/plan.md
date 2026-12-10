@@ -1083,3 +1083,31 @@ stack; it is not a separate manager agent (architecture §10, Changes 2026-12-08
 
 Still frozen: c0 duplication, trigger layer 3, the ladder. GEPA as a frozen item is replaced by section 5: it
 is one generator behind the judge, used when wanted.
+
+## Proposals 2026-12-10 (from the user; proposals only, nothing built)
+
+Recorded as proposals, not decisions.
+
+**(a) Packages as plugins.** Every package (Cascode, graphboard, Morphogen) ships a Claude Code plugin (skills, agents, MCP
+server, hooks), so Substrate's agent bootstraps by installing plugins. The plugin manifest is the contract between
+packages, which fits "decouple by files". Cascode and Morphogen have one; graphboard is getting one.
+
+**(b) Hypothesis learning and template gap-filling.** The harness's learning resembles Soar chunking and explanation-based
+learning: an impasse is S1 abstaining, the expert is S2, the chunk is a stored case. Make it an explicit abduction,
+deduction, induction loop in which gaps are template blanks in a graph: "___ would explain why O", "if H then ___",
+"A:B :: C:___", "every X that ___ also ___", "___ contradicts ___". A belief is a hypothesis that survived a test; the
+agent generates, a separate judge tests. Measure: gaps closed per test, and the call rate falling.
+
+**(c) LLM-call policy as a cascade decision.** Choose the model tier, inline or subagent, parallel or sequential, and
+effort. Reward = a judged quality gate first, then billed cost from the API usage fields (cache write 1.25x or 2x,
+cache read 0.1x, input, output), plus weighted wall-clock, plus a penalty for context left behind for later turns.
+Reward never reaches the decision.
+
+**(d) Environment views.** The environment contract (streams, observers, encoders, serializers; actors, models, cascade;
+feedback and reward; objects, tools, MCP, actions; context control; plus objective and termination, memory and state,
+budget, permissions and boundary, ledger and audit, escalation, clock) gets an HTML/JS view per environment. A person is
+another observer and actor: views subscribe to the event stream and send actions and feedback through the same
+permission gates. Agents may modify their own views and preference views; the judge, ledger and audit views are
+operator-owned and locked. Views render the stream and are never a source of truth; view changes are versioned like
+skills. The contract belongs in Cascode's spec; the view runtime in Substrate or graphboard's dashboard. MCP Apps is a
+candidate packaging [U].

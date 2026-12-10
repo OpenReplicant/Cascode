@@ -78,6 +78,45 @@ Fit calibrations on dev seeds (1000-1199), never on the test seeds they are eval
 names the score it calibrates (`confidence` or `probabilities[choice]`, whichever had the lower
 held-out ECE).
 
+## The cascade, profiles, and the MCP server
+
+System 1 is a cascade of tiers in `cascode/core/` (`tiers.py`, `situation.py`, `compose.py`): `ExactCache` (a seen
+situation), `NearestCase` (the closest stored case), `Abstain` (hand over to System 2), and the decision model
+behind them. `SituationRouter` picks a path per situation and `Ledger` counts graded answers per situation and tier,
+so a tier is switched on only once its measured error is low enough. A cascade is composed in a plain Python
+profile (trusted host code, never a skill's or System 2's):
+
+```sh
+.venv/bin/cascode run --arm s1_only --seeds 0-99 --profile my_profile.py --out runs/profiled   # cascade(env) -> tiers
+.venv/bin/cascode ledger --help                                                                # fit the ledger from labelled runs
+```
+
+The profile's description and `config_hash` go in the traces and bind a calibration to it: change the composition
+and the hash changes, so an old calibration is not reused.
+
+`cascode mcp --skills <dir> [--state <dir>]` serves the harness to an agent. Tools (`cascode/mcp_server.py`):
+`skills`, `skill`, `new_skill` (write a skill; its instructions are stored once, in `x-cascode.instructions`),
+`decide`, `recent_decisions`, `record_outcome` (a label for an episode), `refit` (refit a skill's calibration
+from its labels). `cascode hook` is the Claude Code prompt hook that lists the skills and their recent decisions.
+
+## Plugin
+
+`plugin/` is a Claude Code plugin: the `system1-skills` Agent Skill, for an agent that grows skills, and a
+`UserPromptSubmit` hook. The hook runs `plugin/hooks/run-hook.sh`, which uses `$CASCODE_BIN` if set, else `cascode`
+on `PATH`, else this checkout's `.venv`, and prints nothing if none is found. It reads `CASCODE_SKILLS` and
+`CASCODE_STATE` (or the `cascode mcp` arguments in `.mcp.json`).
+
+## Studies and Morphogen workloads (not results)
+
+These scripts exist to be rerun; none of their output is a citable result yet (see `REPRODUCE.md` for what is).
+
+| Script | What |
+|---|---|
+| `scripts/curve_pet.py` | an offline call-rate curve on PET: how the share of System 2 calls falls as cases are stored (`pet out`, `--seed`, `--target`, `--ledger-target`, `--min-n`). One seed and an ideal gold teacher so far: not citable |
+| `scripts/model_sweep.py` | compare decision models only, on the same PET cases (`--label`, `--decider-url` or `--openrouter-id`) |
+| `cascode/skillrun.py` | a Morphogen workload for any skill: System 1 alone decides every case in `$MORPHOGEN_INPUTS/cases.jsonl` with the skill in the working tree (`python -m cascode.skillrun SKILL_DIR`) |
+| `scripts/morphogen/skill_score.py` | the judge's scorer for it: held, wrong and right per case against labels only the judge holds (`MORPHOGEN_PRIVATE`) |
+
 ## Live runs (never part of pytest)
 
 | System 1 (`--s1-wire`, `--s1-model`) | Binding |
@@ -105,7 +144,7 @@ The module (`s1-specs/modules.md` §10; `tests/test_core_boundary.py` keeps the 
 
 | Path | What |
 |---|---|
-| `cascode/core/` | actions and their compiler to questions, gate, encoder, decider wire, trace |
+| `cascode/core/` | actions and their compiler to questions, gate, encoder, decider wire, trace; the cascade (tiers, router, ledger, profiles) |
 | `cascode/skill/` | the skills standard: load, validate, manifest, contract tests |
 | `cascode/calibration/` | isotonic fit, ECE, the held-back bound, `calibration.json` bound to model and observer |
 | `cascode/loop/` | `PairController` (all four arms), host policy |
@@ -123,7 +162,7 @@ Edges and test bed:
 | `cascode/experiment/` | runner, arms grid, BALROG's own agent loop for reference |
 | `skills/` | `order-desk`, `babyai`, `doclabel` |
 | `examples/ticket-triage/` | the tutorial's environment, a package of its own |
-| `plugin/` | the `system1-skills` Agent Skill, for an agent that grows skills |
+| `plugin/` | the `system1-skills` Agent Skill and the prompt hook, for an agent that grows skills |
 | `sealed/` | host-owned: the sealed action map and host policy |
 | `scripts/` | the local decision server, studies, `collect_results.py` |
 
