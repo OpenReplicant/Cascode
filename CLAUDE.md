@@ -15,7 +15,7 @@ I fix the friction it exposes and do not drive it by hand or choose the agent's 
 **State (2026-12-10; all four repos have GitHub remotes under OpenReplicant; the user pushes; `git status`/`git log` are the truth when this disagrees):**
 - Cascode `main` (this repo), 401 quick tests: the cascade (`core/`: tiers, `NearestCase`, `Abstain`, `ExactCache`, `SituationRouter`, `Ledger`), profiles (`--profile`, `config_hash`), calibration (`fit.py`, feedback types),
   `scripts/curve_pet.py`, `scripts/model_sweep.py`, `cascode/skillrun.py` + `scripts/morphogen/skill_score.py`, `new_skill` storing instructions once (`x-cascode.instructions`), a plugin whose hook finds `cascode` via `CASCODE_BIN`.
-- graphboard (`../graphboard`) `main`, 117 tests: calibration from `cascode.calibration.fit` (imported lazily; graphboard runs without Cascode), a plugin, `skills/concepts`, the memory pack's `hypothesis` type. Branch `librarian-proposal` holds a design doc.
+- graphboard (`../graphboard`) `main`, 117 tests: calibration from `cascode.calibration.fit` (imported lazily; graphboard runs without Cascode), a plugin, `skills/concepts`, the memory pack's `hypothesis` type. `docs/librarian-proposal-2026-12-10.md` is a proposal.
 - Substrate (`../Substrate`) `main`: the agent runs on NIM free models through the gateway; pins cascode `9052a0d`, graphboard `9307e6d`; `scripts/start.sh` (`SUBSTRATE_DRY=1` prepares and prints) gives the agent the cascode and morphogen MCP servers and four plugins
   (Cascode, Morphogen, the dogfood instructions, graphboard's concepts skill); its tests check the pins. `docs/composition.md` there is the user's, untracked: leave it.
 - Morphogen (`../Morphogen`) is pinned at `4c52f6c`; its `dogfood-switch` branch is unmerged. Tests: `uv run --extra optuna --extra gepa python -m unittest discover -s tests -t .` (369 pass).
@@ -34,9 +34,9 @@ and refuses non-improvements (two candidates, one mine, one the agent's, neither
 
 **Done 2026-12-10 (with the user's go-ahead):** a four-repo audit and its fixes (`docs/worklist-2026-12-10.md`); graphboard, Cascode and Substrate merged to `main` (fast-forward) and Substrate's pins moved
 (cascode `9052a0d`, graphboard `main` `9307e6d`; local commits fetched into `Substrate/repos/`, so push before a fresh clone); graphboard has a plugin, `skills/concepts` and a `hypothesis` type; the dead OpenRouter key removed;
-Morphogen's old `stack/` notes deleted (their useful ideas are in graphboard `docs/librarian-proposal-2026-12-10.md`, branch `librarian-proposal`). Four proposals are in `s1-specs/plan.md` ("Proposals 2026-12-10").
+Morphogen's old `stack/` notes deleted (their useful ideas are in graphboard `docs/librarian-proposal-2026-12-10.md`). Four proposals are in `s1-specs/plan.md` ("Proposals 2026-12-10").
 
-**Waiting on the user:** pushing (nothing is pushed); the permission default for the agent; whether the agent drafts a Morphogen cell and a tool on the judge's side builds the splits; merge graphboard `librarian-proposal`.
+**Waiting on the user:** the permission default for the agent; whether the agent drafts a Morphogen cell and a tool on the judge's side builds the splits.
 
 **Work list, in order (ask before downloads, pushes, merges):** (1) a real conversation with the blank agent, then fix what it hits; (2) the open items above, in the order the user picks; (3) the compile trigger (a Postgres trigger on a ledger count
 emitting an `event.v1` line); (4) the call-rate curve made citable, then tau2-retail; (5) engine adapters, the HTTP stage executor, output schemas; (6) measure pgvector vs pgContext, pgGraph vs recursive SQL.
