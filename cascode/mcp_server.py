@@ -219,7 +219,7 @@ def build_server(h: Harness):
     from mcp.server.apps import Apps, ResourceCsp
     apps = Apps()
     html = (Path(__file__).parent / "views" / "skills.html").read_text(encoding="utf-8")
-    apps.add_html_resource(SKILLS_VIEW, html, name="skills", title="Cascode skills",
+    apps.add_html_resource(SKILLS_VIEW, html, name="skills", title="Skills",
                            description="The skills, and per skill its recent decisions and call rate.",
                            csp=ResourceCsp(connect_domains=[]))
 
