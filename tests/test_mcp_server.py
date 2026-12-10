@@ -74,6 +74,7 @@ def test_held_says_ask_the_person(harness):
     _write_skill(h.skills, "ticket-routing", "Route a support ticket.", "Pick the team.", ACTIONS)
     r = h.decide("ticket-routing", "Ticket: ???", options=["billing", "tech"], episode_id="h1")
     assert r["status"] == "held" and "Ask the person" in r["next"]
+    assert h.recent("ticket-routing")[0]["actor"] == "person" and h.list_skills()[0]["s1_share"] == 0.0
 
 
 def test_server_lists_its_tools(harness):
@@ -108,3 +109,79 @@ def test_http_flag_parses_and_the_streamable_app_answers_initialize(harness):
     with TestClient(app, base_url="http://127.0.0.1:8801") as c:
         r = c.post("/mcp", json=body, headers=hdr)
     assert r.status_code == 200 and "cascode" in r.text
+
+
+def test_new_skill_rejects_reserved_action_names(harness, tmp_path):
+    h = harness("route", 0.9)
+    for bad in ("escalate", "finish", "next_action", "goal_reached"):
+        with pytest.raises(ValueError, match="reserved"):
+            _write_skill(h.skills, "bad-skill", "d", "i", [{"name": bad, "description": "x"}])
+        assert not (h.skills / "bad-skill").exists()
+    with pytest.raises(ValueError, match="risk"):
+        _write_skill(h.skills, "bad-skill", "d", "i", [{"name": "ok", "description": "x", "risk": "nuke"}])
+
+
+def _rpc(c, hdr, method, params=None, id=1):
+    r = c.post("/mcp", json={"jsonrpc": "2.0", "id": id, "method": method, "params": params or {}}, headers=hdr)
+    assert r.status_code == 200, r.text
+    data = [line[6:] for line in r.text.splitlines() if line.startswith("data: ")]
+    return json.loads(data[-1] if data else r.text)
+
+
+def _client(server):
+    from starlette.testclient import TestClient
+    c = TestClient(server.streamable_http_app(), base_url="http://127.0.0.1:8801")
+    c.__enter__()
+    hdr = {"accept": "application/json, text/event-stream", "content-type": "application/json"}
+    r = c.post("/mcp", json={"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
+        "protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}}, headers=hdr)
+    hdr = {**hdr, "mcp-session-id": r.headers["mcp-session-id"]}
+    c.post("/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"}, headers=hdr)
+    return c, hdr
+
+
+def test_tool_errors_carry_the_cause_without_secrets(harness):
+    h = harness("route", 0.9)
+    c, hdr = _client(build_server(h))
+    try:
+        r = _rpc(c, hdr, "tools/call", {"name": "skill", "arguments": {"name": "nope"}})["result"]
+        assert r["isError"] and "no skill 'nope'" in r["content"][0]["text"]
+        r = _rpc(c, hdr, "tools/call", {"name": "new_skill", "arguments": {
+            "name": "x-skill", "description": "d", "instructions": "i",
+            "actions": [{"name": "escalate", "description": "x"}]}})["result"]
+        assert r["isError"] and "reserved action name" in r["content"][0]["text"]
+    finally:
+        c.__exit__(None, None, None)
+    from cascode.mcp_server import error_text
+    t = error_text(RuntimeError("boom\nNVIDIA key nvapi-AbCdEf123456789 and api_key=hunter2hunter2"))
+    assert "nvapi-AbCd" not in t and "hunter2" not in t and "\n" not in t and t.startswith("RuntimeError: boom")
+
+
+def test_views_are_declared_read_and_linked(harness):
+    h = harness("route", 0.9, ScriptedSystem2([]))
+    h.service  # noqa: B018
+    _write_skill(h.skills, "ticket-routing", "route tickets", "Pick a team.", ACTIONS)
+    h.decide("ticket-routing", "Ticket: refund.", ["billing", "tech"], episode_id="v1")
+    c, hdr = _client(build_server(h))
+    try:
+        res = _rpc(c, hdr, "resources/list")["result"]["resources"]
+        view = next(r for r in res if r["uri"] == "ui://cascode/skills")
+        assert view["mimeType"] == "text/html;profile=mcp-app"
+        body = _rpc(c, hdr, "resources/read", {"uri": "ui://cascode/skills"})["result"]["contents"][0]
+        assert body["mimeType"] == "text/html;profile=mcp-app"
+        assert body["text"].lstrip().startswith("<!doctype html>") and "tools/call" in body["text"]
+        assert "http://" not in body["text"].replace("http://www.w3.org/2000/svg", "")
+        tools = {t["name"]: t for t in _rpc(c, hdr, "tools/list")["result"]["tools"]}
+        for n in ("skills", "skill"):
+            assert tools[n]["_meta"]["ui"]["resourceUri"] == "ui://cascode/skills"
+            assert tools[n]["annotations"]["readOnlyHint"]
+        assert "ui" not in (tools["decide"].get("_meta") or {})
+        out = json.loads(_rpc(c, hdr, "tools/call", {"name": "skills", "arguments": {}})["result"]["content"][0]["text"])
+        assert out[0]["s1_share"] == 1.0 and out[0]["decisions"] == 1
+        det = json.loads(_rpc(c, hdr, "tools/call", {"name": "skill", "arguments": {"name": "ticket-routing"}})
+                         ["result"]["content"][0]["text"])
+        rec = det["recent"][0]
+        assert rec["actor"] == "s1" and rec["confidence"] is not None and rec["threshold"] is not None
+        assert "label" not in json.dumps(det["recent"])
+    finally:
+        c.__exit__(None, None, None)

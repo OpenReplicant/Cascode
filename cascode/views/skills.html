@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Cascode skills</title>
+<style>
+body{font:14px system-ui,sans-serif;margin:12px;color:#1b1f24;background:#fff}
+@media (prefers-color-scheme:dark){body{color:#e6e8eb;background:#14171a}th{color:#9aa3ad}tr.row:hover{background:#20252a}}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:5px 8px;border-bottom:1px solid #8884}
+th{font-weight:600;color:#59636e}tr.row{cursor:pointer}tr.row:hover{background:#eef2f6}
+.err{color:#b42318}.muted{color:#8a929b}button{font:inherit;cursor:pointer}
+h2{margin:8px 0}pre{white-space:pre-wrap;background:#8881;padding:8px;border-radius:4px}
+svg{display:block;margin:6px 0;border:1px solid #8884;border-radius:4px}
+.s1{color:#1a7f37}.s2{color:#9a6700}.person{color:#b42318}
+</style></head><body>
+<div id="app"><span class="muted">Loading skills...</span></div>
+<script>
+(function(){
+var app=document.getElementById("app"),nextId=1,pending={};
+function send(m){window.parent.postMessage(m,"*");}
+function request(method,params){return new Promise(function(res,rej){var id=nextId++;pending[id]=[res,rej];send({jsonrpc:"2.0",id:id,method:method,params:params||{}});});}
+function notify(method,params){send({jsonrpc:"2.0",method:method,params:params||{}});}
+window.addEventListener("message",function(ev){
+  var m=ev.data;if(!m||m.jsonrpc!=="2.0")return;
+  if(m.id!==undefined&&!m.method&&pending[m.id]){var p=pending[m.id];delete pending[m.id];if(m.error)p[1](m.error);else p[0](m.result);return;}
+  if(m.method==="ui/resource-teardown"&&m.id!==undefined){send({jsonrpc:"2.0",id:m.id,result:{}});}
+  else if(m.method==="ping"&&m.id!==undefined){send({jsonrpc:"2.0",id:m.id,result:{}});}
+});
+function callTool(name,args){return request("tools/call",{name:name,arguments:args||{}}).then(function(r){
+  var t=(r.content||[]).map(function(c){return c.text||"";}).join("");
+  if(r.isError)throw new Error(t||"tool error");return JSON.parse(t);});}
+function el(tag,attrs,kids){var e=document.createElement(tag);for(var k in attrs||{}){if(k==="class")e.className=attrs[k];else e.setAttribute(k,attrs[k]);}
+  [].concat(kids===undefined?[]:kids).forEach(function(c){e.appendChild(typeof c==="string"?document.createTextNode(c):c);});return e;}
+function show(node){app.textContent="";app.appendChild(node);notify("ui/notifications/size-changed",{width:document.body.scrollWidth,height:document.body.scrollHeight});}
+function fail(e){show(el("p",{class:"err"},"Error: "+(e&&e.message||JSON.stringify(e))));}
+function pct(x){return x===null||x===undefined?"-":Math.round(x*100)+"%";}
+function listView(rows){
+  var t=el("table",{},[el("tr",{},["Skill","Decision","Actions","Decisions","System 1 share"].map(function(h){return el("th",{},h);}))]);
+  rows.forEach(function(s){
+    if(s.error){t.appendChild(el("tr",{},[el("td",{},s.name),el("td",{class:"err",colspan:"4"},s.error)]));return;}
+    var tr=el("tr",{class:"row",tabindex:"0"},[el("td",{},s.name),el("td",{},s.description||""),el("td",{},String((s.actions||[]).length)),
+      el("td",{},String(s.decisions)),el("td",{},pct(s.s1_share))]);
+    function open(){detail(s.name);}
+    tr.addEventListener("click",open);tr.addEventListener("keydown",function(e){if(e.key==="Enter")open();});
+    t.appendChild(tr);});
+  show(el("div",{},[el("h2",{},"Skills"),rows.length?t:el("p",{class:"muted"},"No skills yet.")]));
+}
+function rate(recent,win){ // call rate: share answered by System 2 or the person, oldest to newest
+  var seq=recent.slice().reverse().map(function(d){return d.actor==="s1"?0:1;}),pts=[];
+  for(var i=0;i<seq.length;i++){var lo=Math.max(0,i-win+1),n=i-lo+1,s=0;for(var j=lo;j<=i;j++)s+=seq[j];pts.push(s/n);}
+  return pts;}
+function chart(pts){
+  var NS="http://www.w3.org/2000/svg",W=320,H=70,svg=document.createElementNS(NS,"svg");
+  svg.setAttribute("width",W);svg.setAttribute("height",H);svg.setAttribute("viewBox","0 0 "+W+" "+H);
+  svg.setAttribute("role","img");svg.setAttribute("aria-label","call rate over the last "+pts.length+" decisions");
+  var d=pts.map(function(p,i){return (i?"L":"M")+(pts.length>1?4+i*(W-8)/(pts.length-1):W/2).toFixed(1)+" "+(H-6-p*(H-12)).toFixed(1);}).join(" ");
+  var path=document.createElementNS(NS,"path");path.setAttribute("d",d);path.setAttribute("fill","none");path.setAttribute("stroke","#0969da");path.setAttribute("stroke-width","2");
+  svg.appendChild(path);return svg;}
+function detail(name){
+  show(el("p",{class:"muted"},"Loading "+name+"..."));
+  callTool("skill",{name:name}).then(function(s){
+    var recent=s.recent||[],kids=[el("button",{},"Back"),el("h2",{},s.skill||name)];
+    kids[0].addEventListener("click",load);
+    if(s.instructions)kids.push(el("pre",{},s.instructions));
+    kids.push(el("p",{},"Actions: "+Object.keys(s.actions||{}).map(function(a){return a+" ("+s.actions[a].risk+")";}).join(", ")));
+    kids.push(el("h3",{},"Call rate (System 2 or person), rolling over 10, last "+recent.length+" decisions"));
+    if(recent.length){kids.push(chart(rate(recent,10)));kids.push(el("p",{class:"muted"},"latest "+pct(rate(recent,10).slice(-1)[0])));}
+    else kids.push(el("p",{class:"muted"},"No decisions yet."));
+    var t=el("table",{},[el("tr",{},["Actor","Action","Confidence","Threshold","Situation"].map(function(h){return el("th",{},h);}))]);
+    recent.slice(0,20).forEach(function(d){
+      t.appendChild(el("tr",{},[el("td",{class:d.actor||""},d.actor||"?"),el("td",{},d.action||"-"),
+        el("td",{},d.confidence==null?"-":Number(d.confidence).toFixed(2)),el("td",{},d.threshold==null?"-":Number(d.threshold).toFixed(2)),
+        el("td",{},d.situation||"")]));});
+    if(recent.length){kids.push(el("h3",{},"Recent decisions"));kids.push(t);}
+    show(el("div",{},kids));
+  }).catch(fail);}
+function load(){callTool("skills").then(listView).catch(fail);}
+request("ui/initialize",{protocolVersion:"2026-01-26",appCapabilities:{},clientInfo:{name:"cascode-skills",version:"1"}})
+  .then(function(){notify("ui/notifications/initialized");load();}).catch(fail);
+})();
+</script></body></html>

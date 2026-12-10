@@ -96,6 +96,8 @@ def write_skill(root: Path, name: str, description: str, instructions: str, acti
         elif opts:
             entry["params"] = {"choice": {"from": "options",
                                           "instructions": str(a.get("choose") or "Which option fits this situation?")}}
+        from .. core.actions import Action     # the validation `decide` uses when it loads the skill
+        Action.parse(an, {**entry, "params": entry.get("params")})
         cfg_actions[an] = entry
         sig = "(" + ", ".join(a["params"]) + ")" if a.get("params") else "(choice)" if opts else ""
         rows.append(f"| `{an}{sig}` | {r} | {entry['description']} |")

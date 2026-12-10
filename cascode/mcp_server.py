@@ -22,8 +22,10 @@ NVIDIA_API_KEY, or the gateway). Labels and outcomes never reach a decision prom
 """
 from __future__ import annotations
 
+import functools
 import json
 import os
+import re
 import threading
 from pathlib import Path
 
@@ -79,11 +81,17 @@ class Harness:
                 out.append({"name": s.name, "description": s.frontmatter.get("description"),
                             "actions": sorted(s.space.actions), "outcomes": self._count(d.name, "decisions.jsonl"),
                             "decisions": self._count(d.name, "traces"),
+                            "s1_share": self._s1_share(d.name),
                             "calibrated": s.calibration_path.is_file(),
                             "stale": bool(s.stale_reasons)})
             except Exception as exc:  # noqa: BLE001 - a broken skill is listed with its error, not hidden
                 out.append({"name": d.name, "error": str(exc)[:300]})
         return out
+
+    def _s1_share(self, name: str):
+        """Share of this skill's decisions System 1 answered (None before any decision)."""
+        rows = recent_decisions(self.state, name, 100)
+        return round(sum(r["actor"] == "s1" for r in rows) / len(rows), 3) if rows else None
 
     def _count(self, name: str, what: str) -> int:
         p = self.state / name / what
@@ -99,7 +107,8 @@ class Harness:
         return {**svc.health(), "instructions": svc.space.instructions,
                 "actions": {k: {"risk": v.risk, "description": v.description} for k, v in svc.space.actions.items()},
                 "decisions": self._count(name, "traces"), "outcomes": len(rows),
-                "system1_right_on_outcomes": f"{right}/{len(rows)}" if rows else None}
+                "system1_right_on_outcomes": f"{right}/{len(rows)}" if rows else None,
+                "recent": recent_decisions(self.state, name, 50)}
 
     def recent(self, name: str, limit: int = 10) -> list[dict]:
         """The latest decisions, newest first, so an agent in a new session can find the episode_id it needs to
@@ -167,33 +176,77 @@ def recent_decisions(state: Path, name: str, limit: int = 10) -> list[dict]:
         t = json.loads(p.read_text())
         serve, steps = t.get("serve") or {}, t.get("steps") or []
         last = steps[-1] if steps else {}
+        s1 = next((x for x in steps if x.get("actor") == "s1" and x.get("weakest") is not None), {})
+        actor = last.get("actor")
+        if t.get("status") != "decided" and actor != "s1" and not any(x.get("actor") == "s2" for x in steps):
+            actor = "person"
         out.append({"episode_id": serve.get("episode_id") or (t.get("episode") or {}).get("case_id") or t.get("run_id"),
                     "situation": (serve.get("situation") or "")[:300], "group": serve.get("group"),
                     "action": last.get("action"), "params": last.get("params") or {},
-                    "actor": last.get("actor"), "status": t.get("status"), "reason": t.get("reason"),
+                    "actor": actor, "confidence": s1.get("weakest"), "threshold": s1.get("threshold"), "status": t.get("status"), "reason": t.get("reason"),
                     "at": serve.get("received_at"), "outcome_recorded": t.get("run_id") in labelled})
     return out
 
+SKILLS_VIEW = "ui://cascode/skills"
+_SECRET = re.compile(r"(?i)\b(?:nvapi-|sk-|ghp_|xox[bp]-)[A-Za-z0-9_\-]{8,}|bearer\s+[A-Za-z0-9._\-]{8,}"
+                     r"|((?:api[_-]?key|token|secret|password)\s*[=:]\s*)\S+")
+
+
+def error_text(exc: BaseException) -> str:
+    """The cause's message for the client: one short line, no traceback, secret-looking values removed."""
+    msg = " ".join(str(exc).split()) or type(exc).__name__
+    msg = _SECRET.sub(lambda m: (m.group(1) or "") + "[redacted]", msg)
+    return f"{type(exc).__name__}: {msg[:400]}"
+
+
+def _safe(fn):
+    """Tool errors carry the cause's message (the stock wrapper says only "Error executing tool X")."""
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    @functools.wraps(fn)
+    def run(*a, **kw):
+        try:
+            return fn(*a, **kw)
+        except ToolError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise ToolError(error_text(exc)) from exc
+    return run
+
+
 def build_server(h: Harness):
     from mcp.server import MCPServer
-    mcp = MCPServer("cascode")
+    from mcp.server.apps import Apps, ResourceCsp
+    apps = Apps()
+    html = (Path(__file__).parent / "views" / "skills.html").read_text(encoding="utf-8")
+    apps.add_html_resource(SKILLS_VIEW, html, name="skills", title="Cascode skills",
+                           description="The skills, and per skill its recent decisions and call rate.",
+                           csp=ResourceCsp(connect_domains=[]))
 
     def j(x) -> str:
         return json.dumps(x, indent=1, default=str)
 
-    @mcp.tool()
+    @apps.tool(resource_uri=SKILLS_VIEW, annotations={"readOnlyHint": True})
+    @_safe
     def skills() -> str:
         """The System 1 skills this agent has grown: each one's actions, decisions made, outcomes recorded, whether
         it is calibrated. Read-only. Start here."""
         return j(h.list_skills())
 
-    @mcp.tool()
+    @apps.tool(resource_uri=SKILLS_VIEW, annotations={"readOnlyHint": True})
+    @_safe
     def skill(name: str) -> str:
         """One skill in detail: instructions, actions and risks, how often System 1 was right on recorded outcomes,
         calibration. Read-only."""
         return j(h.show(name))
 
-    @mcp.tool()
+    mcp = MCPServer("cascode", extensions=[apps])
+    _tool = mcp.tool
+
+    def tool(**kw):
+        return lambda fn: _tool(**kw)(_safe(fn))
+
+    @tool()
     def new_skill(name: str, description: str, instructions: str, actions: list[dict], when_to_use: str = "",
                   source: str = "") -> str:
         """Write a new System 1 skill for a decision that keeps coming up. name: lowercase-hyphenated.
@@ -204,7 +257,7 @@ def build_server(h: Harness):
         source: where the need came from (a map item id or a note path), kept in SKILL.md's frontmatter."""
         return j({"created": str(_write_skill(h.skills, name, description, instructions, actions, when_to_use, source))})
 
-    @mcp.tool()
+    @tool()
     def decide(skill: str, situation: str, options: list[str] | None = None, fields: dict | None = None,
                episode_id: str = "", group: str = "") -> str:
         """Ask a skill for one decision. situation: what is known now, in plain text. options: the choices, when the
@@ -212,20 +265,20 @@ def build_server(h: Harness):
         confidence, and `held` when a person should decide. Decides only; you act."""
         return j(h.decide(skill, situation, options, fields, episode_id, group))
 
-    @mcp.tool()
+    @tool()
     def recent_decisions(skill: str, limit: int = 10) -> str:
         """The skill's latest decisions, newest first: episode_id, situation, action and params, who decided, and
         whether an outcome is already recorded. Use it to find the episode_id for record_outcome. Read-only."""
         return j(h.recent(skill, limit))
 
-    @mcp.tool()
+    @tool()
     def record_outcome(skill: str, episode_id: str, action: str = "", choice: str = "", label: str = "",
                        source: str = "human") -> str:
         """Record what was right for a decision (episode_id from `decide`): the correct action and choice, or a label
         optimal | acceptable | wrong. source: human (a person said so), oracle (a check), s2_audit, replay."""
         return j(h.outcome(skill, episode_id, action, choice, label, source))
 
-    @mcp.tool()
+    @tool()
     def refit(skill: str, min_labels: int = 50) -> str:
         """Fit the skill's calibration from its recorded outcomes, so System 1 takes the decisions it is reliably
         right on and hands over the rest."""
