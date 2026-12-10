@@ -5,3 +5,4 @@ runs/
 .env
 .pytest_cache/
 morphogen.local.yaml
+.~lock*
