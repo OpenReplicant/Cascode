@@ -35,6 +35,6 @@ def test_nothing_found_is_silent(tmp_path):
     d = tmp_path / "p" / "hooks"
     d.mkdir(parents=True)
     (d / "run-hook.sh").write_text(SCRIPT.read_text())
-    r = subprocess.run(["sh", str(d / "run-hook.sh")], input="{}", capture_output=True, text=True,
+    r = subprocess.run(["/bin/sh", str(d / "run-hook.sh")], input="{}", capture_output=True, text=True,
                        env={"PATH": "/nonexistent"}, cwd=tmp_path)
     assert r.returncode == 0 and r.stdout == "" and r.stderr == ""
