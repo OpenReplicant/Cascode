@@ -7,132 +7,42 @@ Design lives in `s1-specs/` (README, contracts, harness-spec, skill-spec, resear
 The original design is `s1-specs-bundle.zip`; each spec ends with "Changes" sections recording what
 building and measuring changed. Run instructions and results: `README.md`.
 
-## Start here (end of 2026-12-09, read first; stay on this list, do not get carried away)
+## Start here (2026-12-10; read first; the older notes are in `docs/claude-md-history-2026-12-10.md`)
 
-**The user's aim:** finish this as a harness others can use, shaped right, then dogfood base Substrate in a fresh copy (no development
-memories) and build the voice agent from inside it. Before that, Cascode must run on a configurable loop. Keep to the list below.
+**Aim:** finish Cascode as a harness others can use, then the user dogfoods base Substrate in a fresh copy, talking to a blank agent. **The dogfood is the user's conversation:
+I fix the friction it exposes and do not drive it by hand or choose the agent's projects (the user, 2026-12-10).**
 
 **State (all commits local; nothing pushed or merged; the user decides):**
-- This repo, `main`, 384 quick tests pass: emulator env `cascode/envs/retro.py`; `core/cascade.py` (tiers, nesting, `NoTierAnswered`),
-  `core/situation.py` (situations, `Ledger`, `SituationRouter`), `core/tiers.py` (`ExactCache`), `core/store.py` (`MemoryStore`, `WireStore`),
-  `core/compose.py` (`first`, `guard`, `describe`, `config_hash`, `load_profile`: a cascade as plain Python), `calibration/ledger.py` +
-  `cascode ledger`, `workflow.py` (engine-free stages, `stage-run.v1`; `s1-specs/stages.md`), c0 steps gained optional `tier`, `situation`.
-- graphboard (`../graphboard`), branch `engine-wire`, commit `bae80e8`: `enginewire.py`, `POST /engine/<graph>/v1/<op>`, `get_node`, `ancestors`;
-  111 tests pass; the Postgres engine tests are skipped, so its Postgres `get_node`/`ancestors` have never run.
-- Substrate (`../Substrate`), branch `pins-run-from-repos`, commit `eeb7eef`: S-230, `start.sh` runs pinned commits (Morphogen, graphboard,
-  Cascode) exported into `.state`. `docs/composition.md` there is the user's, untracked: leave it. Its DECISIONS need a row when Postgres returns (S-228 removed it).
-- Design docs written today: `docs/integrations/graphboard-boundary.md` (who owns what, the wire, pgGraph/pgContext/AGE/Polygres),
-  `s1-specs/fast-path-operations.md` (16 families of fast-path query, backend pick, loop configuration), `s1-specs/stages.md`,
-  plan §6a (vision not RAM), §6b (questions as operations).
+- Cascode `main` (this repo), 397 quick tests: the cascade (`core/`: tiers, `NearestCase`, `Abstain`, `ExactCache`, `SituationRouter`, `Ledger`), profiles (`--profile`, `config_hash`), calibration (`fit.py`, feedback types),
+  `scripts/curve_pet.py` (offline call-rate curve on PET), `scripts/model_sweep.py` (decision models only), `cascode/skillrun.py` + `scripts/morphogen/skill_score.py` (a Morphogen workload and scorer for any skill),
+  and `new_skill` storing a skill's instructions once (`x-cascode.instructions`; older skills still carry an unread copy under `observers`).
+- graphboard (`../graphboard`): branches `calibration-from-cascode` (imports `cascode.calibration.fit`) and `small-model-slot` (on top of it), 112 tests; earlier `engine-wire`.
+- Substrate (`../Substrate`), branch `graphboard-imports-cascode`: the agent runs on NIM free models through the gateway (S-230 to S-235): model roles in `.env`, the dogfood instructions as a plugin
+  (a SessionStart hook; no CLAUDE.md loads in the agent), `memory/skills` is Morphogen's project, friction goes in memory notes (S-235, not verified end to end). `docs/composition.md` there is the user's, untracked: leave it.
 
-**Decisions made with the user (record, do not reopen):** Postgres is the store (base: upstream 17 + pgvector in a Containerfile Substrate owns; pgGraph, pgContext,
-AGE, `pg_trgm` added behind the wire only once measured); the wire is a small contract and the engine is behind it; `Files` stays a possible backend (needs an encoder);
-a cascade is composed in a plain Python profile file (about a microsecond per decision), the profile is trusted host code, never a skill's or System 2's;
-the outer loop is stages (Python function or command, optional files, no shell) run by any engine; the voice agent is built in base Substrate by the user, not here;
-the paper is Cascode with its techniques as parts of one claim (call rate falling as a skill compiles); the standard gets its own repo later, from these notes.
+**Decisions made with the user (record, do not reopen):** Postgres is the store (upstream 17 + pgvector; pgGraph, pgContext, AGE, `pg_trgm` only once measured; the wire is a small contract and the engine sits behind it);
+a cascade is composed in a plain Python profile (trusted host code, never a skill's or System 2's); the outer loop is stages run by any engine (none chosen; Prefect is the first candidate, DBOS the tighter fit); System 1 is a decision model,
+never a chat LLM (the user: chat LLMs "can't compete"; use the local decider when NIM's is unavailable: NIM's `/v1/decisions` rejects every body with 422); the judge is segregated and deterministic and the agent never grades or merges its own change;
+the voice agent and the Mario agent are built by the user and the agent in Substrate, not here; the paper is Cascode with its techniques as parts of one claim (call rate falling as a skill compiles).
 
-**Engine preferences (findings 2026-12-09; vendor and search material, verify at source):** no workflow engine is chosen. Prefect (Apache-2.0, 3.9.6, very active, Python >=3.11,
-heavy dependencies, server DB SQLite default and "testing only", Postgres for real use, `amplitude-analytics` in its dependencies, so check telemetry and disable before use) is the user's
-most promising first engine, as an optional extra. DBOS Transact (a library, state in Postgres, `@DBOS.step`/`@DBOS.workflow`, durable queues and scheduling, no server) is the tighter
-fit for "Postgres is the only service". Temporal needs a cluster; Dagster forces assets (Prefect agreed to acquire it, July 2026, unconfirmed). Nothing was installed. Stages never import an engine.
+**What the 2026-12-09/10 loop test showed (a smoke test I drove by hand, so it tested me more than Substrate):** a blank GLM agent grew a skill; Morphogen measured and judged it; the judge passes a real improvement (a swapped control: 33.0% to 8.5% wrong, p~0)
+and refuses non-improvements (two candidates, one mine, one the agent's, neither helped). Friction found and fixed: no CLAUDE.md loads; the double instruction text; Morphogen looked at the wrong folder; probes outran the MCP timeout. Still open (Opus review, 2026-12-10):
+- the judge's separation from the agent must be enforced by the operating system (a separate user or container), not by deny rules; "bypass permissions" is not a safe default without it;
+- a cap on judge calls per cell and a stated minimum detectable effect; async probes (submit, poll, fetch) rather than a long tool call;
+- a candidate that changes nothing the decider receives should be rejected as invalid (a Morphogen change);
+- the call-rate curve is close to a semantic cache graded against its own teacher: it needs random audit escalations and gold-scored error beside every curve, seeds, a non-gold System 2, `collect_results.py` and a `REPRODUCE.md` row before it is citable (PET, one seed, ideal gold teacher: 1.00 falls to 0.57; kNN answers 6.5% wrong).
 
-**Work still to do, in this order (ask before downloads, pushes, merges):**
-1. ~~Runner takes `--profile FILE`~~ done 2026-12-09 (`a35516e`): `describe()` and `config_hash` in traces and summary; `BoundTo.cascade_hash` binds the calibration.
-2. ~~Calibration refinement and feedback types~~ done (`007f125`, `c823d03`, and the standalone `fit.py`): `choose_threshold(refine=True)`, `fit.widest`, `calibration/feedback.py`
-   (`feedback` on `/v1/s1/outcome`; a rephrase writes no label). The user chose that graphboard **imports** `cascode.calibration.fit` (pure Python, loads without pydantic/httpx; a test guards it):
-   graphboard branch `calibration-from-cascode` (`5a217ac`, 111 tests); Substrate branch `graphboard-imports-cascode` (`496edde`, `start.sh` sets `PYTHONPATH`). Unmerged; Substrate's pin of graphboard moves when the user merges.
-3. ~~Postgres~~ done: image pulled (`pgvector/pgvector:0.8.7-pg17-bookworm`), graphboard's whole suite ran on it, 111 pass none skipped; `deploy/postgres/Containerfile` and row S-231 in Substrate (same branch, `deb68d3`).
-   Not done: a compose service for it (when `start.sh` needs the database).
-5a. (2026-12-09, started before 4 on the user's go-ahead; recommendation: the curve is the claim, the trigger is plumbing) `NearestCase` (kNN tier), `Abstain` (last tier of a gated cascade: zero confidence, the gate refuses, System 2 is asked) and `scripts/curve_pet.py`
-   (offline replay on PET: recorded decider, **ideal gold teacher as System 2**, ledger-routed cascade with a `Shadow` scaffold that collects the evidence a gated tier needs). First findings, 570 headline spans: the model alone has no safe region at 3, 10 or 15%
-   (about 27% wrong), so its System 2 call rate is 1.0; no tier switches on at a 10 or 20% target (kNN answered 62 times, 9 wrong; the exact cache 46 times, 17 wrong, because the doclabel observation has no offsets, so the same span text twice
-   in a line is one state with two golds). With a real embedder (embeddinggemma-300M, `~/.lmstudio/models/ggml-org/`, served by `llama-server --embeddings --pooling mean --port 8093`; vectors cached in `runs/embeddings-cache`)
-   the span alone beats the line with the span marked (whole-line vectors are all alike): at cosine 0.99 the kNN tier answered 128 times, 17 wrong; with a 20% ledger target it switches on at episode 519 of 570 and System 2's call rate in the
-   last window is 0.81 (1.0 before). **On all 1786 PET spans (`--corpus ceiling --embed-text span --knn-similarity 0.99 --ledger-target 0.20 --min-n 40`, window 180): the model alone 1.00 throughout; the cascade 1.00 for 360 episodes, kNN switches on
-   at episode 379, then 0.74, 0.73, 0.74, 0.67, 0.71, 0.59, 0.57, 0.57; the kNN answers accepted had 6.5% error overall (ledger: kNN 482 right 33 wrong; model 1439/347; exact cache 37/17).** The headline shape, with the ideal gold teacher, one seed, recorded
-   System 1. Not yet a `results/` row: needs seeds, a non-gold teacher (NIM) and `scripts/collect_results.py`. Next: tau2-retail, an offsets marker in the doclabel observation.
-5b. (2026-12-09) Model roles in Substrate's `.env` (S-232, Substrate): AGENT_MODEL (GLM-5.3 Flash), AGENT_SMALL_MODEL, SYSTEM2_MODEL, JUDGE_MODELS. **System 1 is a decision model, never a chat LLM** (the user: chat LLMs "can't compete").
-   `scripts/model_sweep.py` sweeps decision models only on PET dev spans: the local `pplx-decider-flash-v1.3` through the gateway, 200 spans: 177 answered, 13.0% wrong (95% bound 18.7%), 23 abstained, median 607 ms. NIM lists
-   `perplexity-ai/pplx-decider-v1.3` on `POST integrate.api.nvidia.com/v1/decisions` and `/v1/systemone` (not the chat route): the route and the model exist and the key authenticates, but every body gets 422 "input rejected by content safety screening" (tried 2026-12-09; the earlier 401 was a bad key read). Chat LLMs (System 2, agent, skill writer) need a text-quality test, not this one. Idea, untested: choose a model per skill by measured error on its held-out set (cheapest within target),
-   benchmarks only to shortlist; a skill-writing role with a short context and the strongest model.
-4. Compile trigger: a Postgres trigger on a ledger count crossing its bound emits an `event.v1` line; Morphogen's rules route it (the first reactive piece).
-5. Exact-cache and a kNN tier measured on PET (graphboard's `pet_export.py` feeds `envs/doclabel.py`) and tau2-retail: the headline curve (System 2 call rate over episodes).
-6. The blank `scripts/start.sh` conversation (the user's dogfood); a dogfood `CLAUDE.md` template in Substrate (start blank, never edit Substrate code, write friction to a file, which models);
-   a gateway caller for Claude Code (`dogfood:claude-code`, NIM only; Bifrost's `/anthropic` route is unverified here).
-7. Then: engine adapters (scratch install first), the HTTP stage executor, output schemas, the ledger from Morphogen's evidence records (idea).
-8. Measure and note: pgvector vs pgContext, pgGraph vs recursive SQL, incremental views (pg_ivm) for continuous patterns.
+**Waiting on the user:** merge graphboard `calibration-from-cascode` and `small-model-slot`, Substrate `graphboard-imports-cascode`, and Cascode `main` (then move Substrate's pins in `repos.yaml`); the permission default for the agent; whether the agent drafts a Morphogen cell
+and a tool on the judge's side builds the splits; rotate or remove the dead OpenRouter key in Substrate's `.env` (a fragment of it was printed once, 2026-12-09).
 
-**Parked (proposals only):** emulator and Mario agent (the user, 2026-12-10: dropped my vision-model and embedding-learner ideas; the agent in Substrate chooses how to develop its own Mario environment; keep only the rules: it sees pixels, never RAM, and the user's own ROM is never committed), questions as operations (§6b), the voice assistant (Substrate), `race`/`vote`/`speculate`/`defer` composition,
-the claims-and-evidence inventory for the paper, `../system1-skills` (the user deletes it; its schemas and patch are saved here).
+**Work list, in order (ask before downloads, pushes, merges):** (1) a real conversation with the blank agent, then fix what it hits; (2) the open items above, in the order the user picks; (3) the compile trigger (a Postgres trigger on a ledger count
+emitting an `event.v1` line); (4) the call-rate curve made citable, then tau2-retail; (5) engine adapters, the HTTP stage executor, output schemas; (6) measure pgvector vs pgContext, pgGraph vs recursive SQL.
 
-**Rules in force:** tests offline; never print `.env` values; no label or reward reaches a decision; a profile or stage definition comes from the operator; fix bugs in sibling repos on a branch with a test and
-say so (user, 2026-12-09); the other agents' uncommitted work is left alone; record the user's words in decisions.
+**Parked (proposals only):** the emulator and Mario agent (the user dropped my vision-model and embedding suggestions: the agent chooses how to build it; it sees pixels, never RAM, and the user's ROM is never committed), questions as operations (plan §6b),
+the voice assistant (Substrate), `race`/`vote`/`speculate`/`defer` composition, the claims-and-evidence inventory for the paper, `../system1-skills` (the user deletes it; its schemas and patch are saved here).
 
-## Start here (earlier, 2026-12-08)
-
-**Morning of 2026-12-09, read first.** State at the end of 2026-12-08:
-- This repo is on GitHub (`OpenReplicant/Cascode`, public, `origin`); renamed from s1pair everywhere (hard cut).
-  388 tests pass. Substrate PR #35 (the ship cut and overhaul, S-223 to S-229) and Graphboard PR #1 (the rename)
-  wait for the user's merge.
-- The gateway works (Bifrost on SQLite, admin login in Substrate's `.env`); the `cascode:decide` key reaches NIM.
-  The decider container is stopped (the GPU is the user's); `podman start substrate-decider-1` when needed.
-- `../system1-skills` has no remote: bring it into this repo as `standard/` with its history (the user wants the
-  folder gone; nothing may be lost: its standard text, schemas, evals, 16 commits, 3 uncommitted changes), then
-  the user deletes the folder.
-- Next for Substrate, in order: (1) merge #35 and Graphboard #1; (2) one blank `scripts/start.sh` conversation
-  end to end (map, grow a skill through Cascode, Morphogen judges a change); never run yet; (3) `start.sh` takes
-  graphboard and Cascode from `repos.yaml` pins, not `../`; (4) Substrate's `docs/composition.md` decisions;
-  (5) a canary in the run monitor (abort when the first episodes go unscored); (6) τ² baseline with the NIM
-  judges (tau2-retail Changes 20), then Mario (plan §6a).
-- τ²'s judges now run on NIM (`CASCODE_TAU2_JUDGE`); every τ² result before 2026-12-08 was capped (Changes 20).
-
-**Current (2026-12-08): Morphogen's improve loop drives the harness's cells.** Read
-`docs/integrations/morphogen-live-monitor.md` (its Changes sections) first.
-- The run monitor writes `event.v1` lines to `<run>/events.jsonl`; `morphogen improve --events FILE --rules
-  docs/integrations/morphogen-events-rules.yaml` routes them to a cell and, where the cell approves `worker`, an
-  agent writes the fix, a probe checks it, the judge rules. Merging stays the user's.
-- Judged cells in `catalog-info.yaml`: `doclabel-skill`, `cascode-harness` (offline BabyAI health; passed a
-  worker fix on 40 held-out seeds, failed it on 10), `tau2-retail-skill` (live; the reward is replayed by τ²'s own
-  evaluator in `scripts/morphogen/tau2_score.py`). Held-out sets and `run.env` live in
-  `~/.local/share/cascode-morphogen/` and the git-ignored `morphogen.local.yaml`.
-- Live runs without the gateway: stop `substrate-decider-1` (`podman stop`), serve the
-  decider directly on 8092, and restore the container afterwards. Export `CASCODE_TAU2_PYTHON` for the τ² scorer.
-- Next: the base's τ² solved rate (first measure); System 1 choosing a write before the confirmation turn (tau2-retail Changes 18).
-
-History, M0 onward: M0-M4 offline, M3 trust, live calibration, M4 pilot. Local Flash v1.3 served correctly scores
-100/100 on the order desk, so the order desk no longer separates the arms. **Now: M9 with BabyAI**
-(from BALROG). The decisions and the verified API are in harness-spec "Changes on 2026-12-03 (M9
-decided ...)". Build in this order:
-
-1. ~~Environment adapter~~ done: `cascode/envs/babyai.py` (extra `babyai`, runs in the project venv on
-   3.12) and the search oracle `cascode/evaluator/babyai_oracle.py`, 50/50 test seeds solved. See
-   harness-spec "Changes on 2026-12-03 (M9 step 1 ...)" (BALROG uses `num_dists: 0`; 64 or 128 steps).
-2. ~~`skills/babyai/`~~ done; runner made per-environment (`cascode/experiment/envkit.py`). Haiku alone on test
-   seeds 0-49: `runs/m9-babyai-haiku-test`. Big picture (the user wants to build it next): `s1-specs/architecture.md`.
-3. Oracle labels by breadth-first search over `deepcopy(env.unwrapped)`. **Game label rule (decided): wrong = the step
-   moves off every shortest path.** Success = reward > 0 (sealed evaluator).
-4. `cascode watch`: the grid as text per step with actor (System 1 or System 2), confidence, hint. The user wants to watch it play.
-5. Arms: local Flash v1.3 alone, Haiku alone, the pairs; BALROG leaderboard (balrogai.com) as reference.
-
-**The plan (2026-12-06): `s1-specs/plan.md`; its §0 (2026-12-07) sets scope: core, next, research parked.** Feedback and graders: `s1-specs/feedback.md`. This harness is the measured test bed for System 1 skills
-among the neighbours in `../` (system1-skills standard, MetaSoar, Morphogen as judge, Substrate). Headline:
-System 2 call rate over episodes as a skill compiles itself (cascade: cache, rules, kNN, decision model,
-System 2). Build order and the user's open decisions are in its sections 7-8; it overrides the list above
-where they differ.
-
-Module contracts (`s1-specs/modules.md`): `cascode/core/` replaced SystemOneHarness, which is removed (2026-12-07;
-frozen goldens in `tests/fixtures/parity/` remain). Next there: modules.md §9 departures, then the profile.
-
-Later (noted 2026-12-03, not now): a localhost proxy that serves Claude Code (Agent SDK, the user's plan)
-as an Anthropic `/v1/messages` or OpenAI chat endpoint, so BALROG's own evaluator runs unmodified
-(`client_name: claude` + `ANTHROPIC_BASE_URL`, or `vllm` + `base_url`). Still flattens messages to one
-prompt. See harness-spec "Changes ... M9 step 2" item 8.
-
-Later rungs: BALROG TextWorld, then a browser task that tests propose-then-select (the
-discrete-action limit, harness-spec "Note on scope (2026-12-03)"). The user wants a write-up of what this
-harness implies and enables, after there is a second environment to compare with.
-Open: ε per risk level stays at the defaults for now; `p_choice` on uncalibrated levels
-(M4 Changes item 10); calibration only knows the failure modes it has seen (M4 pilot item 2).
+**Rules in force:** tests offline; never print `.env` values; no label or reward reaches a decision; a profile or stage definition comes from the operator; fix bugs in sibling repos on a branch with a test and say so; other agents' uncommitted work is left alone;
+record the user's words in decisions; long runs must be watched while they run (stream progress, check early), not started and left.
 
 ## Rules
 
