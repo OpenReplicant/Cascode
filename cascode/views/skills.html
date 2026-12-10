@@ -47,7 +47,7 @@ th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--color-bord
 th{font-size:var(--font-text-sm-size);font-weight:var(--font-weight-semibold);color:var(--color-text-secondary)}
 td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 tr.row{cursor:pointer}tr.row:hover td{background:var(--color-background-secondary)}
-.name{font-weight:var(--font-weight-semibold)}
+.name{font-weight:var(--font-weight-semibold);white-space:nowrap}
 .desc{color:var(--color-text-secondary);font-size:var(--font-text-sm-size);margin-top:2px}
 .share{display:flex;align-items:center;gap:8px;min-width:140px}
 .bar{flex:1;height:8px;border-radius:4px;background:var(--color-background-tertiary);overflow:hidden;min-width:60px}
@@ -56,6 +56,7 @@ tr.row{cursor:pointer}tr.row:hover td{background:var(--color-background-secondar
 .tag.warn{color:var(--color-text-warning)}.tag.ok{color:var(--color-text-success)}
 .empty,.error{margin-top:20px;padding:20px 24px;border-radius:var(--border-radius-lg);background:var(--color-background-secondary);max-width:70ch}
 .error{background:var(--color-background-danger)}
+.narrow{max-width:70ch}
 .empty h2,.error h2{margin:0 0 6px}
 .stats{display:flex;flex-wrap:wrap;gap:12px;margin-top:16px}
 .stat{min-width:140px;padding:12px 16px;border:1px solid var(--color-border-secondary);border-radius:var(--border-radius-lg)}
@@ -76,6 +77,8 @@ tr.row{cursor:pointer}tr.row:hover td{background:var(--color-background-secondar
 details{margin-top:12px}summary{cursor:pointer;color:var(--color-text-secondary);font-weight:var(--font-weight-medium)}
 pre{white-space:pre-wrap;word-break:break-word;font-family:var(--font-mono);font-size:var(--font-text-sm-size);background:var(--color-background-secondary);padding:12px 14px;border-radius:var(--border-radius-md);margin:8px 0 0}
 .wide{overflow-x:auto}
+/* a narrow pane (the view beside another): the outcomes column goes (the skill's page has it), the share bar shrinks */
+@media (max-width:600px){#app{padding:16px 16px 24px}.out{display:none}.share{min-width:96px}th,td{padding:10px 8px}}
 </style></head><body>
 <div id="app" aria-live="polite"><p class="muted">Loading skills…</p></div>
 <script>
@@ -126,18 +129,19 @@ function shareCell(x){if(x===null||x===undefined)return el("td",{},el("span",{cl
   return el("td",{},el("div",{class:"share",title:pct(x)+" of the last decisions were answered by System 1"},[el("div",{class:"bar",role:"img","aria-label":pct(x)+" answered by System 1"},fill),el("span",{class:"small"},pct(x))]));}
 function listView(rows){
   mode="list";
-  var t=el("table",{},[el("thead",{},el("tr",{},[el("th",{},"Skill and what it decides"),el("th",{class:"num"},"Decisions so far"),el("th",{},"Answered by System 1"),el("th",{class:"num"},"Outcomes recorded")]))]);
+  var t=el("table",{},[el("thead",{},el("tr",{},[el("th",{},"Skill and what it decides"),el("th",{class:"num"},"Decisions so far"),el("th",{},"Answered by System 1"),el("th",{class:"num out"},"Outcomes recorded")]))]);
   var body=el("tbody",{});t.appendChild(body);
   rows.forEach(function(s){
     if(s.error){body.appendChild(el("tr",{},[el("td",{},[el("div",{class:"name"},s.name)]),el("td",{colspan:"3"},el("span",{class:"tag warn"},"Could not be read: "+s.error))]));return;}
     var tags=[];if(s.stale)tags.push(el("span",{class:"tag warn"},"needs review"));if(s.calibrated)tags.push(el("span",{class:"tag ok"},"calibrated"));
     var tr=el("tr",{class:"row",tabindex:"0","aria-label":"Open "+s.name},[
       el("td",{},[el("div",{class:"name"},s.name),el("div",{class:"desc"},s.description||""),tags.length?el("div",{},tags):null]),
-      el("td",{class:"num"},String(s.decisions||0)),shareCell(s.s1_share),el("td",{class:"num"},String(s.outcomes||0))]);
+      el("td",{class:"num"},String(s.decisions||0)),shareCell(s.s1_share),el("td",{class:"num out"},String(s.outcomes||0))]);
     function open(){detail(s.name,s.description);}
     tr.addEventListener("click",open);tr.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();open();}});
     body.appendChild(tr);});
-  show(el("div",{},[header(),rows.length?el("div",{class:"wide"},t):emptyView()]));
+  // with no table the column is the empty card's width, so Refresh lines up with the card's right edge
+  show(el("div",{class:rows.length?"":"narrow"},[header(),rows.length?el("div",{class:"wide"},t):emptyView()]));
 }
 // Call rate: the share of decisions answered by System 2 or the person, rolling over `win`, oldest to newest.
 function rate(recent,win){
