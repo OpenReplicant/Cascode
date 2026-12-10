@@ -51,6 +51,10 @@ fit for "Postgres is the only service". Temporal needs a cluster; Dagster forces
    last window is 0.81 (1.0 before). **On all 1786 PET spans (`--corpus ceiling --embed-text span --knn-similarity 0.99 --ledger-target 0.20 --min-n 40`, window 180): the model alone 1.00 throughout; the cascade 1.00 for 360 episodes, kNN switches on
    at episode 379, then 0.74, 0.73, 0.74, 0.67, 0.71, 0.59, 0.57, 0.57; the kNN answers accepted had 6.5% error overall (ledger: kNN 482 right 33 wrong; model 1439/347; exact cache 37/17).** The headline shape, with the ideal gold teacher, one seed, recorded
    System 1. Not yet a `results/` row: needs seeds, a non-gold teacher (NIM) and `scripts/collect_results.py`. Next: tau2-retail, an offsets marker in the doclabel observation.
+5b. (2026-12-09) Model roles in Substrate's `.env` (S-232, Substrate): AGENT_MODEL (GLM-5.3 Flash), AGENT_SMALL_MODEL, SYSTEM2_MODEL, JUDGE_MODELS. **System 1 is a decision model, never a chat LLM** (the user: chat LLMs "can't compete").
+   `scripts/model_sweep.py` sweeps decision models only on PET dev spans: the local `pplx-decider-flash-v1.3` through the gateway, 200 spans: 177 answered, 13.0% wrong (95% bound 18.7%), 23 abstained, median 607 ms. NIM lists
+   `perplexity-ai/pplx-decider-v1.3` (/v1/decisions, /v1/systemone) but this key gets 401. Chat LLMs (System 2, agent, skill writer) need a text-quality test, not this one. Idea, untested: choose a model per skill by measured error on its held-out set (cheapest within target),
+   benchmarks only to shortlist; a skill-writing role with a short context and the strongest model.
 4. Compile trigger: a Postgres trigger on a ledger count crossing its bound emits an `event.v1` line; Morphogen's rules route it (the first reactive piece).
 5. Exact-cache and a kNN tier measured on PET (graphboard's `pet_export.py` feeds `envs/doclabel.py`) and tau2-retail: the headline curve (System 2 call rate over episodes).
 6. The blank `scripts/start.sh` conversation (the user's dogfood); a dogfood `CLAUDE.md` template in Substrate (start blank, never edit Substrate code, write friction to a file, which models);
