@@ -1,5 +1,7 @@
 """The span classifier backend (harness-spec M9 step 3 item 20), offline: a fake embedder, synthetic spans."""
-import numpy as np
+import pytest
+
+np = pytest.importorskip("numpy")  # the backends extra
 
 from cascode.backends import span_classifier as sc
 
