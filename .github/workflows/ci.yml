@@ -7,6 +7,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
-      - run: pip install -e ".[dev]"
+      - run: pip install -e ".[dev,backends,serve,mcp,claude]"   # the extras the offline suite exercises; tau2, babyai and retro tests skip
       # offline: the suite blocks sockets itself and needs no API key
       - run: env -u OPENROUTER_API_KEY -u TYPESAFE_API_KEY pytest -q

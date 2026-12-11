@@ -2,6 +2,7 @@
 import json
 
 import httpx
+import pytest
 
 from cascode.bindings.graph_first import GraphFirst
 from cascode.core import RecordedDecider
@@ -63,6 +64,7 @@ def test_the_rule_answers_confirmed_only_when_the_customer_said_yes():
 
 
 def test_the_rule_is_off_unless_asked(monkeypatch):
+    pytest.importorskip("tau2")
     from cascode.envs.tau2_retail import Tau2Retail
     env = Tau2Retail(1000)
     env._turns = ["user: hi", ASK, "user: yes"]
