@@ -1,9 +1,10 @@
 # cascode: a dual-process harness and System 1 skills
 
 A fast **System 1** decision model answers each step of a task; a gate on its calibrated confidence hands the
-steps it is unsure of to a **System 2** LLM. Skills are [system1-skills](../system1-skills) v0 skills: an Agent
+steps it is unsure of to a **System 2** LLM. Skills are system1-skills v0 skills: an Agent
 Skill (`SKILL.md`) plus `system1.yaml`, with one policy per action and its risk. The harness adds what the standard
-does not have yet (calibration, a gate per risk level, pins) under `x-cascode`.
+does not have yet (calibration, a gate per risk level, pins) under `x-cascode`; what it proposes back to the standard is
+in `docs/integrations/standard-proposals.md`.
 
 - **Start here: `docs/tutorial.md`**, your first skill on your own environment, offline in a few seconds.
 - Design: `s1-specs/` (start at `s1-specs/README.md`; the contracts are `contracts.md` and `modules.md`).
@@ -15,11 +16,12 @@ does not have yet (calibration, a gate per risk level, pins) under `x-cascode`.
 ```sh
 uv venv .venv -p 3.12 && uv pip install -p .venv -e ".[dev,claude,babyai]"
 .venv/bin/pytest -q                 # offline: sockets blocked, no keys (about 3 min)
-.venv/bin/pytest -q -m "not slow"   # the quick check (about 35 s)
+.venv/bin/pytest -q -m "not slow"   # the quick check (about 45 s)
 ```
 
-Extras: `serve` (HTTP), `mcp` (MCP server), `claude` (Claude as System 2 through the Agent SDK), `babyai`,
-`backends` (the span classifier).
+Extras: `serve` (HTTP, needed by `cascode serve`), `mcp` (needed by `cascode mcp`), `claude` (Claude as System 2
+through the Agent SDK), `babyai`, `tau2` (tau2-bench, for `tau2-retail`), `retro` (stable-retro, any emulated game;
+the ROM is your own), `backends` (the span classifier). Add `serve` or `mcp` to the install line above to use them.
 
 ## Use it
 
@@ -29,6 +31,8 @@ Extras: `serve` (HTTP), `mcp` (MCP server), `claude` (Claude as System 2 through
 .venv/bin/cascode serve --skill skills/order-desk     # POST /v1/s1/decide, /v1/s1/outcome
 .venv/bin/cascode mcp --skills <dir>                  # an agent grows and uses skills over MCP
 .venv/bin/agentskills validate skills/order-desk     # the Agent Skills validator
+.venv/bin/cascode pin skills/order-desk               # record a standard skill's file hashes, once you have reviewed them
+.venv/bin/cascode schemas                             # write the c0 JSON Schemas to schemas/c0
 ```
 
 Arms: `s1_only`, `s2_only`, `pair_step` (System 2 takes the refused step, System 1 resumes),
@@ -94,17 +98,24 @@ profile (trusted host code, never a skill's or System 2's):
 The profile's description and `config_hash` go in the traces and bind a calibration to it: change the composition
 and the hash changes, so an old calibration is not reused.
 
-`cascode mcp --skills <dir> [--state <dir>]` serves the harness to an agent. Tools (`cascode/mcp_server.py`):
-`skills`, `skill`, `new_skill` (write a skill; its instructions are stored once, in `x-cascode.instructions`),
-`decide`, `recent_decisions`, `record_outcome` (a label for an episode), `refit` (refit a skill's calibration
-from its labels). `cascode hook` is the Claude Code prompt hook that lists the skills and their recent decisions.
+`cascode mcp --skills <dir> [--state <dir>] [--s1-model ...] [--s2-model ...] [--http HOST:PORT]` serves the harness
+to an agent (needs the `mcp` extra). Over stdio by default; `--http` serves MCP's Streamable HTTP at `/mcp` instead (a
+bare `PORT` binds 127.0.0.1; there is no authentication, so put a reverse proxy that owns it in front). The state
+defaults to `<skills>/../.cascode`. Tools (`cascode/mcp_server.py`): `skills`, `skill`, `new_skill` (write a skill; its
+instructions are stored once, in `x-cascode.instructions`; the reserved action names `finish`, `escalate`,
+`next_action` and `goal_reached` are refused), `decide`, `recent_decisions`, `record_outcome` (a label for an
+episode), `refit` (refit a skill's calibration from its labels). A failing tool returns its cause in one line, with
+secret-looking values redacted. `skills` and `skill` also carry an MCP App view, `ui://cascode/skills`
+(`cascode/views/skills.html`): the skills, and per skill its recent decisions and call rate.
+`cascode hook` is the Claude Code prompt hook that lists the skills and their recent decisions.
 
 ## Plugin
 
 `plugin/` is a Claude Code plugin: the `system1-skills` Agent Skill, for an agent that grows skills, and a
 `UserPromptSubmit` hook. The hook runs `plugin/hooks/run-hook.sh`, which uses `$CASCODE_BIN` if set, else `cascode`
 on `PATH`, else this checkout's `.venv`, and prints nothing if none is found. It reads `CASCODE_SKILLS` and
-`CASCODE_STATE` (or the `cascode mcp` arguments in `.mcp.json`).
+`CASCODE_STATE`, else the `cascode mcp` arguments in `.mcp.json` in the working directory (or in the file named by
+`CASCODE_MCP_CONFIG`).
 
 ## Studies and Morphogen workloads (not results)
 
@@ -124,15 +135,21 @@ These scripts exist to be rerun; none of their output is a citable result yet (s
 | `decisions`, an OpenRouter decision model, e.g. `perplexity/pplx-decider-v1.3:free` (needs `OPENROUTER_API_KEY`, `--env-file .env`) | B1 |
 | `systemone`, a local decision server's base URL, e.g. `http://127.0.0.1:8092` (llama.cpp `/v1/systemone`) | B1 |
 | `local`, llama-server URL serving any GGUF, letter logprobs | B7 |
-| `chat`, an OpenRouter chat model prompted into the decision contract | B6 |
+| `chat`, a chat model prompted into the decision contract: an OpenRouter id, or `nim/<id>` on NVIDIA NIM (needs `NVIDIA_API_KEY`) | B6 |
 
 | System 2 (`--s2-model`) | |
 |---|---|
+| `nim/<id>`, the default `nim/nvidia/nemotron-3.5-super-vl-120b-a12b` | NVIDIA NIM; needs `NVIDIA_API_KEY` (`--env-file .env`) |
 | `claude-code/haiku` or `claude-code/sonnet` | Claude through the Agent SDK, billed to your Claude plan (personal use) |
 | an OpenRouter chat model id, e.g. `nvidia/nemotron-3.5-super-vl:free` | needs `OPENROUTER_API_KEY` |
 
+To meter every model call in a gateway (bifrost) instead of in the run, set `CASCODE_GATEWAY_URL` (or
+`MORPHOGEN_GATEWAY`) and `CASCODE_GATEWAY_KEY`; through a gateway the `systemone` wire needs `CASCODE_DECIDER_MODEL`.
+The other switches are in `cascode/gateway.py`. `CASCODE_GRAPH_URL` (a graphboard map's base URL) asks the graph
+about preconditions before System 1.
+
 ```sh
-# local Decider Flash on the GPU (GGUF converted with llama.cpp's convert_hf_to_gguf.py)
+# local Decider Flash on the GPU (the v4-noncausal GGUF is built by scripts/decider-v13-gguf/)
 MODEL=<models>/pplx-decider-flash-v1.3-v4-noncausal-Q8_0.gguf scripts/serve-decider.sh &   # see scripts/serve-decider.sh
 .venv/bin/cascode run --arm pair_step --live --s1-wire systemone --s1-model http://127.0.0.1:8092 \
     --s2-model claude-code/haiku --host-policy sealed/host-policy.yaml --seeds 0-99 --out runs/pair-local
@@ -151,20 +168,24 @@ The module (`s1-specs/modules.md` §10; `tests/test_core_boundary.py` keeps the 
 | `cascode/sandbox/` | the untrusted observer in a child process |
 | `cascode/contracts/` | c0 models, hidden-key scan, JSON Schemas in `schemas/c0/` |
 | `cascode/s2/`, `cascode/bindings/` | System 2 clients; System 1 wires |
-| `cascode/serve.py`, `cascode/mcp_server.py` | the two ways in: HTTP and MCP |
+| `cascode/serve.py`, `cascode/mcp_server.py` | the two ways in: HTTP and MCP (`cascode/views/`: the MCP App skills view) |
+| `cascode/models.py`, `cascode/gateway.py` | building System 1 and System 2 from a model name; routing calls through a gateway |
+| `cascode/hook.py` | the Claude Code prompt hook (`cascode hook`) |
+| `cascode/workflow.py` | stages, the outer loop's engine-free unit of work (`s1-specs/stages.md`) |
 
 Edges and test bed:
 
 | Path | What |
 |---|---|
-| `cascode/envs/` | order desk, BabyAI (as BALROG packages it), document labelling |
+| `cascode/envs/` | order desk, BabyAI (as BALROG packages it), document labelling, tau2-bench retail, an emulated game (stable-retro) |
 | `cascode/evaluator/` | the sealed side: oracles, step labels, outcomes (the only code that sees reward or `goal_met`) |
 | `cascode/experiment/` | runner, arms grid, BALROG's own agent loop for reference |
-| `skills/` | `order-desk`, `babyai`, `doclabel` |
+| `skills/` | `order-desk`, `babyai`, `doclabel`, `tau2-retail` |
 | `examples/ticket-triage/` | the tutorial's environment, a package of its own |
 | `plugin/` | the `system1-skills` Agent Skill and the prompt hook, for an agent that grows skills |
-| `sealed/` | host-owned: the sealed action map and host policy |
-| `scripts/` | the local decision server, studies, `collect_results.py` |
+| `sealed/` | host-owned: the sealed action maps (one per environment) and host policy |
+| `scripts/` | the local decision server, studies, Morphogen scorers (`scripts/morphogen/`), `collect_results.py` |
+| `docs/` | the tutorial, notes on the sibling projects (`docs/integrations/`: Morphogen, graphboard, Substrate, the standard) |
 
 ## Results (order desk, test seeds 0-99)
 
