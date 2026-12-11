@@ -1,78 +1,199 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Cascode skills</title>
+<html lang="en"><head><meta charset="utf-8"><title>Skills</title>
 <style>
-body{font:14px system-ui,sans-serif;margin:12px;color:#1b1f24;background:#fff}
-@media (prefers-color-scheme:dark){body{color:#e6e8eb;background:#14171a}th{color:#9aa3ad}tr.row:hover{background:#20252a}}
-table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:5px 8px;border-bottom:1px solid #8884}
-th{font-weight:600;color:#59636e}tr.row{cursor:pointer}tr.row:hover{background:#eef2f6}
-.err{color:#b42318}.muted{color:#8a929b}button{font:inherit;cursor:pointer}
-h2{margin:8px 0}pre{white-space:pre-wrap;background:#8881;padding:8px;border-radius:4px}
-svg{display:block;margin:6px 0;border:1px solid #8884;border-radius:4px}
-.s1{color:#1a7f37}.s2{color:#9a6700}.person{color:#b42318}
+/* Colours and type come from the host (MCP Apps hostContext.styles.variables, the standard names); these are the
+   fallbacks for a host that sends none. */
+:root{color-scheme:light;
+--color-background-primary:#fff;--color-background-secondary:#f5f6f7;--color-background-tertiary:#eceef1;
+--color-text-primary:#1f2328;--color-text-secondary:#4a525c;--color-text-tertiary:#636c76;
+--color-text-danger:#b42318;--color-text-success:#1a7333;--color-text-warning:#845400;--color-text-info:#0c6b66;
+--color-background-danger:#fdecea;--color-background-info:#e3f1ef;
+--color-border-primary:#c9cfd6;--color-border-secondary:#dde1e6;--color-ring-primary:#0c6b66;
+--font-sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+--font-text-xs-size:12px;--font-text-sm-size:13px;--font-text-md-size:14px;--font-heading-md-size:18px;--font-heading-lg-size:20px;
+--font-weight-medium:500;--font-weight-semibold:600;--border-radius-sm:4px;--border-radius-md:6px;--border-radius-lg:10px}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;
+--color-background-primary:#181b1f;--color-background-secondary:#111316;--color-background-tertiary:#23272d;
+--color-text-primary:#e6e8eb;--color-text-secondary:#bcc3cc;--color-text-tertiary:#969fa9;
+--color-text-danger:#ff8a80;--color-text-success:#6bd389;--color-text-warning:#e6b84a;--color-text-info:#5cc8bd;
+--color-background-danger:#3a1714;--color-background-info:#0f2e2c;
+--color-border-primary:#3d444c;--color-border-secondary:#2c3238;--color-ring-primary:#5cc8bd}}
+:root[data-theme=dark]{color-scheme:dark;
+--color-background-primary:#181b1f;--color-background-secondary:#111316;--color-background-tertiary:#23272d;
+--color-text-primary:#e6e8eb;--color-text-secondary:#bcc3cc;--color-text-tertiary:#969fa9;
+--color-text-danger:#ff8a80;--color-text-success:#6bd389;--color-text-warning:#e6b84a;--color-text-info:#5cc8bd;
+--color-background-danger:#3a1714;--color-background-info:#0f2e2c;
+--color-border-primary:#3d444c;--color-border-secondary:#2c3238;--color-ring-primary:#5cc8bd}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font-family:var(--font-sans);font-size:var(--font-text-md-size);line-height:1.45;color:var(--color-text-primary);background:var(--color-background-primary);overflow:auto}
+#app{padding:20px 24px 32px;max-width:1100px}
+h1{font-size:var(--font-heading-lg-size);margin:0;font-weight:var(--font-weight-semibold)}
+h2{font-size:var(--font-heading-md-size);margin:28px 0 10px;font-weight:var(--font-weight-semibold)}
+h3{font-size:var(--font-text-md-size);margin:24px 0 8px;font-weight:var(--font-weight-semibold)}
+p{margin:6px 0}
+h1.top{margin-top:12px}
+.lede{color:var(--color-text-secondary);max-width:70ch;margin-top:4px}
+.muted{color:var(--color-text-secondary)}.small{font-size:var(--font-text-sm-size)}
+code{font-family:var(--font-mono);font-size:.92em;background:var(--color-background-tertiary);padding:1px 5px;border-radius:var(--border-radius-sm)}
+.head{display:flex;align-items:flex-start;gap:16px;justify-content:space-between}
+button{font:inherit;color:inherit;cursor:pointer}
+.btn{min-height:32px;padding:0 12px;border:1px solid var(--color-border-primary);border-radius:var(--border-radius-md);background:var(--color-background-primary);font-weight:var(--font-weight-medium)}
+.btn:hover{background:var(--color-background-tertiary)}
+.link{border:0;background:none;padding:0;color:var(--color-text-info);font-weight:var(--font-weight-medium)}
+:focus-visible{outline:2px solid var(--color-ring-primary);outline-offset:2px}
+table{border-collapse:collapse;width:100%;margin-top:16px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--color-border-secondary);vertical-align:top}
+th{font-size:var(--font-text-sm-size);font-weight:var(--font-weight-semibold);color:var(--color-text-secondary)}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.row{cursor:pointer}tr.row:hover td{background:var(--color-background-secondary)}
+.name{font-weight:var(--font-weight-semibold);white-space:nowrap}
+.desc{color:var(--color-text-secondary);font-size:var(--font-text-sm-size);margin-top:2px}
+.share{display:flex;align-items:center;gap:8px;min-width:140px}
+.bar{flex:1;height:8px;border-radius:4px;background:var(--color-background-tertiary);overflow:hidden;min-width:60px}
+.bar>span{display:block;height:100%;background:var(--color-text-success);border-radius:4px}
+.tag{display:inline-block;font-size:var(--font-text-xs-size);padding:1px 8px;border-radius:999px;background:var(--color-background-tertiary);color:var(--color-text-secondary);margin:2px 4px 0 0}
+.tag.warn{color:var(--color-text-warning)}.tag.ok{color:var(--color-text-success)}
+.empty,.error{margin-top:20px;padding:20px 24px;border-radius:var(--border-radius-lg);background:var(--color-background-secondary);max-width:70ch}
+.error{background:var(--color-background-danger)}
+.narrow{max-width:70ch}
+.empty h2,.error h2{margin:0 0 6px}
+.stats{display:flex;flex-wrap:wrap;gap:12px;margin-top:16px}
+.stat{min-width:140px;padding:12px 16px;border:1px solid var(--color-border-secondary);border-radius:var(--border-radius-lg)}
+.stat b{display:block;font-size:22px;font-weight:var(--font-weight-semibold);font-variant-numeric:tabular-nums}
+.stat span{font-size:var(--font-text-sm-size);color:var(--color-text-secondary)}
+.chart{max-width:720px;margin-top:4px}
+.chart svg{display:block;width:100%;height:auto;overflow:visible}
+.chart .grid{stroke:var(--color-border-secondary)}
+.chart .axis{fill:var(--color-text-tertiary);font-size:12px;font-family:var(--font-sans)}
+.chart .title{fill:var(--color-text-secondary);font-size:12px;font-family:var(--font-sans)}
+.chart .line{fill:none;stroke:var(--color-text-info);stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
+.chart .pt{fill:var(--color-text-info)}
+.legend{display:flex;align-items:center;gap:8px;font-size:var(--font-text-sm-size);color:var(--color-text-secondary);margin-top:6px}
+.legend i{display:inline-block;width:18px;height:3px;border-radius:2px;background:var(--color-text-info)}
+.who{font-weight:var(--font-weight-medium);white-space:nowrap}
+.who.s1{color:var(--color-text-success)}.who.s2{color:var(--color-text-warning)}.who.person{color:var(--color-text-danger)}
+.sit{color:var(--color-text-secondary);max-width:46ch}
+details{margin-top:12px}summary{cursor:pointer;color:var(--color-text-secondary);font-weight:var(--font-weight-medium)}
+pre{white-space:pre-wrap;word-break:break-word;font-family:var(--font-mono);font-size:var(--font-text-sm-size);background:var(--color-background-secondary);padding:12px 14px;border-radius:var(--border-radius-md);margin:8px 0 0}
+.wide{overflow-x:auto}
+/* a narrow pane (the view beside another): the outcomes column goes (the skill's page has it), the share bar shrinks */
+@media (max-width:600px){#app{padding:16px 16px 24px}.out{display:none}.share{min-width:96px}th,td{padding:10px 8px}}
 </style></head><body>
-<div id="app"><span class="muted">Loading skills...</span></div>
+<div id="app" aria-live="polite"><p class="muted">Loading skills…</p></div>
 <script>
 (function(){
-var app=document.getElementById("app"),nextId=1,pending={};
+"use strict";
+// An MCP Apps view (SEP-1865): JSON-RPC over postMessage to the host; no network, no external assets.
+var app=document.getElementById("app"),nextId=1,pending={},mode="list",shown=false;
 function send(m){window.parent.postMessage(m,"*");}
 function request(method,params){return new Promise(function(res,rej){var id=nextId++;pending[id]=[res,rej];send({jsonrpc:"2.0",id:id,method:method,params:params||{}});});}
 function notify(method,params){send({jsonrpc:"2.0",method:method,params:params||{}});}
+// The host's theme: hostContext.theme and styles.variables (standard names only, plain values).
+function applyContext(ctx){
+  if(!ctx)return;var root=document.documentElement;
+  if(ctx.theme==="dark"||ctx.theme==="light")root.setAttribute("data-theme",ctx.theme);
+  var v=ctx.styles&&ctx.styles.variables;
+  if(v&&typeof v==="object")Object.keys(v).forEach(function(k){
+    if(/^--[a-z0-9-]+$/.test(k)&&typeof v[k]==="string"&&!/[<>{};]/.test(v[k]))root.style.setProperty(k,v[k]);});
+}
 window.addEventListener("message",function(ev){
   var m=ev.data;if(!m||m.jsonrpc!=="2.0")return;
   if(m.id!==undefined&&!m.method&&pending[m.id]){var p=pending[m.id];delete pending[m.id];if(m.error)p[1](m.error);else p[0](m.result);return;}
-  if(m.method==="ui/resource-teardown"&&m.id!==undefined){send({jsonrpc:"2.0",id:m.id,result:{}});}
+  if(m.method==="ui/notifications/host-context-changed")applyContext(m.params);
+  else if(m.method==="ui/notifications/tool-result"){var rows=parse(m.params);if(Array.isArray(rows)&&mode==="list")listView(rows);}
+  else if(m.method==="ui/resource-teardown"&&m.id!==undefined){send({jsonrpc:"2.0",id:m.id,result:{}});}
   else if(m.method==="ping"&&m.id!==undefined){send({jsonrpc:"2.0",id:m.id,result:{}});}
+  else if(m.method&&m.id!==undefined){send({jsonrpc:"2.0",id:m.id,error:{code:-32601,message:"not supported"}});}
 });
-function callTool(name,args){return request("tools/call",{name:name,arguments:args||{}}).then(function(r){
-  var t=(r.content||[]).map(function(c){return c.text||"";}).join("");
-  if(r.isError)throw new Error(t||"tool error");return JSON.parse(t);});}
+function parse(r){if(!r)return null;var t=(r.content||[]).map(function(c){return c.text||"";}).join("");
+  if(r.isError)throw new Error(t||"tool error");try{return JSON.parse(t);}catch(e){return null;}}
+function callTool(name,args){return request("tools/call",{name:name,arguments:args||{}}).then(function(r){var v=parse(r);if(v===null)throw new Error("the answer was not JSON");return v;});}
 function el(tag,attrs,kids){var e=document.createElement(tag);for(var k in attrs||{}){if(k==="class")e.className=attrs[k];else e.setAttribute(k,attrs[k]);}
-  [].concat(kids===undefined?[]:kids).forEach(function(c){e.appendChild(typeof c==="string"?document.createTextNode(c):c);});return e;}
-function show(node){app.textContent="";app.appendChild(node);notify("ui/notifications/size-changed",{width:document.body.scrollWidth,height:document.body.scrollHeight});}
-function fail(e){show(el("p",{class:"err"},"Error: "+(e&&e.message||JSON.stringify(e))));}
-function pct(x){return x===null||x===undefined?"-":Math.round(x*100)+"%";}
+  [].concat(kids===undefined?[]:kids).forEach(function(c){if(c!==null&&c!==undefined)e.appendChild(typeof c==="string"?document.createTextNode(c):c);});return e;}
+function show(node){app.textContent="";app.appendChild(node);shown=true;
+  // a host with a flexible container sizes the frame from this (Substrate's docked panels are fixed and only log it)
+  notify("ui/notifications/size-changed",{width:document.documentElement.scrollWidth,height:Math.ceil(app.getBoundingClientRect().height)});}
+function errText(e){return e&&e.message?e.message:JSON.stringify(e);}
+function fail(what,e){mode="error";show(el("div",{class:"error",role:"alert"},[el("h2",{},"Could not load "+what),
+  el("p",{},errText(e)),el("p",{class:"muted"},["Check that Cascode's MCP server is running (",el("code",{},"cascode mcp --http"),"), then try again."]),
+  el("p",{},[(function(){var b=el("button",{class:"btn",type:"button"},"Try again");b.addEventListener("click",load);return b;})()])]));}
+function pct(x){return x===null||x===undefined?"–":Math.round(x*100)+"%";}
+var WHO={s1:"System 1",s2:"System 2",person:"You"};
+function header(){return el("div",{class:"head"},[el("div",{},[el("h1",{},"Skills"),
+  el("p",{class:"lede"},"Each skill decides one question that keeps coming up. The fast System 1 model answers when it is sure; otherwise the decision goes to System 2 or to you.")]),
+  (function(){var b=el("button",{class:"btn",type:"button"},"Refresh");b.addEventListener("click",load);return b;})()]);}
+function emptyView(){return el("div",{class:"empty"},[el("h2",{},"No skills yet"),
+  el("p",{},["The agent creates one with ",el("code",{},"new_skill")," when a decision keeps coming up; each decision then shows here, and the System 1 share rises as it learns."]),
+  el("p",{class:"muted"},"What to do next: tell the agent about a choice you make often (which team a ticket goes to, say) and ask it to make that a skill.")]);}
+function shareCell(x){if(x===null||x===undefined)return el("td",{},el("span",{class:"muted small"},"no decisions yet"));
+  var fill=el("span",{});fill.style.width=Math.round(x*100)+"%";
+  return el("td",{},el("div",{class:"share",title:pct(x)+" of the last decisions were answered by System 1"},[el("div",{class:"bar",role:"img","aria-label":pct(x)+" answered by System 1"},fill),el("span",{class:"small"},pct(x))]));}
 function listView(rows){
-  var t=el("table",{},[el("tr",{},["Skill","Decision","Actions","Decisions","System 1 share"].map(function(h){return el("th",{},h);}))]);
+  mode="list";
+  var t=el("table",{},[el("thead",{},el("tr",{},[el("th",{},"Skill and what it decides"),el("th",{class:"num"},"Decisions so far"),el("th",{},"Answered by System 1"),el("th",{class:"num out"},"Outcomes recorded")]))]);
+  var body=el("tbody",{});t.appendChild(body);
   rows.forEach(function(s){
-    if(s.error){t.appendChild(el("tr",{},[el("td",{},s.name),el("td",{class:"err",colspan:"4"},s.error)]));return;}
-    var tr=el("tr",{class:"row",tabindex:"0"},[el("td",{},s.name),el("td",{},s.description||""),el("td",{},String((s.actions||[]).length)),
-      el("td",{},String(s.decisions)),el("td",{},pct(s.s1_share))]);
-    function open(){detail(s.name);}
-    tr.addEventListener("click",open);tr.addEventListener("keydown",function(e){if(e.key==="Enter")open();});
-    t.appendChild(tr);});
-  show(el("div",{},[el("h2",{},"Skills"),rows.length?t:el("p",{class:"muted"},"No skills yet.")]));
+    if(s.error){body.appendChild(el("tr",{},[el("td",{},[el("div",{class:"name"},s.name)]),el("td",{colspan:"3"},el("span",{class:"tag warn"},"Could not be read: "+s.error))]));return;}
+    var tags=[];if(s.stale)tags.push(el("span",{class:"tag warn"},"needs review"));if(s.calibrated)tags.push(el("span",{class:"tag ok"},"calibrated"));
+    var tr=el("tr",{class:"row",tabindex:"0","aria-label":"Open "+s.name},[
+      el("td",{},[el("div",{class:"name"},s.name),el("div",{class:"desc"},s.description||""),tags.length?el("div",{},tags):null]),
+      el("td",{class:"num"},String(s.decisions||0)),shareCell(s.s1_share),el("td",{class:"num out"},String(s.outcomes||0))]);
+    function open(){detail(s.name,s.description);}
+    tr.addEventListener("click",open);tr.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();open();}});
+    body.appendChild(tr);});
+  // with no table the column is the empty card's width, so Refresh lines up with the card's right edge
+  show(el("div",{class:rows.length?"":"narrow"},[header(),rows.length?el("div",{class:"wide"},t):emptyView()]));
 }
-function rate(recent,win){ // call rate: share answered by System 2 or the person, oldest to newest
+// Call rate: the share of decisions answered by System 2 or the person, rolling over `win`, oldest to newest.
+function rate(recent,win){
   var seq=recent.slice().reverse().map(function(d){return d.actor==="s1"?0:1;}),pts=[];
   for(var i=0;i<seq.length;i++){var lo=Math.max(0,i-win+1),n=i-lo+1,s=0;for(var j=lo;j<=i;j++)s+=seq[j];pts.push(s/n);}
   return pts;}
 function chart(pts){
-  var NS="http://www.w3.org/2000/svg",W=320,H=70,svg=document.createElementNS(NS,"svg");
-  svg.setAttribute("width",W);svg.setAttribute("height",H);svg.setAttribute("viewBox","0 0 "+W+" "+H);
-  svg.setAttribute("role","img");svg.setAttribute("aria-label","call rate over the last "+pts.length+" decisions");
-  var d=pts.map(function(p,i){return (i?"L":"M")+(pts.length>1?4+i*(W-8)/(pts.length-1):W/2).toFixed(1)+" "+(H-6-p*(H-12)).toFixed(1);}).join(" ");
-  var path=document.createElementNS(NS,"path");path.setAttribute("d",d);path.setAttribute("fill","none");path.setAttribute("stroke","#0969da");path.setAttribute("stroke-width","2");
-  svg.appendChild(path);return svg;}
-function detail(name){
-  show(el("p",{class:"muted"},"Loading "+name+"..."));
+  var NS="http://www.w3.org/2000/svg",W=640,H=220,L=64,R=12,T=12,B=40,iw=W-L-R,ih=H-T-B;
+  function sv(tag,a,txt){var e=document.createElementNS(NS,tag);for(var k in a)e.setAttribute(k,a[k]);if(txt!==undefined)e.textContent=txt;return e;}
+  var svg=sv("svg",{viewBox:"0 0 "+W+" "+H,role:"img","aria-label":"Call rate over the last "+pts.length+" decisions, latest "+pct(pts[pts.length-1])});
+  [0,.5,1].forEach(function(y){var py=T+ih-y*ih;svg.appendChild(sv("line",{class:"grid",x1:L,x2:W-R,y1:py,y2:py}));
+    svg.appendChild(sv("text",{class:"axis",x:L-8,y:py+4,"text-anchor":"end"},Math.round(y*100)+"%"));});
+  var x=function(i){return L+(pts.length>1?i*iw/(pts.length-1):iw/2);},y=function(p){return T+ih-p*ih;};
+  svg.appendChild(sv("path",{class:"line",d:pts.map(function(p,i){return(i?"L":"M")+x(i).toFixed(1)+" "+y(p).toFixed(1);}).join(" ")}));
+  svg.appendChild(sv("circle",{class:"pt",cx:x(pts.length-1),cy:y(pts[pts.length-1]),r:4}));
+  svg.appendChild(sv("text",{class:"axis",x:L,y:T+ih+18,"text-anchor":"start"},"oldest"));
+  svg.appendChild(sv("text",{class:"axis",x:W-R,y:T+ih+18,"text-anchor":"end"},"newest"));
+  svg.appendChild(sv("text",{class:"title",x:L+iw/2,y:H-4,"text-anchor":"middle"},"Decisions, oldest to newest ("+pts.length+")"));
+  var yt=sv("text",{class:"title",x:12,y:T+ih/2,"text-anchor":"middle",transform:"rotate(-90 12 "+(T+ih/2)+")"},"Sent to System 2 or you");
+  svg.appendChild(yt);
+  return el("div",{class:"chart"},svg);}
+function stat(value,label){return el("div",{class:"stat"},[el("b",{},value),el("span",{},label)]);}
+function detail(name,description){
+  mode="detail";show(el("p",{class:"muted"},"Loading "+name+"…"));
   callTool("skill",{name:name}).then(function(s){
-    var recent=s.recent||[],kids=[el("button",{},"Back"),el("h2",{},s.skill||name)];
-    kids[0].addEventListener("click",load);
-    if(s.instructions)kids.push(el("pre",{},s.instructions));
-    kids.push(el("p",{},"Actions: "+Object.keys(s.actions||{}).map(function(a){return a+" ("+s.actions[a].risk+")";}).join(", ")));
-    kids.push(el("h3",{},"Call rate (System 2 or person), rolling over 10, last "+recent.length+" decisions"));
-    if(recent.length){kids.push(chart(rate(recent,10)));kids.push(el("p",{class:"muted"},"latest "+pct(rate(recent,10).slice(-1)[0])));}
-    else kids.push(el("p",{class:"muted"},"No decisions yet."));
-    var t=el("table",{},[el("tr",{},["Actor","Action","Confidence","Threshold","Situation"].map(function(h){return el("th",{},h);}))]);
-    recent.slice(0,20).forEach(function(d){
-      t.appendChild(el("tr",{},[el("td",{class:d.actor||""},d.actor||"?"),el("td",{},d.action||"-"),
-        el("td",{},d.confidence==null?"-":Number(d.confidence).toFixed(2)),el("td",{},d.threshold==null?"-":Number(d.threshold).toFixed(2)),
-        el("td",{},d.situation||"")]));});
-    if(recent.length){kids.push(el("h3",{},"Recent decisions"));kids.push(t);}
+    var recent=s.recent||[],back=el("button",{class:"link",type:"button"},"← All skills");back.addEventListener("click",function(){mode="list";load();});
+    var s1=recent.length?recent.filter(function(d){return d.actor==="s1";}).length/recent.length:null;
+    var kids=[back,el("h1",{class:"top"},s.skill||name)];
+    if(s.description||description)kids.push(el("p",{class:"lede"},s.description||description));
+    kids.push(el("div",{class:"stats"},[stat(String(s.decisions||0),"decisions so far"),stat(pct(s1),"answered by System 1 (last "+recent.length+")"),
+      stat(String(s.outcomes||0),"outcomes recorded"),stat(s.system1_right_on_outcomes||"–","System 1 right, on recorded outcomes")]));
+    kids.push(el("h2",{},"How often it still needs help"));
+    if(recent.length){var pts=rate(recent,10);kids.push(chart(pts));
+      kids.push(el("p",{class:"legend"},[el("i",{}),"Share of the last 10 decisions sent on to System 2 or to you. It falls as System 1 learns. Latest: "+pct(pts[pts.length-1])+"."]));}
+    else kids.push(el("p",{class:"muted"},"No decisions yet. The line appears after the agent asks this skill for its first decision."));
+    var acts=s.actions||{};kids.push(el("h3",{},"What it can decide"));
+    kids.push(el("p",{},Object.keys(acts).map(function(a){return el("span",{class:"tag",title:acts[a].description||""},a+" · "+(acts[a].risk||"?"));})));
+    if(s.instructions)kids.push(el("details",{},[el("summary",{},"Instructions the decider reads"),el("pre",{},s.instructions)]));
+    if(recent.length){
+      var t=el("table",{},[el("thead",{},el("tr",{},[el("th",{},"Decided by"),el("th",{},"Decision"),el("th",{class:"num"},"Confidence"),el("th",{class:"num"},"Needed"),el("th",{},"Situation")]))]);
+      var body=el("tbody",{});t.appendChild(body);
+      recent.slice(0,20).forEach(function(d){var choice=d.params&&d.params.choice?" → "+d.params.choice:"";
+        body.appendChild(el("tr",{},[el("td",{},el("span",{class:"who "+(d.actor||"")},WHO[d.actor]||d.actor||"?")),el("td",{},(d.action||"–")+choice),
+          el("td",{class:"num"},d.confidence==null?"–":Number(d.confidence).toFixed(2)),el("td",{class:"num"},d.threshold==null?"–":Number(d.threshold).toFixed(2)),
+          el("td",{class:"sit"},d.situation||"")]));});
+      kids.push(el("h2",{},"Recent decisions"));kids.push(el("p",{class:"muted small"},"Newest first. System 1 answers when its confidence reaches the needed level."));kids.push(el("div",{class:"wide"},t));}
     show(el("div",{},kids));
-  }).catch(fail);}
-function load(){callTool("skills").then(listView).catch(fail);}
-request("ui/initialize",{protocolVersion:"2026-01-26",appCapabilities:{},clientInfo:{name:"cascode-skills",version:"1"}})
-  .then(function(){notify("ui/notifications/initialized");load();}).catch(fail);
+  }).catch(function(e){fail(name,e);});}
+function load(){if(!shown||mode!=="list")show(el("p",{class:"muted"},"Loading skills…"));callTool("skills").then(listView).catch(function(e){fail("the skills",e);});}
+request("ui/initialize",{protocolVersion:"2026-01-26",appCapabilities:{},clientInfo:{name:"cascode-skills",version:"2"}})
+  .then(function(r){applyContext(r&&r.hostContext);notify("ui/notifications/initialized");load();}).catch(function(e){fail("the skills",e);});
 })();
 </script></body></html>

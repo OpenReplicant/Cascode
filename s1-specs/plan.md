@@ -1111,3 +1111,6 @@ permission gates. Agents may modify their own views and preference views; the ju
 operator-owned and locked. Views render the stream and are never a source of truth; view changes are versioned like
 skills. The contract belongs in Cascode's spec; the view runtime in Substrate or graphboard's dashboard. MCP Apps is a
 candidate packaging [U].
+The contract is drafted in [environment-views.md](environment-views.md) [P] (2026-12-11); Substrate's desktop has a
+first version (the launcher of environments, a chat view to the main agent and its sub-agents) on its branch
+`claude/environment-views`.
