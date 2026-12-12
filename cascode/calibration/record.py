@@ -23,6 +23,7 @@ from pathlib import Path
 from ..core import ActionSpace, Gate
 from ..core import ESCALATE, FINISH, NEXT_ACTION, Compiled
 from ..core import Verdict
+from ..core.util import prob
 
 from ..contracts.models import BoundTo, Calibration, RiskCurve, ThresholdChoice
 from .fit import IDENTITY, NEVER, SCORES, Curve, choose_threshold, ece, isotonic, kfold_ece, step_scores, wilson_upper
@@ -236,7 +237,7 @@ class CalibratedGate:
             na = answers.get(NEXT_ACTION) or {}
             p = (na.get("probabilities") or {}).get(na.get("choice"))
             if p is not None:
-                raw[NEXT_ACTION] = float(p)
+                raw[NEXT_ACTION] = prob(p)          # clamped to [0, 1], NaN as 0, like the gate's own reading
         v.calibrated = {k: curve(float(x)) for k, x in raw.items() if x is not None}
         score = curve(min(float(x) for x in raw.values() if x is not None))
         t = self.cal.thresholds.get(risk)

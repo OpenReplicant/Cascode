@@ -8,7 +8,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from .actions import ESCALATE, FINISH, NEXT_ACTION, ActionSpace, Compiled
-from .util import num
+from .util import finite, prob
+
+
+def _malformed(v) -> bool:
+    """Given but not a finite number (NaN, an infinity, text). A missing answer keeps upstream's reading (0)."""
+    return v is not None and not finite(v)
 
 
 @dataclass
@@ -32,7 +37,7 @@ class Gate:
 
     def judge(self, answers: dict, compiled: Compiled, space: ActionSpace) -> Verdict:
         na = answers.get(NEXT_ACTION) or {}
-        action, conf = str(na.get("choice") or ""), num(na.get("confidence"))
+        action, conf = str(na.get("choice") or ""), prob(na.get("confidence"))
         if action in (FINISH, ESCALATE):
             return Verdict(action, kind=action, confidence=conf, judgments={NEXT_ACTION: conf})
         if action not in space.actions or action not in compiled.feasible:
@@ -46,8 +51,9 @@ class Gate:
                 continue
             skey = compiled.stated_keys[action].get(pname)
             if skey:
-                stated = num((answers.get(skey) or {}).get("noul"))
-                judgments[skey] = max(stated, 1 - stated)
+                got = (answers.get(skey) or {}).get("noul")
+                stated = prob(got)
+                judgments[skey] = 0.0 if _malformed(got) else max(stated, 1 - stated)   # NaN: no judgment, not a sure no
                 if stated < 0.5:
                     params[pname] = p.default
                     continue
@@ -55,7 +61,7 @@ class Gate:
             params[pname], judgments[key] = read_answer(answers.get(key) or {})
         for rname in spec.requires:           # a precondition counts by its probability of yes
             rkey = f"{action}__requires__{rname}"
-            judgments[rkey] = num((answers.get(rkey) or {}).get("noul"))
+            judgments[rkey] = prob((answers.get(rkey) or {}).get("noul"))
         weakest = min((v for v in judgments.values() if v is not None), default=0.0)
         threshold = float(self.thresholds.get(spec.risk, 0.7))
         return Verdict(action, params, "run" if weakest >= threshold else "refused", threshold, conf, weakest, judgments)
@@ -66,14 +72,15 @@ def read_answer(answer: dict) -> tuple[object, float]:
     t = answer.get("type")
     if t == "choice":
         choice = answer.get("choice")
-        return choice, num((answer.get("probabilities") or {}).get(choice, answer.get("confidence")))
+        return choice, prob((answer.get("probabilities") or {}).get(choice, answer.get("confidence")))
     if t == "noul":
-        p = num(answer.get("noul"))
-        return p >= 0.5, max(p, 1 - p)
+        raw = answer.get("noul")
+        p = prob(raw)
+        return p >= 0.5, (0.0 if _malformed(raw) else max(p, 1 - p))      # NaN: no judgment, not a sure no
     if t == "score":
         probs, legend = answer.get("probabilities") or {}, answer.get("legend") or {}
         if probs:
-            top = max(probs, key=lambda k: probs[k])
-            return legend.get(top, top), num(probs[top])
-        return answer.get("score"), num(answer.get("confidence"))
+            top = max(probs, key=lambda k: prob(probs[k]))
+            return legend.get(top, top), prob(probs[top])
+        return answer.get("score"), prob(answer.get("confidence"))
     return None, 0.0

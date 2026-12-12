@@ -304,3 +304,16 @@ An action may declare `requires: {name: yes/no question}`. Each compiles to a `n
 `<action>__requires__<name>`, asked only when that action is chosen (the lazy binding's prefix rule). The gate counts
 it by its probability of *yes* (not max(p, 1-p)), so a likely "no" refuses the step like any weak judgment. First
 use: τ²'s writes require the customer's explicit confirmation (plan §2d, beliefs from the customer's words).
+
+### Departure (2026-12-12): scores out of range, and answers that are not the decider's
+
+From the analysis of 2026-12-12 (§4.2.5, 4.2.10), each with a test that fails before it:
+
+- The gate reads every probability and confidence clamped to [0, 1]; NaN, an infinity or text is 0, and a `noul` given
+  as NaN is no judgment (0), not a sure "no". Before, 1.7 passed every threshold and a NaN parameter judgment dropped
+  out of `min()` (`min(0.95, nan)` is 0.95), so the rest decided alone. A missing answer keeps upstream's reading, so
+  the parity golden files are unchanged (`core/util.py` `prob`, `core/gate.py`).
+- `Decision.decider_scores`: False for the cache, kNN, Abstain and rule tiers. A calibrated gate's curve was fitted on
+  the decision model's scores, so those answers are judged on the host's plain thresholds (`CalibratedGate.plain`); a
+  cached answer capped at 0.85 no longer runs a destructive action through a lower fitted threshold. A tier a profile
+  writes defaults to True, as if it were a decision model.

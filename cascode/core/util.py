@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 
 
 def num(v) -> float:
@@ -10,6 +11,20 @@ def num(v) -> float:
         return float(v)
     except (TypeError, ValueError):
         return 0.0
+
+
+def finite(v) -> bool:
+    """True if `v` reads as a finite number (not NaN, not infinite, not text)."""
+    try:
+        return math.isfinite(float(v))
+    except (TypeError, ValueError):
+        return False
+
+
+def prob(v) -> float:
+    """A probability or confidence as the gate reads it: clamped to [0, 1]; NaN, an infinity or a non-number is 0, so a
+    malformed score can only refuse (2026-12-12: 1.7 passed every threshold and a NaN dropped out of `min()`)."""
+    return min(max(float(v), 0.0), 1.0) if finite(v) else 0.0
 
 
 def join(a: str, b: str) -> str:
