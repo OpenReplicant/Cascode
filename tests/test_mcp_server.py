@@ -210,3 +210,20 @@ def test_the_agent_cannot_grade_its_own_decisions(harness, monkeypatch):
     tools = {t.name: t for t in asyncio.run(build_server(h).list_tools())}
     assert "source" not in tools["record_outcome"].input_schema["properties"]
     assert set(tools["refit"].input_schema["properties"]) == {"skill"}
+
+
+def test_refit_keeps_working_when_another_source_labels_the_same_skill(harness, monkeypatch):
+    """2026-12-12 (analysis 4.2.8): once a line from another label source reached decisions.jsonl, refit raised "more
+    than one label_source" from then on. It fits on the agent's source and counts the others as skipped."""
+    monkeypatch.delenv("CASCODE_CALIBRATION_KEY", raising=False)
+    h = harness("billing", 0.95)
+    _write_skill(h.skills, "ticket-routing", "Route a support ticket.", "Pick the team.", ACTIONS)
+    h.decide("ticket-routing", "Ticket: charged twice.", options=["billing", "tech"], episode_id="m1")
+    h.outcome("ticket-routing", "m1", action="route", choice="billing")
+    path = h.state / "ticket-routing" / "decisions.jsonl"
+    line = json.loads(path.read_text().splitlines()[0])
+    with open(path, "a") as f:
+        f.write(json.dumps({**line, "id": line["id"] + "-other", "label_source": "oracle"}) + "\n")
+    out = h.refit("ticket-routing")
+    assert out["refit"] and out["outcomes"]["source"] == "human"
+    assert out["outcomes"]["rows"] == 1 and out["outcomes"]["other_source"] == 1

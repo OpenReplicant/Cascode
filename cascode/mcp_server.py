@@ -186,7 +186,9 @@ class Harness:
         path = self.state / name / "decisions.jsonl"
         if not path.is_file():
             return {"refit": False, "why": "no outcomes yet: record some with record_outcome"}
-        rows, counts = record.decisions_from_file(path)
+        # the agent records only MCP_LABEL_SOURCE; lines from other sources (serve's outcome, an operator's import) are
+        # skipped and counted, never mixed into this fit and never a reason to refuse it (analysis 4.2.8)
+        rows, counts = record.decisions_from_file(path, source=MCP_LABEL_SOURCE)
         provider, binding, _, model_id = self.models()
         cal = record.build(rows, bound_to(svc.skill, binding, model_id, svc._observer.sha256),
                            source=counts["source"], min_labels=self.min_labels)
