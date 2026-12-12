@@ -121,6 +121,9 @@ def main(argv: list[str] | None = None) -> int:
     sg.add_argument("--env-file", default=None, help="read CASCODE_CALIBRATION_KEY from this file (e.g. .env)")
     pn = sub.add_parser("pin", help="record the hashes of a standard skill's files, after you have reviewed them")
     pn.add_argument("skill")
+    sk = sub.add_parser("skillrun", help="a Morphogen workload for a skill: System 1 alone decides every case in "
+                                         "$MORPHOGEN_INPUTS/cases.jsonl with the skill in SKILL_DIR (labels stay with the scorer)")
+    sk.add_argument("skill_dir")
     sub.add_parser("envs", help="list the environments the runner can drive, and where each comes from")
     s = sub.add_parser("schemas", help="write the c0 JSON Schemas")
     s.add_argument("--out", default="schemas/c0")
@@ -151,6 +154,9 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         print(f"wrote {p}")
         return 0
+    if a.cmd == "skillrun":
+        from .skillrun import main as skillrun
+        return skillrun([a.skill_dir])
     if a.cmd == "envs":
         from .experiment.envkit import available
         for name, source in sorted(available().items()):
