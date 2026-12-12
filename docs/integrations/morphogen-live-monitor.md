@@ -1,5 +1,11 @@
 # A live monitor for Morphogen, decoupled by files (proposal, 2026-12-08) [P]
 
+> **Superseded in part (Substrate S-242, 2026-12-12).** Morphogen is the judge plus practice scoring; it has no
+> Improver that tails events and opens requests by itself. Kept: `event.v1` as the record, now one format every level
+> writes and reads; the harness's own monitor rules (layer 1 below); signature, diagnosis, fix and verdict kept as
+> knowledge (graphboard). Moved: layer 2's reading, diagnosing and proposing belong to an agent (the manager, or the
+> agent at that level), and its candidates still reach the judge like any other.
+
 The user (2026-12-08): Morphogen was planned as a full MAPE-K system around a cell (Improver, Adversary, a
 segregated Judge); there should be a live monitor. Morphogen's base has no other dependencies. It may work with
 graphboard and this harness only through interfaces, the way it already uses Backstage catalog files as a

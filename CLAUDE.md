@@ -17,7 +17,7 @@ I fix the friction it exposes and do not drive it by hand or choose the agent's 
   `scripts/curve_pet.py`, `scripts/model_sweep.py`, `cascode/skillrun.py` + `scripts/morphogen/skill_score.py`, `new_skill` storing instructions once (`x-cascode.instructions`), a plugin whose hook finds `cascode` via `CASCODE_BIN`.
 - graphboard (`../graphboard`) `main` (`4fbf519`), 119 tests: calibration from `cascode.calibration.fit` (imported lazily; graphboard runs without Cascode), a plugin, `skills/concepts`, the memory pack's `hypothesis` type. `docs/librarian-proposal-2026-12-10.md` is a proposal.
 - Substrate (`../substrate`) `main` (`50f4fc2`): the agent runs on NIM free models through the gateway; `repos.yaml` pins cascode `a248cba`, graphboard `067fe02`, morphogen `fd3b351`; `scripts/start.sh` (`SUBSTRATE_DRY=1` prepares and prints) gives the agent the cascode and morphogen MCP servers and four plugins
-  (Cascode, Morphogen, the dogfood instructions, graphboard's concepts skill); its tests check the pins. `docs/composition.md` there is the user's, untracked: leave it.
+  (Cascode, Morphogen, the dogfood instructions, graphboard's concepts skill); its tests check the pins.
 - Morphogen (`../morphogen`) `main` is `fd3b351`, the commit Substrate pins. Tests: `uv run --extra optuna --extra gepa python -m unittest discover -s tests -t .` (369 passed on 2026-12-10; not rerun since).
 
 **Decisions made with the user (record, do not reopen):** Postgres is the store (upstream 17 + pgvector; pgGraph, pgContext, AGE, `pg_trgm` only once measured; the wire is a small contract and the engine sits behind it);
@@ -64,11 +64,12 @@ record the user's words in decisions; long runs must be watched while they run (
   c0 duplication, manifest staleness (plan.md decision 3), the ladder. Trigger layer 3 was unfrozen
   by the user on 2026-12-08 (plan §2c "Skill triggering"): stage 1 hook built; stage 2 must be benchmarked first. GEPA is no longer
   frozen on its own: it is one generator behind the judge (plan.md section 5).
-- Generate and judge are separate procedures (the user, 2026-12-06). Morphogen is the full MAPE-K system
-  around a cell (the user, 2026-12-08): Improver (monitor, analyse, plan, execute), Adversary and a segregated,
-  deterministic Judge, each its own user. This harness and any coding agent generate (as or for the Improver);
-  only the Judge grades; the objective is a person's. Nothing here may grade its own output. Substrate is the
-  package that wires Morphogen, graphboard and the agents into one stack (architecture §10).
+- Generate and judge are separate procedures (the user, 2026-12-06). Every agent runs the same MAPE-K loop at
+  its own level; Morphogen is the judge plus practice scoring and proposes nothing (the user, Substrate S-242,
+  2026-12-12; supersedes "Morphogen is the full MAPE-K system", 2026-12-08). This harness, any agent, a
+  specialist or an optimizer proposes; only the Judge grades; what better means is a person's. Nothing here may
+  grade its own output. Substrate wires the parts and is home to the manager, the agent a person talks to
+  (S-239; architecture §10).
 
 ## Local models
 
