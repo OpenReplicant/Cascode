@@ -125,7 +125,8 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
             novelty_from: str | Path | None = None, stop_early: bool | None = None,
             profile: str | Path | None = None) -> dict:
     """`calibration`: "auto" loads the skill's calibration.json if it is bound to this run's
-    binding, model, config, observer and SKILL.md; a path loads that file under the same check; None
+    binding, model, config, observer and SKILL.md and signed with the operator's key (CASCODE_CALIBRATION_KEY;
+    calibration/record.py); a path the operator names loads that file under the bound_to check; None
     uses no calibration. `novelty_from`: a run directory whose traces (dev seeds) fit the novelty detector.
     `stop_early`: stop when the run monitor sees a systematic failure (default: for live runs only); its alerts
     go to `<out>/monitor.jsonl` and the summary either way (experiment/monitor.py).
@@ -176,7 +177,8 @@ def run_arm(arm: str, seeds: list[int], out: str | Path, *, policy: str = "perfe
     if calibration is not None and arm != "s2_only":
         from ..calibration import record as calrec
         path = skill.calibration_path if calibration == "auto" else Path(calibration)
-        cal, cal_why = calrec.load(path, bound_to(skill, binding, model_id, observer_sha, cascade_hash))
+        cal, cal_why = calrec.load(path, bound_to(skill, binding, model_id, observer_sha, cascade_hash),
+                                   signed=calibration == "auto")    # the skill folder's: operator-signed only
         if cal is None and calibration != "auto":
             raise ValueError(f"calibration {path} not used: {cal_why}")
     novelty = None

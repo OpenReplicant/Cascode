@@ -6,7 +6,12 @@ isotonic curve and a Wilson threshold at the host's target error. Both raw score
 record uses the one with the lower held-out ECE.
 
 Load: the record is used only if every `bound_to` field matches the live binding, model, config,
-observer and SKILL.md (skill-spec §5.6); otherwise None and the reason.
+observer and SKILL.md (skill-spec §5.6); otherwise None and the reason. `bound_to` holds hashes anyone who can
+write the skill folder can compute, so a record found there (`calibration="auto"`) is also refused unless it is
+signed: `<file>.sig` holds an HMAC-SHA256 of the file's bytes under the operator's key (`CASCODE_CALIBRATION_KEY`,
+read from the environment, never written). `write` signs when the key is set. A record whose path the operator
+names is trusted as named (2026-12-12: a forged calibration.json with thresholds of 0 let System 1 run every risk
+level, and a Morphogen candidate could raise its own decided rate).
 
 Apply: `CalibratedGate` wraps the upstream gate (pinned, not edited). For an action of risk r it maps
 the chosen raw score through r's curve and compares it with r's calibrated threshold, or the host
@@ -15,7 +20,10 @@ threshold when the record has none for r. finish/escalate verdicts pass through 
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
+import logging
+import os
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -29,6 +37,9 @@ from ..contracts.models import BoundTo, Calibration, RiskCurve, ThresholdChoice
 from .fit import IDENTITY, NEVER, SCORES, Curve, choose_threshold, ece, isotonic, kfold_ece, step_scores, wilson_upper
 
 MIN_LABELS = 200
+KEY_ENV = "CASCODE_CALIBRATION_KEY"
+_SIG_DOMAIN = b"cascode-calibration-v1\n"
+log = logging.getLogger(__name__)
 DEFAULT_TARGETS = {"read": 0.10, "write": 0.03, "destructive": 0.005}
 
 
@@ -185,17 +196,65 @@ def build(rows: list[dict], bound_to: BoundTo, *, targets: dict[str, float] | No
                        **body)
 
 
-def write(cal: Calibration, path: str | Path) -> Path:
+def _key(key: str | bytes | None = None) -> bytes | None:
+    k = os.environ.get(KEY_ENV) if key is None else key
+    if not k:
+        return None
+    return k.encode() if isinstance(k, str) else bytes(k)
+
+
+def sig_path(path: str | Path) -> Path:
+    path = Path(path)
+    return path.with_name(path.name + ".sig")
+
+
+def signature(data: bytes, key: bytes) -> str:
+    return hmac.new(key, _SIG_DOMAIN + data, hashlib.sha256).hexdigest()
+
+
+def sign(path: str | Path, key: str | bytes | None = None) -> Path | None:
+    """Write `<path>.sig` for the file as it is now, under the operator's key; None (and no file) without a key."""
+    path, k = Path(path), _key(key)
+    sp = sig_path(path)
+    if k is None:
+        sp.unlink(missing_ok=True)            # a stale signature must not vouch for new bytes
+        return None
+    sp.write_text(signature(path.read_bytes(), k) + "\n")
+    return sp
+
+
+def verify(path: str | Path, key: str | bytes | None = None) -> str:
+    """"" if `<path>.sig` is a valid signature of the file under the operator's key; else why not."""
+    path, k = Path(path), _key(key)
+    if k is None:
+        return f"unsigned calibration refused: {KEY_ENV} is not set, so no record in the skill folder is trusted"
+    sp = sig_path(path)
+    if not sp.is_file():
+        return f"unsigned calibration refused: no {sp.name}"
+    if not hmac.compare_digest(sp.read_text().strip(), signature(path.read_bytes(), k)):
+        return f"calibration refused: {sp.name} does not match the file under the operator's key"
+    return ""
+
+
+def write(cal: Calibration, path: str | Path, key: str | bytes | None = None) -> Path:
     path = Path(path)
     path.write_text(cal.model_dump_json(indent=1) + "\n")
+    sign(path, key)
     return path
 
 
-def load(path: str | Path, expected: BoundTo) -> tuple[Calibration | None, str]:
-    """(record, "") if it exists, validates and is bound to `expected`; else (None, why)."""
+def load(path: str | Path, expected: BoundTo, *, signed: bool = False,
+         key: str | bytes | None = None) -> tuple[Calibration | None, str]:
+    """(record, "") if it exists, validates and is bound to `expected` (and, with `signed`, carries the operator's
+    signature); else (None, why)."""
     path = Path(path)
     if not path.is_file():
         return None, "no calibration.json"
+    if signed:
+        why = verify(path, key)
+        if why:
+            log.warning("%s: %s", path, why)
+            return None, why
     try:
         cal = Calibration.model_validate_json(path.read_text())
     except Exception as exc:  # noqa: BLE001

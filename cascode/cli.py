@@ -115,6 +115,10 @@ def main(argv: list[str] | None = None) -> int:
     ns.add_argument("--description", default=None)
     ns.add_argument("--instructions", default=None, help="how to decide, in plain words (the reflex's instructions)")
     ns.add_argument("--out", default="skills", help="the folder the skill is written into (default: skills)")
+    sg = sub.add_parser("sign-calibration", help="sign a calibration.json you have reviewed with CASCODE_CALIBRATION_KEY "
+                                              "(writes <file>.sig; an unsigned record in a skill folder is not used)")
+    sg.add_argument("path")
+    sg.add_argument("--env-file", default=None, help="read CASCODE_CALIBRATION_KEY from this file (e.g. .env)")
     pn = sub.add_parser("pin", help="record the hashes of a standard skill's files, after you have reviewed them")
     pn.add_argument("skill")
     sub.add_parser("envs", help="list the environments the runner can drive, and where each comes from")
@@ -123,6 +127,21 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     if a.cmd == "new-skill":
         return _new_skill(a)
+    if a.cmd == "sign-calibration":
+        from .calibration import record
+        if a.env_file:
+            load_env_file(a.env_file)
+        if record._key() is None:
+            print(f"refused: {record.KEY_ENV} is not set", file=sys.stderr)
+            return 2
+        try:
+            record.Calibration.model_validate_json(Path(a.path).read_text())      # sign only a valid record
+            sig = record.sign(a.path)
+        except (OSError, ValueError) as exc:
+            print(f"refused: {exc}", file=sys.stderr)
+            return 2
+        print(f"wrote {sig}")
+        return 0
     if a.cmd == "pin":
         from .skill import standard
         try:
