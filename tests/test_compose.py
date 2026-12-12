@@ -58,3 +58,30 @@ def test_a_profile_file_builds_the_cascade_and_a_bad_one_is_refused(tmp_path):
     bad.write_text("x = 1\n")
     with pytest.raises(ValueError):
         load_profile(bad)
+
+
+def test_the_hash_tells_lambda_guards_and_tier_settings_apart():
+    """Analysis 2026-12-12 §4.2.6: every lambda was described as "<lambda>" and a tier's settings were left out, so a
+    calibration stayed bound after the cascade changed what it answers."""
+    from cascode.core import MemoryStore, NearestCase
+
+    def base(**kw):
+        return first(lookups=guard(kw.get("check", lambda s: s.get("a") == 1), _Never()),
+                     cache=ExactCache(**kw.get("cache", {})),
+                     knn=NearestCase(MemoryStore(), kw.get("embed", lambda s: [1.0]), **kw.get("knn", {})),
+                     model=_answers({}))
+    h = config_hash(base())
+    assert h == config_hash(base())                                          # stable: same code, same settings
+    assert h != config_hash(base(check=lambda s: s.get("a") == 2))           # another lambda: another constant
+    assert h != config_hash(base(check=lambda s: s.get("b") == 1))           # another lambda: another field
+    assert h != config_hash(base(cache={"max_confidence": 0.95}))
+    assert h != config_hash(base(cache={"sources": ("s2", "person", "s1")}))
+    assert h != config_hash(base(knn={"k": 5}))
+    assert h != config_hash(base(knn={"agree": 1}))
+    assert h != config_hash(base(knn={"min_similarity": 0.5}))
+    assert h != config_hash(base(embed=lambda s: [2.0]))
+    def above(n):
+        return lambda s: s["n"] > n
+    assert config_hash(first(g=guard(above(1), _Never()))) != config_hash(first(g=guard(above(2), _Never())))   # closures
+    import json
+    json.dumps(describe(base()))                                              # still plain data for the trace

@@ -32,6 +32,10 @@ class ExactCache:
         self.backing = store                 # a core.store Store: entries live there as nodes `cache:<key>`, with their source
         self.hits = 0
 
+    def config(self) -> dict:
+        """What decides its answers, for compose.describe and config_hash (no state)."""
+        return {"sources": sorted(self.sources), "max_confidence": self.max_confidence}
+
     def decide(self, state, questions: dict) -> Decision:
         key = _key(state, questions)
         got = self.store.get(key)
@@ -85,6 +89,12 @@ class NearestCase:
         self.store, self.embed, self.k, self.agree = store, embed, k, agree
         self.min_similarity, self.vectors, self.sources, self.max_confidence = min_similarity, vectors, set(sources), max_confidence
         self.hits = 0
+
+    def config(self) -> dict:
+        """What decides its answers, for compose.describe and config_hash (no state)."""
+        from .compose import callable_id
+        return {"k": self.k, "agree": self.agree, "min_similarity": self.min_similarity, "vectors": self.vectors,
+                "sources": sorted(self.sources), "max_confidence": self.max_confidence, "embed": callable_id(self.embed)}
 
     def decide(self, state, questions: dict) -> Decision:
         sig = _signature(questions)
