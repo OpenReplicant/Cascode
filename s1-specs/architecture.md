@@ -321,6 +321,14 @@ held-out budgets decide the seed sets. The paragraphs above are kept as written.
 Open: whether the manager is Substrate's own process or a Claude Code session started by `scripts/start.sh` (today
 it is the latter: graphboard's agent, formerly mapkit, now checked out at `../graphboard`).
 
+**Corrected 2026-12-12 (the user, Substrate S-239): two levels, and the upper one is a manager in Substrate.**
+Morphogen stays MAPE-K over one cell (Improver, Adversary, Judge). Above it, a manager agent that lives in Substrate
+is the front door: the agent the person talks to, with the whole stack as its environment, separate from Morphogen's
+improve-and-judge role. graphboard becomes skills and tools the manager loads, with no separate graphboard agent.
+It runs on the smartest model available through the gateway and delegates down; where its routing recurs it can use
+this harness as a tool, as recommended above. Not built yet: `start.sh` still launches graphboard's agent. Research:
+Substrate `docs/research/manager-agent-prior-art.md` and `docs/research/workers.md`.
+
 ## 11. Improving the harness while it runs: the monitor, and two kinds of edit (the user, 2026-12-07) [P]
 
 **What happened (τ² retail, first live runs, 2026-12-07).** Each fix below was found by reading traces mid-run and
