@@ -15,8 +15,8 @@ in `docs/integrations/standard-proposals.md`.
 
 ```sh
 uv venv .venv -p 3.12 && uv pip install -p .venv -e ".[dev,claude,babyai]"
-.venv/bin/pytest -q                 # offline: sockets blocked, no keys (about 3 min)
-.venv/bin/pytest -q -m "not slow"   # the quick check (about 45 s)
+.venv/bin/pytest -q                 # offline: sockets blocked, no keys (about 2 min)
+.venv/bin/pytest -q -m "not slow"   # the quick check (about 20 s)
 ```
 
 Extras: `serve` (HTTP, needed by `cascode serve`), `mcp` (needed by `cascode mcp`), `claude` (Claude as System 2

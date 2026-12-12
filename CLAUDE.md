@@ -12,13 +12,13 @@ building and measuring changed. Run instructions and results: `README.md`.
 **Aim:** finish Cascode as a harness others can use, then the user dogfoods base Substrate in a fresh copy, talking to a blank agent. **The dogfood is the user's conversation:
 I fix the friction it exposes and do not drive it by hand or choose the agent's projects (the user, 2026-12-10).**
 
-**State (2026-12-10; all four repos have GitHub remotes under OpenReplicant; the user pushes; `git status`/`git log` are the truth when this disagrees):**
-- Cascode `main` (this repo), 401 quick tests: the cascade (`core/`: tiers, `NearestCase`, `Abstain`, `ExactCache`, `SituationRouter`, `Ledger`), profiles (`--profile`, `config_hash`), calibration (`fit.py`, feedback types),
+**State (counts and pins checked 2026-12-12; all four repos have GitHub remotes under OpenReplicant; the user merges; `git status`/`git log` are the truth when this disagrees):**
+- Cascode `main` (this repo; `2012757` on 2026-12-12), 395 tests pass and 8 skip (the quick run: 370 pass in about 20 s): the cascade (`core/`: tiers, `NearestCase`, `Abstain`, `ExactCache`, `SituationRouter`, `Ledger`), profiles (`--profile`, `config_hash`), calibration (`fit.py`, feedback types),
   `scripts/curve_pet.py`, `scripts/model_sweep.py`, `cascode/skillrun.py` + `scripts/morphogen/skill_score.py`, `new_skill` storing instructions once (`x-cascode.instructions`), a plugin whose hook finds `cascode` via `CASCODE_BIN`.
-- graphboard (`../graphboard`) `main`, 117 tests: calibration from `cascode.calibration.fit` (imported lazily; graphboard runs without Cascode), a plugin, `skills/concepts`, the memory pack's `hypothesis` type. `docs/librarian-proposal-2026-12-10.md` is a proposal.
-- Substrate (`../Substrate`) `main`: the agent runs on NIM free models through the gateway; pins cascode `9052a0d`, graphboard `9307e6d`; `scripts/start.sh` (`SUBSTRATE_DRY=1` prepares and prints) gives the agent the cascode and morphogen MCP servers and four plugins
+- graphboard (`../graphboard`) `main` (`4fbf519`), 119 tests: calibration from `cascode.calibration.fit` (imported lazily; graphboard runs without Cascode), a plugin, `skills/concepts`, the memory pack's `hypothesis` type. `docs/librarian-proposal-2026-12-10.md` is a proposal.
+- Substrate (`../substrate`) `main` (`50f4fc2`): the agent runs on NIM free models through the gateway; `repos.yaml` pins cascode `a248cba`, graphboard `067fe02`, morphogen `fd3b351`; `scripts/start.sh` (`SUBSTRATE_DRY=1` prepares and prints) gives the agent the cascode and morphogen MCP servers and four plugins
   (Cascode, Morphogen, the dogfood instructions, graphboard's concepts skill); its tests check the pins. `docs/composition.md` there is the user's, untracked: leave it.
-- Morphogen (`../Morphogen`) is pinned at `4c52f6c`; its `dogfood-switch` branch is unmerged. Tests: `uv run --extra optuna --extra gepa python -m unittest discover -s tests -t .` (369 pass).
+- Morphogen (`../morphogen`) `main` is `fd3b351`, the commit Substrate pins. Tests: `uv run --extra optuna --extra gepa python -m unittest discover -s tests -t .` (369 passed on 2026-12-10; not rerun since).
 
 **Decisions made with the user (record, do not reopen):** Postgres is the store (upstream 17 + pgvector; pgGraph, pgContext, AGE, `pg_trgm` only once measured; the wire is a small contract and the engine sits behind it);
 a cascade is composed in a plain Python profile (trusted host code, never a skill's or System 2's); the outer loop is stages run by any engine (none chosen; Prefect is the first candidate, DBOS the tighter fit); System 1 is a decision model,
