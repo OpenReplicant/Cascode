@@ -208,5 +208,5 @@ def test_the_agent_cannot_grade_its_own_decisions(harness, monkeypatch):
     assert out["outcomes"]["rows"] == 1 and out["thresholds"] == {}        # 1 label: below the operator's floor
     assert not out["in_use"] and "unsigned" in out["why_not_in_use"]        # no key on the server: written, not used
     tools = {t.name: t for t in asyncio.run(build_server(h).list_tools())}
-    assert "source" not in tools["record_outcome"].inputSchema["properties"]
-    assert set(tools["refit"].inputSchema["properties"]) == {"skill"}
+    assert "source" not in tools["record_outcome"].input_schema["properties"]
+    assert set(tools["refit"].input_schema["properties"]) == {"skill"}
