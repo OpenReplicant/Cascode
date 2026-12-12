@@ -217,6 +217,12 @@ class CalibratedGate:
     def thresholds(self) -> dict:
         return self.gate.thresholds
 
+    @property
+    def plain(self) -> Gate:
+        """The host's gate without the curve: for answers that are not the decision model's own scores (a cache, a kNN,
+        a rule; `Decision.decider_scores` False). The curve was fitted on the decider's scores only."""
+        return self.gate
+
     def judge(self, answers: dict, compiled: Compiled, space: ActionSpace) -> Verdict:
         v = self.gate.judge(answers, compiled, space)
         v.calibrated = {}                    # key -> calibrated value, for the trace's judgments

@@ -31,6 +31,11 @@ class Decision:
     raw: dict = field(default_factory=dict)
     situation: str = ""     # the situation a router recognised (core/situation.py)
     tier: str = ""          # which tier of a cascade answered (core/cascade.py); empty for a lone decider
+    # The scores are a decision model's own, so a calibration fitted on that model's scores applies to them. A cache, a
+    # kNN, Abstain and the rule tier set False: their numbers are capped copies or constants, and the calibrated gate
+    # then judges them on the host's plain thresholds (2026-12-12: a cached answer capped at 0.85 ran a destructive
+    # action through a fitted threshold below it).
+    decider_scores: bool = True
 
 
 class WireDecider:

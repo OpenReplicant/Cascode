@@ -2,7 +2,9 @@
 
 `ExactCache`: an exact match on the goal, the observation and the questions asked, fed only by the sources it is told to
 trust (default System 2 and a person, never System 1's own answers). Its answers carry `max_confidence`, below the
-irreversible threshold, so a cached answer can never auto-run an irreversible action. Whether it may answer at all is
+irreversible threshold, so a cached answer can never auto-run an irreversible action. Its decisions say
+`decider_scores=False`, so a calibrated gate judges them on the host's thresholds, not on a curve fitted to the decision
+model's scores (the same for `NearestCase` and `Abstain`). Whether it may answer at all is
 the router's call, from the ledger (core/situation.py), not the cache's.
 """
 from __future__ import annotations
@@ -40,7 +42,7 @@ class ExactCache:
             raise Pass()
         self.hits += 1
         answers = copy.deepcopy(got)
-        return Decision(answers, {}, self.model, "cache", 0, {"answers": answers})
+        return Decision(answers, {}, self.model, "cache", 0, {"answers": answers}, decider_scores=False)
 
     def learn(self, state, questions: dict, answers: dict, source: str) -> None:
         if source not in self.sources:
@@ -98,7 +100,7 @@ class NearestCase:
         for a in answers.values():
             if isinstance(a, dict) and isinstance(a.get("confidence"), (int, float)):
                 a["confidence"] = min(float(a["confidence"]), self.max_confidence)
-        return Decision(answers, {}, self.model, "knn", 0, {"answers": answers})
+        return Decision(answers, {}, self.model, "knn", 0, {"answers": answers}, decider_scores=False)
 
     def learn(self, state, questions: dict, answers: dict, source: str) -> None:
         if source not in self.sources:
@@ -121,4 +123,4 @@ class Abstain:
             crit = list(q.get("criteria") or {})
             answers[k] = {"type": "choice", "choice": crit[0] if crit else None,
                           "probabilities": {c: 1 / len(crit) for c in crit}, "confidence": 0.0}
-        return Decision(answers, {}, self.model, "abstain", 0, {"answers": answers})
+        return Decision(answers, {}, self.model, "abstain", 0, {"answers": answers}, decider_scores=False)
