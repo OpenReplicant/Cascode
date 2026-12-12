@@ -142,3 +142,50 @@ def test_abstain_answers_with_no_confidence_so_the_gate_refuses():
     from cascode.core import Abstain
     d = Abstain().decide({}, _q("a", "b"))
     assert d.answers["type"]["confidence"] == 0.0 and d.answers["type"]["choice"] == "a" and d.request_id == "abstain"
+
+
+def test_a_cache_miss_takes_no_room_and_another_writer_can_still_teach_the_key(store):
+    """Analysis 2026-12-12 §4.2.7: a miss read through to the store was memoised (as None), so every new state a
+    long-running service saw added an entry, hit or not. A miss is no longer memoised; a key taught later still hits."""
+    state, qs = {"goal": "g", "observation": {"x": 1}}, {"q": {"type": "choice", "criteria": {"a": ""}}}
+    ans = {"q": {"type": "choice", "choice": "a", "confidence": 1.0, "probabilities": {"a": 1.0}}}
+    reader = ExactCache(store=store)
+    for i in range(50):
+        with pytest.raises(Pass):
+            reader.decide({"goal": "g", "observation": {"x": 100 + i}}, qs)
+    assert len(reader.store) == 0
+    with pytest.raises(Pass):
+        reader.decide(state, qs)
+    ExactCache(store=store).learn(state, qs, ans, "s2")
+    assert reader.decide(state, qs).answers["q"]["choice"] == "a" and len(reader.store) == 1
+
+
+def test_the_cache_and_the_memory_store_can_be_bounded_and_are_not_by_default():
+    qs = {"q": {"type": "choice", "criteria": {"a": ""}}}
+    ans = {"q": {"type": "choice", "choice": "a", "confidence": 1.0}}
+    st = [{"goal": "g", "observation": {"x": i}} for i in range(4)]
+    c = ExactCache(max_entries=2)
+    for s in st[:3]:
+        c.learn(s, qs, ans, "s2")
+    c.decide(st[1], qs)                                 # used: the newest now
+    c.learn(st[3], qs, ans, "s2")                       # st[2] is the least recently used
+    assert len(c.store) == 2 and c.decide(st[1], qs) and c.decide(st[3], qs)
+    for s in st[:3]:
+        if s is not st[1]:
+            with pytest.raises(Pass):
+                c.decide(s, qs)
+    unbounded = ExactCache()
+    for i in range(500):
+        unbounded.learn({"goal": "g", "observation": {"x": i}}, qs, ans, "s2")
+    assert len(unbounded.store) == 500
+    m = MemoryStore(max_vectors=2)
+    for i in range(3):
+        m.put(f"case:{i}", {"i": i})
+        m.vector(f"case:{i}", "knn", [1.0, float(i)])
+    m.put("other", {"kept": True})
+    assert set(m.vectors["knn"]) == {"case:1", "case:2"} and m.get("case:0") is None and m.get("other")
+    m.vector("case:1", "knn", [1.0, 1.0])               # re-taught: the newest
+    m.put("case:3", {})
+    m.vector("case:3", "knn", [1.0, 3.0])
+    assert set(m.vectors["knn"]) == {"case:1", "case:3"} and [i for i, _ in m.nearest("knn", [1.0, 1.0], 5)][0] == "case:1"
+    assert MemoryStore().max_vectors is None

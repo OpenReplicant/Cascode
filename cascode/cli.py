@@ -102,7 +102,8 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument("--calibration", default="auto", help="auto, none, or a path")
     v.add_argument("--host-policy", default=None)
     v.add_argument("--out", default="runs/serve")
-    v.add_argument("--host", default="127.0.0.1")
+    v.add_argument("--host", default="127.0.0.1", help="default 127.0.0.1; any other address needs CASCODE_SERVE_TOKEN "
+                                                     "(callers send Authorization: Bearer <token>)")
     v.add_argument("--port", type=int, default=8095, help="default 8095")
     v.add_argument("--env-file", default=None)
     ns = sub.add_parser("new-skill", help="write a new skill: from an environment's sealed map and oracle (--env), "
@@ -330,12 +331,19 @@ if __name__ == "__main__":
 
 
 def _serve(a) -> int:
+    import os
     import uvicorn
     from .experiment.runner import make_s1, make_s2, s1_model_id
     from .loop.host import HostPolicy
-    from .serve import DecisionService, app
+    from .serve import TOKEN_ENV, DecisionService, app, check_bind
     if a.env_file:
         print(f"loaded from {a.env_file}: {', '.join(load_env_file(a.env_file)) or '(nothing new)'}", file=sys.stderr)
+    token = os.environ.get(TOKEN_ENV) or None
+    try:
+        check_bind(a.host, token)
+    except ValueError as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 2
     provider, binding = make_s1(a.s1_wire, a.s1_model)
     system2 = make_s2(a.s2_model) if a.arm == "pair_step" else None
     svc = DecisionService(a.skill, a.out, provider=provider, system2=system2, arm=a.arm, binding=binding,
@@ -344,7 +352,7 @@ def _serve(a) -> int:
                           host=HostPolicy.load(a.host_policy) if a.host_policy else None)
     print(json.dumps(svc.health()), file=sys.stderr)
     try:
-        uvicorn.run(app(svc), host=a.host, port=a.port, log_level="warning")
+        uvicorn.run(app(svc, token), host=a.host, port=a.port, log_level="warning")
     finally:
         svc.close()
     return 0

@@ -2,7 +2,9 @@
 
 `ExactCache`: an exact match on the goal, the observation and the questions asked, fed only by the sources it is told to
 trust (default System 2 and a person, never System 1's own answers). Its answers carry `max_confidence`, below the
-irreversible threshold, so a cached answer can never auto-run an irreversible action. Whether it may answer at all is
+irreversible threshold, so a cached answer can never auto-run an irreversible action. Its decisions say
+`decider_scores=False`, so a calibrated gate judges them on the host's thresholds, not on a curve fitted to the decision
+model's scores (the same for `NearestCase` and `Abstain`). Whether it may answer at all is
 the router's call, from the ledger (core/situation.py), not the cache's.
 """
 from __future__ import annotations
@@ -10,6 +12,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+from collections import OrderedDict
 
 from .cascade import Pass
 from .decider import Decision
@@ -24,23 +27,35 @@ def _key(state, questions: dict) -> str:
 class ExactCache:
     model = "cache/exact"
 
-    def __init__(self, sources: tuple[str, ...] = ("s2", "person"), max_confidence: float = 0.85, store=None):
+    def __init__(self, sources: tuple[str, ...] = ("s2", "person"), max_confidence: float = 0.85, store=None,
+                 max_entries: int | None = None):
+        if max_entries is not None and max_entries < 1:
+            raise ValueError("max_entries must be at least 1 (or None: no bound)")
         self.sources, self.max_confidence = set(sources), max_confidence
-        self.store: dict[str, dict] = {}     # what this process has seen; with `backing`, a read-through memo of its hits
+        # what this process has seen; with `backing`, a read-through memo of its hits (a miss is not memoised: another
+        # writer of the backing store may teach that key later). `max_entries` bounds it, least recently used out first;
+        # None (the default) keeps everything. Without `backing` an evicted entry is forgotten.
+        self.store: OrderedDict[str, dict] = OrderedDict()
+        self.max_entries = max_entries
         self.backing = store                 # a core.store Store: entries live there as nodes `cache:<key>`, with their source
         self.hits = 0
+
+    def config(self) -> dict:
+        """What decides its answers, for compose.describe and config_hash (no state)."""
+        return {"sources": sorted(self.sources), "max_confidence": self.max_confidence, "max_entries": self.max_entries}
 
     def decide(self, state, questions: dict) -> Decision:
         key = _key(state, questions)
         got = self.store.get(key)
         if got is None and self.backing is not None:
             node = self.backing.get(f"cache:{key}")
-            got = self.store[key] = node["answers"] if node else None
+            got = node["answers"] if node else None
         if got is None:
             raise Pass()
+        self._remember(key, got)
         self.hits += 1
         answers = copy.deepcopy(got)
-        return Decision(answers, {}, self.model, "cache", 0, {"answers": answers})
+        return Decision(answers, {}, self.model, "cache", 0, {"answers": answers}, decider_scores=False)
 
     def learn(self, state, questions: dict, answers: dict, source: str) -> None:
         if source not in self.sources:
@@ -50,9 +65,16 @@ class ExactCache:
             if isinstance(a, dict) and isinstance(a.get("confidence"), (int, float)):
                 a["confidence"] = min(float(a["confidence"]), self.max_confidence)
         key = _key(state, questions)
-        self.store[key] = capped
+        self._remember(key, capped)
         if self.backing is not None:
             self.backing.put(f"cache:{key}", {"answers": capped, "source": source})
+
+
+    def _remember(self, key: str, answers: dict) -> None:
+        self.store[key] = answers
+        self.store.move_to_end(key)
+        while self.max_entries is not None and len(self.store) > self.max_entries:
+            self.store.popitem(last=False)
 
 
 def _signature(questions: dict) -> str:
@@ -84,6 +106,12 @@ class NearestCase:
         self.min_similarity, self.vectors, self.sources, self.max_confidence = min_similarity, vectors, set(sources), max_confidence
         self.hits = 0
 
+    def config(self) -> dict:
+        """What decides its answers, for compose.describe and config_hash (no state)."""
+        from .compose import callable_id
+        return {"k": self.k, "agree": self.agree, "min_similarity": self.min_similarity, "vectors": self.vectors,
+                "sources": sorted(self.sources), "max_confidence": self.max_confidence, "embed": callable_id(self.embed)}
+
     def decide(self, state, questions: dict) -> Decision:
         sig = _signature(questions)
         close = []
@@ -98,7 +126,7 @@ class NearestCase:
         for a in answers.values():
             if isinstance(a, dict) and isinstance(a.get("confidence"), (int, float)):
                 a["confidence"] = min(float(a["confidence"]), self.max_confidence)
-        return Decision(answers, {}, self.model, "knn", 0, {"answers": answers})
+        return Decision(answers, {}, self.model, "knn", 0, {"answers": answers}, decider_scores=False)
 
     def learn(self, state, questions: dict, answers: dict, source: str) -> None:
         if source not in self.sources:
@@ -121,4 +149,4 @@ class Abstain:
             crit = list(q.get("criteria") or {})
             answers[k] = {"type": "choice", "choice": crit[0] if crit else None,
                           "probabilities": {c: 1 / len(crit) for c in crit}, "confidence": 0.0}
-        return Decision(answers, {}, self.model, "abstain", 0, {"answers": answers})
+        return Decision(answers, {}, self.model, "abstain", 0, {"answers": answers}, decider_scores=False)

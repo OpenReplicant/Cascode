@@ -1567,3 +1567,14 @@ System 1.
       have: the decision model reads the sentence for meaning, at 0.5 s per span, locally. System 2's cost is two
       calls in total, not one per span. This is the self-compiling pattern of plan §2: System 2's reasoning becomes
       a reusable asset (`system1/questions.yaml`), and outcomes decide what it is worth.
+
+### Changes on 2026-12-12 (the analysis's medium findings 5-7, 9-12)
+
+- **`cascode serve` needs a token off loopback.** Any `--host` other than 127.0.0.0/8, ::1 or localhost needs
+  `CASCODE_SERVE_TOKEN`; without it the service refuses to start. With a token, `/v1/*` needs
+  `Authorization: Bearer <token>` (401 otherwise); `/health` stays open. The image's default command binds 0.0.0.0, so
+  it now needs the token at run time. `decide` and `outcome` run in a worker thread, so a decision of several seconds
+  no longer blocks `/health` (item 27's service).
+- **`refit` over MCP** swaps the skill's service under a lock, and closes the old one only once no tool call is using
+  it (the SDK runs sync tools in worker threads).
+- Gate, cascade and cache changes are in modules.md ("Departure (2026-12-12)") and the commits that name the findings.

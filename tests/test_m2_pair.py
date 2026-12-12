@@ -153,3 +153,27 @@ def test_pair_arms_offline_over_100_seeds(tmp_path, arm):
         solvable = make_scenario(t["episode"]["seed"]).solvable
         assert t["reason"] == ("environment_terminal" if solvable else "s2_abandoned")
         assert [h["reason"] for h in t["handoffs"]] == ([] if solvable else ["escalation_requested"])
+
+
+def test_a_confidence_above_one_or_a_nan_never_passes_the_gate():
+    """Analysis 2026-12-12 §4.2.10: a confidence of 1.7 passed every threshold, and a NaN judgment dropped out of
+    min() (every comparison with NaN is false), so the other judgments decided alone. Clamped to [0, 1]; NaN is 0."""
+    import math
+    compiled = SKILL.space.compile({"unpicked_items": ["headphones", "kettle"]})
+    crit = compiled.questions["next_action"]["criteria"]
+    gate = Gate(SKILL.space.gate)
+    shaky = _fill(compiled.questions, {"next_action": choice_answer(crit, "ship", 0.95)})
+    shaky["next_action"]["confidence"] = math.nan
+    shaky["next_action"]["probabilities"] = {"ship": math.nan}
+    v = gate.judge(shaky, compiled, SKILL.space)
+    assert v.kind == "refused" and v.weakest == 0.0 and v.confidence == 0.0
+    over = _fill(compiled.questions, {"next_action": choice_answer(crit, "ship", 0.95)})
+    over["next_action"]["confidence"] = 1.7
+    assert gate.judge(over, compiled, SKILL.space).confidence == 1.0
+    key = compiled.param_keys["pick_item"]["item"]
+    nan_param = _fill(compiled.questions, {"next_action": choice_answer(crit, "pick_item", 0.95),
+                                           key: {"type": "choice", "choice": "kettle", "confidence": math.nan,
+                                                 "probabilities": {"kettle": math.nan}}})
+    v = gate.judge(nan_param, compiled, SKILL.space)
+    assert v.kind == "refused" and v.judgments[key] == 0.0
+    assert all(not math.isnan(x) for x in v.judgments.values())

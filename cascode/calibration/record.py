@@ -31,6 +31,7 @@ from pathlib import Path
 from ..core import ActionSpace, Gate
 from ..core import ESCALATE, FINISH, NEXT_ACTION, Compiled
 from ..core import Verdict
+from ..core.util import prob
 
 from ..contracts.models import BoundTo, Calibration, RiskCurve, ThresholdChoice
 from .fit import IDENTITY, NEVER, SCORES, Curve, choose_threshold, ece, isotonic, kfold_ece, step_scores, wilson_upper
@@ -276,6 +277,12 @@ class CalibratedGate:
     def thresholds(self) -> dict:
         return self.gate.thresholds
 
+    @property
+    def plain(self) -> Gate:
+        """The host's gate without the curve: for answers that are not the decision model's own scores (a cache, a kNN,
+        a rule; `Decision.decider_scores` False). The curve was fitted on the decider's scores only."""
+        return self.gate
+
     def judge(self, answers: dict, compiled: Compiled, space: ActionSpace) -> Verdict:
         v = self.gate.judge(answers, compiled, space)
         v.calibrated = {}                    # key -> calibrated value, for the trace's judgments
@@ -289,7 +296,7 @@ class CalibratedGate:
             na = answers.get(NEXT_ACTION) or {}
             p = (na.get("probabilities") or {}).get(na.get("choice"))
             if p is not None:
-                raw[NEXT_ACTION] = float(p)
+                raw[NEXT_ACTION] = prob(p)          # clamped to [0, 1], NaN as 0, like the gate's own reading
         v.calibrated = {k: curve(float(x)) for k, x in raw.items() if x is not None}
         score = curve(min(float(x) for x in raw.values() if x is not None))
         t = self.cal.thresholds.get(risk)

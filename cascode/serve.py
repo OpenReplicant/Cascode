@@ -239,11 +239,43 @@ class DecisionService:
                 "calibration_why_not": None if self.cal else self.cal_why, **self.counts}
 
 
-def app(service: DecisionService):
-    """A Starlette app over the service. Malformed requests get 400; nothing else is caught."""
+TOKEN_ENV = "CASCODE_SERVE_TOKEN"
+
+
+def is_loopback(host: str) -> bool:
+    """True for an address only this machine can reach (127.0.0.0/8, ::1, localhost)."""
+    import ipaddress
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host.strip("[]")).is_loopback
+    except ValueError:
+        return False
+
+
+def check_bind(host: str, token: str | None) -> None:
+    """Refuse to serve off loopback without a token (2026-12-12: `--host 0.0.0.0` opened decide and outcome to anyone
+    who could reach the port, and outcome labels the decisions the next fit learns from)."""
+    if not token and not is_loopback(host):
+        raise ValueError(f"refusing to serve on {host} without a token: set {TOKEN_ENV} (callers then send "
+                         f"Authorization: Bearer <token>), or bind 127.0.0.1")
+
+
+def app(service: DecisionService, token: str | None = None):
+    """A Starlette app over the service. Malformed requests get 400; nothing else is caught.
+
+    With `token`, /v1/* needs `Authorization: Bearer <token>` (401 otherwise); /health stays open and says nothing
+    secret. `decide` and `outcome` are synchronous (a decision can take seconds), so they run in a worker thread and
+    the event loop keeps answering /health; the service's own lock still takes one decision at a time."""
+    import hmac
     from starlette.applications import Starlette
+    from starlette.concurrency import run_in_threadpool
     from starlette.responses import JSONResponse
     from starlette.routing import Route
+    want = f"Bearer {token}".encode() if token else None
+
+    def _authorised(request) -> bool:
+        return want is None or hmac.compare_digest(request.headers.get("authorization", "").encode(), want)
 
     async def _body(request):
         try:
@@ -256,8 +288,11 @@ def app(service: DecisionService):
 
     def _route(fn):
         async def handler(request):
+            if not _authorised(request):
+                return JSONResponse({"error": "unauthorised"}, status_code=401,
+                                    headers={"www-authenticate": "Bearer"})
             try:
-                return JSONResponse(fn(await _body(request)))
+                return JSONResponse(await run_in_threadpool(fn, await _body(request)))
             except RequestError as exc:
                 return JSONResponse({"error": str(exc)}, status_code=400)
         return handler

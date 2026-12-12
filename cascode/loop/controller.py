@@ -188,7 +188,10 @@ class PairController:
                 except ProviderError as exc:
                     run.error = str(exc)
                     return self._end(run, "failed", "provider_error", info, judgments)
-                verdict = self.gate.judge(dec.answers, compiled, self.space)
+                # a calibration's curve was fitted on the decision model's scores: a cache's, a kNN's or a rule's
+                # answer is judged on the host's plain thresholds instead (CalibratedGate.plain)
+                gate = self.gate if getattr(dec, "decider_scores", True) else getattr(self.gate, "plain", self.gate)
+                verdict = gate.judge(dec.answers, compiled, self.space)
                 note = "; ".join(enc.truncations)
                 if realtime and (self.host is None or self.host.realtime_read_override) \
                         and verdict.kind == "refused" and verdict.action in self.space.actions \
@@ -727,7 +730,8 @@ def _proposal(env, compiled, space):
     if answers is None:
         return None
     from ..core import Decision
-    return Decision(answers=answers, usage={}, model="rule/belief", request_id="", latency_ms=0), f"rule: {why}"
+    return Decision(answers=answers, usage={}, model="rule/belief", request_id="", latency_ms=0,
+                    decider_scores=False), f"rule: {why}"
 
 
 def _certain_answers(compiled, action, params):

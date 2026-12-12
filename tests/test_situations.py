@@ -88,3 +88,33 @@ def test_without_evidence_the_cache_is_skipped_and_the_refusal_goes_to_system_2_
     c = Cascade([("cache", cache), ("decider", RecordedDecider(refuse_at(2, p)))], SituationRouter(spec, Ledger()))
     res, env = _episode("pair_step", c, s2)
     assert env.goal_met() and len(s2.prompts) == 1 and cache.hits == 0 and len(cache.store) == 1   # it learned, but was not asked
+
+
+def test_a_cached_destructive_answer_is_gated_on_the_host_thresholds_not_the_deciders_curve():
+    """Analysis 2026-12-12 §4.2.5: the cache caps its confidence at 0.85, below the host's destructive threshold (0.9),
+    but a calibration fitted on the decision model's scores can set a lower threshold. The curve must not be applied to a
+    cached answer: it is judged on the plain thresholds and the destructive step still goes to System 2."""
+    from types import SimpleNamespace
+    from cascode.envs import ENV_ID, PublicView, SeededOrderDesk
+    from cascode.loop.controller import EpisodeInfo, PairController
+    from cascode.sandbox import SandboxedObserver
+    p = plan(SHIP_SEED, SKILL.space)
+    ship = len(p) - 1
+    assert SKILL.space.actions[p[ship][0]].risk == "destructive"
+    cache = ExactCache()
+    s2 = ScriptedSystem2(lambda pk, md: {"mode": "step", "action": p[ship][0], "params": p[ship][1], "why": "ok"})
+    _, env1 = _episode("pair_step", Cascade([("cache", cache), ("decider", RecordedDecider(refuse_at(ship, p)))]), s2)
+    assert env1.goal_met() and len(cache.store) == 1                  # System 2's ship is cached, capped at 0.85
+    cal = SimpleNamespace(per_risk={}, score="confidence", calibration_id="cal-test",   # identity curve, a low threshold
+                          thresholds={"destructive": SimpleNamespace(value=0.5)})
+    s2b = ScriptedSystem2(lambda pk, md: {"mode": "step", "action": p[ship][0], "params": p[ship][1], "why": "ok"})
+    env = SeededOrderDesk(SHIP_SEED)
+    with SandboxedObserver(SKILL.observer_path) as obs:
+        ctl = PairController(SKILL.space, PublicView(env), Cascade([("cache", cache),
+                             ("decider", RecordedDecider(refuse_at(99, p)))]), arm="pair_step", system2=s2b,
+                             observer=obs, skill_md=SKILL.skill_md_text, gate=Gate(SKILL.space.gate), calibration=cal)
+        res = ctl.run(env.goal, EpisodeInfo(run_id="m2", env_id=ENV_ID, seed=SHIP_SEED,
+                                            skill_packet=SKILL.packet_skill()))
+    cached = [s for s in res.trace["steps"] if "tier: cache" in (s.get("note") or "")]
+    assert cached and all(s["verdict"] == "refused" and s["threshold"] == 0.9 for s in cached)
+    assert env.goal_met() and len(s2b.prompts) == 1                   # System 2 took the destructive step

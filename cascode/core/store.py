@@ -11,8 +11,15 @@ import math
 
 
 class MemoryStore:
-    def __init__(self):
+    """`max_vectors` bounds each vector model (a kNN's cases): past it the oldest vector goes, with the node of the same
+    id (a case lives as one node and one vector), and a re-taught id counts as new. None (the default) keeps everything,
+    and `nearest` scans every vector of the model."""
+
+    def __init__(self, max_vectors: int | None = None):
+        if max_vectors is not None and max_vectors < 1:
+            raise ValueError("max_vectors must be at least 1 (or None: no bound)")
         self.nodes, self.edges, self.vectors = {}, {}, {}
+        self.max_vectors = max_vectors
 
     def put(self, id: str, data: dict) -> None:
         self.nodes[id] = {**self.nodes.get(id, {}), **data}
@@ -44,7 +51,14 @@ class MemoryStore:
         return found
 
     def vector(self, id: str, model: str, vector: list[float]) -> None:
-        self.vectors.setdefault(model, {})[id] = [float(x) for x in vector]
+        held = self.vectors.setdefault(model, {})
+        held.pop(id, None)                       # a re-taught id is the newest
+        held[id] = [float(x) for x in vector]
+        while self.max_vectors is not None and len(held) > self.max_vectors:
+            old = next(iter(held))               # dicts keep insertion order: the oldest first
+            del held[old]
+            if not any(old in other for other in self.vectors.values()):
+                self.nodes.pop(old, None)
 
     def nearest(self, model: str, vector: list[float], k: int = 5) -> list[tuple[str, float]]:
         def cos(a, b):

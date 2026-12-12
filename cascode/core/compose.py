@@ -61,16 +61,70 @@ def guard(check: Callable[[dict], bool], tier) -> Guard:
     return Guard(check, tier)
 
 
+def callable_id(fn) -> str:
+    """A stable name for a guard's check or an injected function: its qualified name and a hash of its code, constants and
+    closed-over values, so two lambdas differ and editing one changes the id (2026-12-12: every lambda was "<lambda>").
+    A callable object is named by its class and its `model`, if it has one. The hash follows the bytecode, so it can
+    change with the Python version: that unbinds a calibration, the safe direction."""
+    code = getattr(fn, "__code__", None)
+    if code is None:
+        call = getattr(type(fn), "__call__", None)
+        inner = callable_id(call) if getattr(call, "__code__", None) is not None else ""
+        model = getattr(fn, "model", None)
+        return f"{type(fn).__module__}.{type(fn).__qualname__}" + (f"[{model}]" if model else "") + \
+            (f"#{inner.rsplit('#', 1)[-1]}" if inner else "")
+    h = hashlib.sha256()
+    _code_digest(code, h)
+    for cell in getattr(fn, "__closure__", None) or ():
+        try:
+            h.update(repr(_plain(cell.cell_contents)).encode())
+        except ValueError:                       # an empty cell
+            h.update(b"<empty>")
+    h.update(repr(_plain(getattr(fn, "__defaults__", None))).encode())
+    return f"{getattr(fn, '__module__', '')}.{getattr(fn, '__qualname__', getattr(fn, '__name__', 'check'))}#{h.hexdigest()[:12]}"
+
+
+def _code_digest(code, h) -> None:
+    h.update(code.co_code)
+    h.update(repr(code.co_names).encode())
+    for c in code.co_consts:
+        if hasattr(c, "co_code"):
+            _code_digest(c, h)
+        else:
+            h.update(repr(c).encode())
+
+
+def _plain(v):
+    """A value as data for a hash: scalars as they are, containers element by element, a function by its id, anything
+    else by its type (no object addresses, which change from run to run)."""
+    if v is None or isinstance(v, (bool, int, float, str)):
+        return v
+    if isinstance(v, (list, tuple)):
+        return [_plain(x) for x in v]
+    if isinstance(v, (set, frozenset)):
+        return sorted(repr(_plain(x)) for x in v)
+    if isinstance(v, dict):
+        return {str(k): _plain(x) for k, x in sorted(v.items(), key=lambda kv: str(kv[0]))}
+    if callable(v):
+        return callable_id(v)
+    return f"<{type(v).__module__}.{type(v).__qualname__}>"
+
+
 def describe(node) -> dict:
-    """The composition as data: no secrets, no state, only shapes and names."""
+    """The composition as data: no secrets, no state, only shapes, names and each tier's settings (`config()`)."""
     if isinstance(node, Cascade):
         out = {"first": [{"name": n, **describe(t)} for n, t in node.tiers]}
         if node.router is not None:
             out["router"] = describe_router(node.router)
         return out
     if isinstance(node, Guard):
-        return {"guard": getattr(node.check, "__name__", "check"), "of": describe(node.tier)}
-    return {"tier": type(node).__name__, "model": str(getattr(node, "model", ""))}
+        return {"guard": getattr(node.check, "__name__", "check"), "check": callable_id(node.check),
+                "of": describe(node.tier)}
+    out = {"tier": type(node).__name__, "model": str(getattr(node, "model", ""))}
+    config = getattr(node, "config", None)
+    if callable(config):                         # a tier's settings (k, agree, sources, ...): they change what it answers
+        out["config"] = _plain(config())
+    return out
 
 
 def describe_router(router) -> dict:
