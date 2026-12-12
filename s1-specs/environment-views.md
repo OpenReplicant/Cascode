@@ -1,7 +1,7 @@
 # Environment views: the contract a view renders [P]
 
 Status: **proposal** (plan.md, "Proposals 2026-12-10" (d)). Nothing here is decided. The first consumer is Substrate's
-desktop (Substrate `docs/environment-views.md`, branch `claude/environment-views`), which implements the parts marked
+desktop (Substrate `docs/environment-views.md`, on Substrate's main), which implements the parts marked
 **built there**; the rest is the shape the plan names, written down so views and environments agree on it.
 
 ## 1. What an environment declares
