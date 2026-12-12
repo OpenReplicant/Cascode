@@ -41,11 +41,10 @@ about a neighbour says where it was read. Re-read the source before relying on a
 | Project | The contract this harness uses | Read from [U, read 2026-12-06] |
 |---|---|---|
 | **system1-skills** (draft v0, moved out of MetaSoar 2026-11-30) | the skill folder and manifest: `SKILL.md` + `system1.yaml`, `observers/`, `scripts/`, `tests/`, `cases/`, `episodes/`; `check`, `test`, `conform` | `../system1-skills/README.md`, `docs/standard.md` sections 1-7 |
-| **Morphogen** | **MAPE-K around a cell, judge segregated** (corrected 2026-12-08, below; was "the judge only", section 5): a cell (`change`, `run`, `better`, `tests`, `in`) in, one verdict and an evidence-log entry out | `../Morphogen/README.md`, `BRIEF.md` (first section); decided by the user 2026-12-06 |
+| **Morphogen** | **the judge plus practice scoring** (Substrate S-242, 2026-12-12; was "MAPE-K around a cell", 2026-12-08, and "the judge only", section 5): a cell (`change`, `run`, `better`, `tests`, `in`) in, one verdict and an evidence-log entry out | `../Morphogen/README.md`, `BRIEF.md` (first section); decided by the user 2026-12-06 |
 | **MetaSoar** | none at run time; its findings are priors (section 4) and our measurements go back to it | `../MetaSoar/docs/system1-skills.md` (opening, "A cascade, by cost"), `docs/decision-backends.md` |
-| **Substrate** | none yet; later the place a proven skill runs live (actuators behind gates `free` / `propose` / `deny`) | `../Substrate/docs/framework.md`, `docs/repos.md` (written 2026-11-24, older than the move above) |
-| **graphboard**, formerly mapkit (renamed 2026-12-07; the user's replacement for the Kernel as knowledge and agent memory, and the agent `scripts/start.sh` in Substrate starts) | none yet; candidates below (section 5b) | `../graphboard/README.md`, `HANDOFF.md` (read 2026-12-06, as mapkit) |
-| **Kernel** | none; graphboard is replacing it as the knowledge store | not read; from Substrate's docs and the user |
+| **Substrate** | pins this harness and runs its service and MCP server; home of the manager, the agent the person talks to (S-239, 2026-12-12; not built) | `../Substrate/README.md`, `DECISIONS.md` |
+| **graphboard**, formerly mapkit (renamed 2026-12-07; the map and memory, loaded as skills and tools by Substrate's manager; until the manager exists, `scripts/start.sh` in Substrate starts graphboard's agent) | none yet; candidates below (section 5b) | `../graphboard/README.md`, `HANDOFF.md` (read 2026-12-06, as mapkit) |
 | **OpenEnv** (the neighbours' environment contract) | the episode record format, if decision 2 says yes | `../MetaSoar/docs/openenv-agreement.md` (a draft marked "not approved") |
 
 Not read at all: Kernel, sysloop, wmk-harness, Morphogen's `PLAN.md`, the standard's sections 8-10, MetaSoar's
@@ -1080,6 +1079,14 @@ judges". Morphogen is a full MAPE-K system over a cell (its BRIEF: Improver, Adv
 reactive monitoring and agents in the Improver; the Judge deterministic and segregated). A cell is a
 MAPE-K-managed component. Substrate is the package that wires Morphogen, graphboard and several agents into one
 stack; it is not a separate manager agent (architecture §10, Changes 2026-12-08).
+
+Corrected 2026-12-12 (the user, Substrate S-239): there is a separate manager after all, one level up. It lives in
+Substrate and is the agent the person talks to; Morphogen stays MAPE-K over a cell with its segregated judge, and
+graphboard becomes skills and tools the manager loads (architecture §10, the 2026-12-12 correction).
+
+Corrected 2026-12-12 again (the user, Substrate S-242): Morphogen is the judge plus practice scoring, not a MAPE-K
+system with its own planner. Every agent runs the loop; proposers (the person, an agent, a specialist, an optimizer)
+make candidates and only a verdict lets one in (architecture §10, the second 2026-12-12 correction).
 
 Still frozen: c0 duplication, trigger layer 3, the ladder. GEPA as a frozen item is replaced by section 5: it
 is one generator behind the judge, used when wanted.

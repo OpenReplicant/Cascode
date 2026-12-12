@@ -47,7 +47,8 @@ decides; nothing here changes graphboard. The rule stands: files and the `/v1/sy
 1. The two tiers (item 2 above): an exact cache and a kNN, so graphboard's `pet_cache.py` and `engine.py` prototypes
    have a home and a measure. This also gives the paper its first headline curve.
 2. The calibration refinement (item 1a), so graphboard's `calibrate.py` can go.
-3. One blank `start.sh` conversation end to end: graphboard's agent, Cascode and Morphogen have never run together.
+3. One blank `start.sh` conversation end to end: the agent (graphboard's today, Substrate's manager later, S-239), Cascode
+   and Morphogen have never run together.
 4. A labelled-decision `label_source` for feedback types.
 
 ## The compile direction: graphboard's data becomes Cascode's fast tiers (the user, 2026-12-09) [P]
