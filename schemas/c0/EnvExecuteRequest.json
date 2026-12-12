@@ -1,0 +1,20 @@
+{
+ "additionalProperties": false,
+ "properties": {
+  "action": {
+   "minLength": 1,
+   "title": "Action",
+   "type": "string"
+  },
+  "params": {
+   "additionalProperties": true,
+   "title": "Params",
+   "type": "object"
+  }
+ },
+ "required": [
+  "action"
+ ],
+ "title": "EnvExecuteRequest",
+ "type": "object"
+}
