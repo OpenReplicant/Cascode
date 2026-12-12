@@ -49,3 +49,32 @@ recalibrate the skill, so the small model takes over the decisions it is reliabl
   the time.
 - A change that should be kept (new instructions, a split, a new artifact) is judged on cases it never saw, by the
   judge (Morphogen), not by the agent that made it.
+
+## Having Morphogen judge a change to a skill
+
+When the person wants a skill improved and kept only if it is better, the skills folder is Morphogen's project
+(a git repo). You draft; the person owns what "better" means, the held-out answers and the merge.
+
+1. On a branch from `main`, describe the skill as a cell in `catalog-info.yaml` (a Backstage Component with
+   `spec.morphogen`), then commit. The person merges this branch, since the judge reads its rules from `main`:
+
+   ```yaml
+   spec:
+     morphogen:
+       change: SKILL/system1.yaml            # only what the decider reads may change
+       run: '"$CASCODE_BIN" skillrun SKILL'  # System 1 alone decides every case with this checkout's skill
+       score: 'python3 "$CASCODE_HOME/scripts/morphogen/skill_score.py"'   # the judge's code; it holds the answers
+       better: right higher
+   ```
+
+   Do not write your own runner or scorer: `cascode skillrun` reads the cases from `$MORPHOGEN_INPUTS/cases.jsonl`
+   and never passes an answer to the decision; `skill_score.py` prints the per-case results the judge needs.
+2. On a second branch from that one, make the change (for example the instructions in `system1.yaml`) and commit.
+   That commit is the candidate. Never merge it.
+3. Tell the person what they must provide, outside your folders:
+   - `cases.jsonl`, the situations only: `{"case": "c1", "group": "c1", "situation": "..."}` per line;
+   - `labels.jsonl`, the right answers: `{"case": "c1", "action": "ACTION", "params": {"choice": "OPTION"}}`;
+   - `morphogen.local.yaml`, naming them and the run's settings:
+     `cells: {SKILL: {inputs: /their/cases-dir, private: /their/labels-dir}}` and
+     `env: {file: /their/run.env, pass: [CASCODE_BIN, CASCODE_GATEWAY_URL, CASCODE_GATEWAY_KEY, CASCODE_DECIDER_MODEL]}`.
+4. The verdict is theirs to ask for (`judge` with the cell and your candidate commit); they merge or not.
