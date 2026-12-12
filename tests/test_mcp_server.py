@@ -30,8 +30,8 @@ ACTIONS = [{"name": "route", "description": "send the ticket to a team", "risk":
 def harness(tmp_path):
     made = []
 
-    def make(pick, p, s2=None):
-        h = Harness(tmp_path / "skills", tmp_path / "state")
+    def make(pick, p, s2=None, **kw):
+        h = Harness(tmp_path / "skills", tmp_path / "state", **kw)
         h._models = (RecordedDecider(policy(pick, p)), "B1", s2, "recorded/test")
         made.append(h)
         return h
@@ -53,8 +53,9 @@ def test_a_skill_grown_from_a_conversation_loads_and_is_listed(harness):
         _write_skill(h.skills, "Bad Name", "x", "y", ACTIONS)
 
 
-def test_decide_record_outcome_refit(harness):
-    h = harness("billing", 0.95)
+def test_decide_record_outcome_refit(harness, monkeypatch):
+    monkeypatch.setenv("CASCODE_CALIBRATION_KEY", "operator-test-key")     # the server's: refit signs, the record is used
+    h = harness("billing", 0.95, min_labels=2)                              # the operator's setting, not the agent's
     _write_skill(h.skills, "ticket-routing", "Route a support ticket.", "Pick the team.", ACTIONS)
     r = h.decide("ticket-routing", "Ticket: I was charged twice this month.", options=["billing", "tech"],
                  episode_id="t1")
@@ -64,8 +65,8 @@ def test_decide_record_outcome_refit(harness):
     for i in range(3):
         h.decide("ticket-routing", f"Ticket {i}: refund please", options=["billing", "tech"], episode_id=f"u{i}")
         h.outcome("ticket-routing", f"u{i}", action="route", choice="tech")
-    out = h.refit("ticket-routing", min_labels=2)
-    assert out["refit"] and out["outcomes"]["lines"] == 4
+    out = h.refit("ticket-routing")
+    assert out["refit"] and out["outcomes"]["lines"] == 4 and out["in_use"]
     assert h.show("ticket-routing")["system1_right_on_outcomes"] == "1/4"
 
 
@@ -185,3 +186,27 @@ def test_views_are_declared_read_and_linked(harness):
         assert "label" not in json.dumps(det["recent"])
     finally:
         c.__exit__(None, None, None)
+
+
+def test_the_agent_cannot_grade_its_own_decisions(harness, monkeypatch):
+    """2026-12-12: record_outcome let the caller claim `oracle` or `s2_audit`, label one episode again and again, and
+    refit with min_labels=1, so the agent could talk System 1 into trusting itself."""
+    monkeypatch.delenv("CASCODE_CALIBRATION_KEY", raising=False)
+    h = harness("billing", 0.95)
+    _write_skill(h.skills, "ticket-routing", "Route a support ticket.", "Pick the team.", ACTIONS)
+    h.decide("ticket-routing", "Ticket: charged twice.", options=["billing", "tech"], episode_id="g1")
+    for src in ("oracle", "s2_audit", "replay"):
+        with pytest.raises(ValueError, match="not the agent's"):
+            h.outcome("ticket-routing", "g1", action="route", choice="billing", source=src)
+    h.outcome("ticket-routing", "g1", action="route", choice="billing")
+    for _ in range(3):
+        with pytest.raises(ValueError, match="already recorded"):
+            h.outcome("ticket-routing", "g1", action="route", choice="billing")
+    with pytest.raises(ValueError):
+        h.outcome("ticket-routing", "*", action="route", choice="billing")
+    out = h.refit("ticket-routing")
+    assert out["outcomes"]["rows"] == 1 and out["thresholds"] == {}        # 1 label: below the operator's floor
+    assert not out["in_use"] and "unsigned" in out["why_not_in_use"]        # no key on the server: written, not used
+    tools = {t.name: t for t in asyncio.run(build_server(h).list_tools())}
+    assert "source" not in tools["record_outcome"].input_schema["properties"]
+    assert set(tools["refit"].input_schema["properties"]) == {"skill"}

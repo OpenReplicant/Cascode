@@ -35,7 +35,7 @@ EXT = "x-cascode"
 TO_STANDARD_RISK = {"read": "read", "write": "write", "destructive": "irreversible"}
 FROM_STANDARD_RISK = {"read": "read", "write": "write", "external": "write", "irreversible": "destructive"}
 # not pinned: the manifest itself (it holds the pins), and records the deployment writes
-UNPINNED = {MANIFEST, "calibration.json", "ledger.jsonl"}
+UNPINNED = {MANIFEST, "calibration.json", "calibration.json.sig", "ledger.jsonl"}  # the .sig is the operator's signature
 UNPINNED_DIRS = {"cases", "episodes", "__pycache__", ".git"}
 
 ADAPTER = """# Backend cascode: the Dual-Process Harness answers this question with a System 1 decision model, gated by

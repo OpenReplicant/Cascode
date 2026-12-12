@@ -154,9 +154,10 @@ def test_calibrator_reduces_ece_and_writes_a_bound_record(overconfident_runs, tm
     assert none is None and "config_version" in why
 
 
-def test_runner_uses_a_bound_calibration_and_ignores_a_mismatched_one(tmp_path):
+def test_runner_uses_a_bound_calibration_and_ignores_a_mismatched_one(tmp_path, monkeypatch):
+    monkeypatch.setenv(calrec.KEY_ENV, "operator-test-key")   # the skill folder's record is used only when signed
     skill_dir = tmp_path / "order-desk"        # skills-ref: the directory is named after the skill
-    shutil.copytree(DEFAULT_SKILL, skill_dir, ignore=shutil.ignore_patterns("__pycache__", "calibration.json"))
+    shutil.copytree(DEFAULT_SKILL, skill_dir, ignore=shutil.ignore_patterns("__pycache__", "calibration.json*"))
     first = run_arm("s1_only", [0], tmp_path / "probe", skill_dir=skill_dir, host_policy=HOST_POLICY)
     assert first["calibration"]["why_not"] == "no calibration.json"
     with SandboxedObserver(SKILL.observer_path) as o:
@@ -173,6 +174,9 @@ def test_runner_uses_a_bound_calibration_and_ignores_a_mismatched_one(tmp_path):
     ran = [st for t in traces for st in t["steps"] if st["verdict"] == "run"]
     assert ran and all(j["calibrated"] is not None and j["calibration_id"] == cal.calibration_id
                        for st in ran for j in st["judgments"])
+    (skill_dir / "calibration.json.sig").unlink()             # unsigned: refused under auto (test_calibration_trust.py)
+    s = run_arm("s1_only", [0], tmp_path / "unsigned", skill_dir=skill_dir, host_policy=HOST_POLICY)
+    assert s["calibration"]["calibration_id"] is None and "unsigned" in s["calibration"]["why_not"]
     bad = cal.model_copy(update={"bound_to": cal.bound_to.model_copy(update={"config_version": 99})})
     calrec.write(bad, skill_dir / "calibration.json")
     s = run_arm("s1_only", [0], tmp_path / "ignored", skill_dir=skill_dir, host_policy=HOST_POLICY)

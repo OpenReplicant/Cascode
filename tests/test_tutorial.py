@@ -21,6 +21,12 @@ def tutorial(tmp_path_factory):
             from ticket_triage import kit
             envkit.register("ticket-triage", kit)
     root = tmp_path_factory.mktemp("tutorial")
+    with pytest.MonkeyPatch.context() as mp:     # the operator's key: `cascode calibrate` signs, `run` trusts the signed record
+        mp.setenv("CASCODE_CALIBRATION_KEY", "tutorial-operator-key")
+        return _tutorial(root)
+
+
+def _tutorial(root):
     skill = root / "skills" / "ticket-router"
     assert main(["new-skill", "ticket-router", "--env", "ticket-triage", "--out", str(root / "skills"),
                  "--instructions", "Route each ticket to billing, shipping or account. A legal threat or a safety "

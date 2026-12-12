@@ -68,7 +68,10 @@ def test_outcome_labels_system1s_own_answer_for_the_next_fit(make):
     line = svc.outcome({"episode_id": "e4", "label_source": "human",
                         "correct": {"action": "set_type", "params": {"type": "actor"}}})
     assert line["label"] == "optimal" and line["group"] == "d1" and line["risk"] == "write"
-    line = svc.outcome({"episode_id": "e4", "label_source": "human", "label": "wrong"})
+    with pytest.raises(RequestError, match="already recorded"):        # one label per decision
+        svc.outcome({"episode_id": "e4", "label_source": "human", "label": "wrong"})
+    svc.decide({"episode_id": "e4b", "span": SPAN, "group": "d1"})
+    svc.outcome({"episode_id": "e4b", "label_source": "human", "label": "wrong"})
     rows = [json.loads(x) for x in (svc.out / "decisions.jsonl").read_text().splitlines()]
     assert [r["label"] for r in rows] == ["optimal", "wrong"]
     from cascode.calibration import decisions_from_file
@@ -105,9 +108,27 @@ def test_http_routes(make):
 def test_a_rephrase_is_not_a_thumbs_down(make):
     svc = make(0.40)
     svc.decide({"episode_id": "e5", "span": SPAN})
-    assert svc.outcome({"episode_id": "e5", "label_source": "human", "feedback": "thumbs_down"})["label"] == "wrong"
-    assert svc.outcome({"episode_id": "e5", "label_source": "human", "feedback": "accept"})["label"] == "optimal"
-    for kind in ("rephrase", "retry", "silent", "nonsense"):
+    svc.decide({"episode_id": "e6", "span": SPAN})
+    svc.decide({"episode_id": "e7", "span": SPAN})
+    for kind in ("rephrase", "retry", "silent", "nonsense"):     # judges nothing, writes nothing, uses up nothing
         with pytest.raises(RequestError):
-            svc.outcome({"episode_id": "e5", "label_source": "human", "feedback": kind})
+            svc.outcome({"episode_id": "e7", "label_source": "human", "feedback": kind})
+    assert svc.outcome({"episode_id": "e5", "label_source": "human", "feedback": "thumbs_down"})["label"] == "wrong"
+    assert svc.outcome({"episode_id": "e6", "label_source": "human", "feedback": "accept"})["label"] == "optimal"
     assert len((svc.out / "decisions.jsonl").read_text().splitlines()) == 2
+
+
+def test_outcome_takes_an_exact_episode_id_and_one_label_per_decision(make):
+    """2026-12-12: outcome globbed `serve-*-{episode_id}.json` unvalidated, so `*` or a suffix labelled another episode,
+    and the same episode could be labelled again and again to weigh the fit."""
+    svc = make(0.97)
+    svc.decide({"episode_id": "other-e9", "span": SPAN})
+    for bad in ("e9", "*", "9", "her-e9", "../traces/serve-doclabel-other-e9", ""):
+        with pytest.raises(RequestError):
+            svc.outcome({"episode_id": bad, "label_source": "human", "label": "optimal"})
+    assert not (svc.out / "decisions.jsonl").exists()
+    assert svc.outcome({"episode_id": "other-e9", "label_source": "human", "label": "optimal"})["label"] == "optimal"
+    for _ in range(3):
+        with pytest.raises(RequestError, match="already recorded"):
+            svc.outcome({"episode_id": "other-e9", "label_source": "oracle", "label": "optimal"})
+    assert len((svc.out / "decisions.jsonl").read_text().splitlines()) == 1

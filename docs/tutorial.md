@@ -101,6 +101,7 @@ default threshold.
 Run on separate *dev* seeds, label every step with the oracle, and fit a calibration:
 
 ```sh
+export CASCODE_CALIBRATION_KEY=...   # your own secret: calibrate signs the record with it, run trusts only signed ones
 .venv/bin/cascode run --arm s1_only --skill skills/ticket-router --seeds 1000-4999 --workers 4 --policy noisy --out runs/tt-dev
 .venv/bin/cascode label --skill skills/ticket-router runs/tt-dev
 .venv/bin/cascode calibrate --skill skills/ticket-router runs/tt-dev
@@ -118,6 +119,10 @@ Two things to know:
   gate is refusing to trust what it hasn't measured.
 - **The calibration is bound to what it measured:** the model, the observer and the skill. Change any of them and
   it no longer applies until you calibrate again.
+- **The calibration is yours, not the skill's.** Anyone who can write the skill folder could write a
+  `calibration.json` that trusts everything, so a record found there is used only with `calibration.json.sig`,
+  made with `CASCODE_CALIBRATION_KEY`. Without the key it is written but not used (`cascode sign-calibration FILE`
+  signs one you have reviewed).
 
 ## 6. Run it calibrated, alone and with System 2
 
