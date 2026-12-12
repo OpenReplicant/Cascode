@@ -17,7 +17,7 @@ executes it, or puts it before a person when the gate says so.
                           and either "correct": {"action", "params"} or "label": "optimal" | "acceptable" | "wrong"}
         -> the labelled-decision line written to <out>/decisions.jsonl (s1-specs/doclabel-format.md §1), the input
            of `cascode calibrate --decisions`. It labels **System 1's own answer**, held or not, so the next fit learns
-           where System 1 is right.
+           where System 1 is right. One outcome per decision: a second one for the same episode is refused (400).
 
     GET /health          {"ok", "skill", "arm", "binding", "model", "calibration_id", "decided", "held"}
 
@@ -52,6 +52,12 @@ REQUEST_ADAPTERS = {"span": "cascode.envs.doclabel:request_parts"}
 
 class RequestError(ValueError):
     """The request is malformed: 400, nothing decided."""
+
+
+def check_episode_id(episode_id: str) -> str:
+    if not episode_id or not all(c.isalnum() or c in "-_." for c in episode_id) or len(episode_id) > 80:
+        raise RequestError("episode_id: letters, digits, - _ . only, at most 80")
+    return episode_id
 
 
 class RequestEnv(Environment):
@@ -100,7 +106,8 @@ class DecisionService:
             from .calibration import record as calrec
             from .models import bound_to
             path = self.skill.calibration_path if calibration == "auto" else Path(calibration)
-            self.cal, self.cal_why = calrec.load(path, bound_to(self.skill, binding, model_id, self._observer.sha256))
+            self.cal, self.cal_why = calrec.load(path, bound_to(self.skill, binding, model_id, self._observer.sha256),
+                                                 signed=calibration == "auto")   # the skill folder's: operator-signed only
             if self.cal is None and calibration != "auto":
                 raise ValueError(f"calibration {path} not used: {self.cal_why}")
         self._cache: dict = {}                      # request adapters keep their parsed setup here (e.g. an ontology)
@@ -131,9 +138,7 @@ class DecisionService:
         return RequestEnv(obs, req["raw"], goal, str(req.get("env_id") or self.env_id))
 
     def decide(self, req: dict) -> dict:
-        episode_id = str(req.get("episode_id") or uuid.uuid4().hex[:16])
-        if not all(c.isalnum() or c in "-_." for c in episode_id) or len(episode_id) > 80:
-            raise RequestError("episode_id: letters, digits, - _ . only, at most 80")
+        episode_id = check_episode_id(str(req.get("episode_id") or uuid.uuid4().hex[:16]))
         env = self._env_for(req)
         run_id = f"serve-{env.env_id}-{episode_id}"
         enc = self.skill.config.encoder
@@ -173,14 +178,11 @@ class DecisionService:
 
     # ---------------------------------------------------------------------------------------------- outcome
     def outcome(self, req: dict) -> dict:
-        episode_id = str(req.get("episode_id") or "")
+        episode_id = check_episode_id(str(req.get("episode_id") or ""))
         src = req.get("label_source")
         if src not in SOURCES:
             raise RequestError(f"label_source must be one of {SOURCES}")
-        paths = list((self.out / "traces").glob(f"serve-*-{episode_id}.json")) if episode_id else []
-        if len(paths) != 1:
-            raise RequestError(f"no decision recorded for episode_id {episode_id!r}")
-        trace = json.loads(paths[0].read_text())
+        trace = self._trace_of(episode_id)
         s1 = next((s for s in trace["steps"] if s.get("actor") == "s1" and s.get("weakest") is not None), None)
         if s1 is None:
             raise RequestError("System 1 gave no scored answer in this episode: nothing to label")
@@ -206,9 +208,30 @@ class DecisionService:
                 "situation": serve.get("situation"), "split": "train",
                 "s1_answer": {"action": s1["action"], "params": s1.get("params") or {}},
                 "calibration_id": (trace.get("versions") or {}).get("calibration_id")}
-        with self._lock, open(self.out / "decisions.jsonl", "a") as f:
-            f.write(json.dumps(line) + "\n")
+        with self._lock:
+            if trace["run_id"] in self.labelled():     # one label per decision: a repeat would weigh the fit
+                raise RequestError(f"an outcome is already recorded for episode_id {episode_id!r}")
+            with open(self.out / "decisions.jsonl", "a") as f:
+                f.write(json.dumps(line) + "\n")
         return line
+
+    def _trace_of(self, episode_id: str) -> dict:
+        """The one trace whose recorded episode id is exactly `episode_id` (no pattern built from the caller's text)."""
+        found = []
+        for p in (self.out / "traces").glob("serve-*.json"):
+            if not p.name.endswith(f"-{episode_id}.json"):
+                continue
+            t = json.loads(p.read_text())
+            if (t.get("serve") or {}).get("episode_id") == episode_id:
+                found.append(t)
+        if len(found) != 1:
+            raise RequestError(f"no decision recorded for episode_id {episode_id!r}")
+        return found[0]
+
+    def labelled(self) -> set[str]:
+        """run_ids that already have an outcome in decisions.jsonl."""
+        p = self.out / "decisions.jsonl"
+        return {json.loads(x)["id"] for x in p.read_text().splitlines() if x.strip()} if p.is_file() else set()
 
     def health(self) -> dict:
         return {"ok": True, "skill": self.skill.dir.name, "arm": self.arm, "binding": self.binding,

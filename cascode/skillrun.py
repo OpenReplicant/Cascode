@@ -28,6 +28,8 @@ def main(argv=None) -> int:
     from .models import _make_s1
     from .serve import DecisionService
     provider, _ = _make_s1("systemone", os.environ.get("CASCODE_DECIDER_URL", "http://127.0.0.1:8092"))
+    # "auto": the skill folder's calibration.json only if the operator signed it (CASCODE_CALIBRATION_KEY), so a candidate's
+    # own record cannot raise its decided rate (calibration/record.py)
     svc = DecisionService(Path(args[0]), tempfile.mkdtemp(prefix="skillrun-"), provider=provider, arm="s1_only", calibration="auto")
     try:
         for i, c in enumerate(cases):

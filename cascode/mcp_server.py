@@ -9,9 +9,13 @@ Any harness that speaks MCP (graphboard's agent, Claude Code, Substrate's assist
 - `decide`: ask a skill for one decision. System 1 (the local decision model) answers when the calibrated gate allows,
   otherwise System 2 (NIM through the gateway). When neither may answer, the result says to ask the person: that is
   a normal outcome, not a failure. The harness decides and never acts;
-- `record_outcome`: what was actually right (the person's answer, or a later check). This is the feedback every fit
-  learns from;
+- `record_outcome`: what was actually right (the person's answer). This is the feedback every fit learns from. It is
+  recorded as `human` (the agent relays the person); the agent cannot claim `oracle`, `s2_audit` or `replay`, and an
+  episode takes one outcome;
 - `refit`: fit the skill's calibration from its outcomes, so System 1 takes over the decisions it is reliably right on.
+  The minimum labels per risk level is the operator's (`Harness(min_labels=...)`, `--min-labels`), not the agent's. The
+  record is signed with CASCODE_CALIBRATION_KEY when the server has it; without it the record is written but not used
+  (calibration/record.py: an unsigned calibration.json in a skill folder is refused).
 
 Read-only tools: skills, skill. `decide` writes a trace and calls models but changes nothing outside the harness's
 state. new_skill, record_outcome and refit write.
@@ -34,10 +38,15 @@ from .skill.scaffold import NAME, RISKS  # noqa: F401  (re-exported: the tools v
 from .skill.scaffold import write_skill as _write_skill
 
 
+REFIT_MIN_LABELS = 50          # labels per risk level before a refit fits a curve and a threshold (the operator's)
+MCP_LABEL_SOURCE = "human"     # what the agent may record: the person's answer, relayed; never oracle/s2_audit/replay
+
+
 class Harness:
     def __init__(self, skills: Path, state: Path, s1_model: str | None = None, s2_model: str | None = None,
-                 s1_wire: str = "systemone"):
+                 s1_wire: str = "systemone", min_labels: int = REFIT_MIN_LABELS):
         self.skills, self.state = Path(skills), Path(state)
+        self.min_labels = int(min_labels)
         self.skills.mkdir(parents=True, exist_ok=True)
         self.state.mkdir(parents=True, exist_ok=True)
         self.s1_model = s1_model or os.environ.get("CASCODE_S1_MODEL", "http://127.0.0.1:8092")
@@ -133,7 +142,10 @@ class Harness:
         return r
 
     def outcome(self, name: str, episode_id: str, action: str = "", choice: str = "", label: str = "",
-                source: str = "human") -> dict:
+                source: str = MCP_LABEL_SOURCE) -> dict:
+        if source != MCP_LABEL_SOURCE:      # oracle, s2_audit and replay are the harness's own, never the agent's claim
+            raise ValueError(f"record_outcome records the person's answer (source {MCP_LABEL_SOURCE!r}); "
+                             f"{source!r} is not the agent's to claim")
         req = {"episode_id": episode_id, "label_source": source}
         if action:
             req["correct"] = {"action": action, "params": {"choice": choice} if choice else {}}
@@ -141,7 +153,7 @@ class Harness:
             req["label"] = label
         return self.service(name).outcome(req)
 
-    def refit(self, name: str, min_labels: int = 50) -> dict:
+    def refit(self, name: str) -> dict:
         from .calibration import record
         from .models import bound_to
         svc = self.service(name)
@@ -151,10 +163,11 @@ class Harness:
         rows, counts = record.decisions_from_file(path)
         provider, binding, _, model_id = self.models()
         cal = record.build(rows, bound_to(svc.skill, binding, model_id, svc._observer.sha256),
-                           source=counts["source"], min_labels=min_labels)
-        out = record.write(cal, svc.skill.calibration_path)
-        self.service(name, fresh=True)
+                           source=counts["source"], min_labels=self.min_labels)
+        out = record.write(cal, svc.skill.calibration_path)       # signed with the operator's key when it is set
+        new = self.service(name, fresh=True)
         return {"refit": True, "out": str(out), "outcomes": counts, "calibration_id": cal.calibration_id,
+                "in_use": new.cal is not None, "why_not_in_use": None if new.cal is not None else new.cal_why,
                 "thresholds": {k: v.model_dump() for k, v in cal.thresholds.items()},
                 "note": "a threshold of 1.01 means System 1 is not yet trusted at that risk level: more outcomes needed"}
 
@@ -272,17 +285,16 @@ def build_server(h: Harness):
         return j(h.recent(skill, limit))
 
     @tool()
-    def record_outcome(skill: str, episode_id: str, action: str = "", choice: str = "", label: str = "",
-                       source: str = "human") -> str:
-        """Record what was right for a decision (episode_id from `decide`): the correct action and choice, or a label
-        optimal | acceptable | wrong. source: human (a person said so), oracle (a check), s2_audit, replay."""
-        return j(h.outcome(skill, episode_id, action, choice, label, source))
+    def record_outcome(skill: str, episode_id: str, action: str = "", choice: str = "", label: str = "") -> str:
+        """Record what the person said was right for a decision (episode_id from `decide`): the correct action and
+        choice, or a label optimal | acceptable | wrong. One outcome per episode."""
+        return j(h.outcome(skill, episode_id, action, choice, label))
 
     @tool()
-    def refit(skill: str, min_labels: int = 50) -> str:
+    def refit(skill: str) -> str:
         """Fit the skill's calibration from its recorded outcomes, so System 1 takes the decisions it is reliably
         right on and hands over the rest."""
-        return j(h.refit(skill, min_labels))
+        return j(h.refit(skill))
 
     return mcp
 
@@ -302,13 +314,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--state", default=None, help="traces and outcomes; default <skills>/../.cascode")
     ap.add_argument("--s1-model", default=None)
     ap.add_argument("--s2-model", default=None)
+    ap.add_argument("--min-labels", type=int, default=REFIT_MIN_LABELS,
+                    help="labels per risk level before refit trusts System 1 there (the operator's, not the agent's)")
     ap.add_argument("--http", metavar="HOST:PORT", default=None,
                     help="serve MCP's Streamable HTTP at /mcp instead of stdio (a bare PORT binds 127.0.0.1). "
                          "No authentication here: put a reverse proxy that owns it in front.")
     a = ap.parse_args(argv)
     http = parse_http(a.http) if a.http else None
     skills = Path(a.skills)
-    h = Harness(skills, Path(a.state) if a.state else skills.parent / ".cascode", a.s1_model, a.s2_model)
+    h = Harness(skills, Path(a.state) if a.state else skills.parent / ".cascode", a.s1_model, a.s2_model,
+                min_labels=a.min_labels)
     try:
         if http:
             build_server(h).run("streamable-http", host=http[0], port=http[1])

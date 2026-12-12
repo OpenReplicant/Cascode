@@ -31,13 +31,14 @@ recalibrate the skill, so the small model takes over the decisions it is reliabl
    - `s2` (the larger model);
    - `held`: ask the person. That is normal, like a newcomer asking for help. It is how the skill learns.
 4. Act on the decision only if it fits what you know. The harness decides; you act.
-5. `record_outcome`: whenever you learn what was right (the person said so, or a later check), record it with the
-   `episode_id` from `decide`. Use source `human` for a person and `oracle` for a check.
+5. `record_outcome`: whenever the person tells you what was right, record it with the `episode_id` from `decide`.
+   Each episode takes one outcome; do not record your own guesses.
    **When the person refers to an earlier decision** ("that skill", "those two were right"), do not rely on your
    memory or this conversation: call `skills` to find the skill, then `recent_decisions` for its latest decisions
    and their `episode_id`s (it also shows which already have an outcome).
 6. `refit`: after a batch of outcomes (dozens, not one), refit. Thresholds of 1.01 mean "not trusted yet at this
-   risk": keep recording outcomes.
+   risk": keep recording outcomes. `in_use: false` means the operator has not set the signing key, so the fit is
+   written but not used.
 7. `skill`: watch how often System 1 was right on outcomes. When a skill keeps being wrong in one kind of case, fix
    its instructions or split it into two skills.
 

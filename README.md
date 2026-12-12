@@ -63,6 +63,7 @@ environment, eval cases from your oracle. Without `--env`, `--action NAME:RISK` 
 .venv/bin/cascode label runs/dev                 # oracle step labels -> runs/dev/evaluator/labels.jsonl
 .venv/bin/cascode calibrate runs/dev             # -> skills/order-desk/calibration.json (bound to the run's System 1)
 .venv/bin/cascode run ... --calibration auto     # default: use the skill's calibration.json only if bound to this run
+                                                 # and signed with CASCODE_CALIBRATION_KEY (calibrate signs when it is set)
 .venv/bin/cascode run ... --novelty-from runs/dev    # hand off states unlike the dev traces (reason novelty)
 ```
 
