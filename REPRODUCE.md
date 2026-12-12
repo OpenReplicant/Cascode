@@ -8,8 +8,8 @@ After a run: `.venv/bin/python scripts/collect_results.py <run>` copies its summ
 
 ```sh
 uv venv .venv -p 3.12 && uv pip install -p .venv -e ".[dev,claude,babyai,serve,mcp,backends]"
-.venv/bin/pytest -q                 # offline, sockets blocked, about 3 min
-.venv/bin/pytest -q -m "not slow"   # the quick check, about 35 s
+.venv/bin/pytest -q                 # offline, sockets blocked, about 2 min
+.venv/bin/pytest -q -m "not slow"   # the quick check, about 20 s
 ```
 
 What each tier needs:
