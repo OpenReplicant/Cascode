@@ -45,6 +45,10 @@ class Harness:
         self.s1_wire = s1_wire
         self._svc: dict[str, object] = {}
         self._lock = threading.Lock()
+        # The SDK runs sync tools on worker threads, so `refit` can swap a skill's service while a `decide` is using it.
+        # The old one is closed when its last user lets go, not under it (its observer is a process the decision uses).
+        self._users: dict[int, int] = {}          # id(service) -> tool calls holding it now
+        self._retired: dict[int, object] = {}     # swapped out while held: closed by the last _release
         self._models = None
 
     def models(self):
@@ -55,7 +59,9 @@ class Harness:
                             s1_model_id(True, self.s1_wire, self.s1_model, "", provider))
         return self._models
 
-    def service(self, name: str, fresh: bool = False):
+    def service(self, name: str, fresh: bool = False, hold: bool = False):
+        """The skill's service. With `hold`, the caller is using it until `_release(svc)`; a fresh one swapped in
+        meanwhile leaves this one open until then."""
         from .serve import DecisionService
         if not NAME.match(name) or not (self.skills / name / "SKILL.md").is_file():
             raise ValueError(f"no skill {name!r} (see the skills tool)")
@@ -63,13 +69,30 @@ class Harness:
             if fresh or name not in self._svc:
                 old = self._svc.pop(name, None)
                 if old is not None:
-                    old.close()
+                    if self._users.get(id(old)):
+                        self._retired[id(old)] = old      # in use: the last user closes it
+                    else:
+                        old.close()
                 provider, binding, s2, model_id = self.models()
                 self._svc[name] = DecisionService(self.skills / name, self.state / name, provider=provider, system2=s2,
                                                   arm="pair_step" if s2 is not None else "s1_only",
                                                   binding=binding, model_id=model_id,
                                                   calibration="auto")
-            return self._svc[name]
+            svc = self._svc[name]
+            if hold:
+                self._users[id(svc)] = self._users.get(id(svc), 0) + 1
+            return svc
+
+    def _release(self, svc) -> None:
+        with self._lock:
+            left = self._users.get(id(svc), 1) - 1
+            if left > 0:
+                self._users[id(svc)] = left
+                return
+            self._users.pop(id(svc), None)
+            retired = self._retired.pop(id(svc), None)
+        if retired is not None:
+            retired.close()
 
     # ---- tools
     def list_skills(self) -> list[dict]:
@@ -117,14 +140,17 @@ class Harness:
 
     def decide(self, name: str, situation: str, options: list[str] | None = None, fields: dict | None = None,
                episode_id: str = "", group: str = "") -> dict:
-        svc = self.service(name)
+        svc = self.service(name, hold=True)
         req = {"raw": {"situation": situation, "options": options or [], "fields": fields or {}},
                "observation": {"text": situation, "fields": fields or {},
                                "candidates": {"options": {str(o): str(o) for o in options or []}}},
                "group": group or None}
         if episode_id:
             req["episode_id"] = episode_id
-        r = svc.decide(req)
+        try:
+            r = svc.decide(req)
+        finally:
+            self._release(svc)
         if r["status"] == "held":
             r["next"] = ("Neither System 1 nor System 2 may decide this. Ask the person, then call record_outcome "
                          "with their answer: that is how the skill learns.")
@@ -159,7 +185,7 @@ class Harness:
                 "note": "a threshold of 1.01 means System 1 is not yet trusted at that risk level: more outcomes needed"}
 
     def close(self):
-        for s in self._svc.values():
+        for s in [*self._svc.values(), *self._retired.values()]:
             s.close()
 
 
