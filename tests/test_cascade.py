@@ -68,3 +68,24 @@ def test_cascades_nest_and_the_tier_is_a_path():
     d = outer.decide({}, {})
     assert d.answers == {"x": 1} and d.tier == "fast/knn"
     assert Cascade([("fast", Cascade([("cache", _Never())])), ("model", _answers({"x": 2}))]).decide({}, {}).tier == "model"   # an inner pass is a pass
+
+
+def test_a_router_naming_a_tier_the_cascade_lacks_or_with_no_default_is_refused_when_built():
+    """Analysis 2026-12-12 §4.2.9: a misspelled tier name was skipped silently, and a router with no default returned no
+    tiers, so a state no situation matched raised NoTierAnswered."""
+    from cascode.core import SituationRouter
+    tiers = [("cache", _answers({"x": 1})), ("decider", _answers({"x": 2}))]
+    with pytest.raises(ValueError, match="'decidr'"):
+        Cascade(tiers, SituationRouter({"situations": [{"name": "s", "when": {"field": "a", "eq": 1},
+                                                         "tiers": ["cache", "decidr"]}],
+                                        "default": {"tiers": ["decider"]}}))
+    with pytest.raises(ValueError, match="'Cache'"):
+        Cascade(tiers, SituationRouter({"default": {"tiers": ["Cache", "decider"]}}))
+    with pytest.raises(ValueError, match="no default"):
+        Cascade(tiers, SituationRouter({"situations": [{"name": "s", "when": {"field": "a", "eq": 1}, "tiers": ["cache"]}]}))
+    ok = Cascade(tiers, SituationRouter({"situations": [{"name": "s", "when": {"field": "a", "eq": 1}, "tiers": ["cache"]}],
+                                         "default": {"tiers": ["decider"]}}))
+    assert ok.decide({"a": 1}, {}).tier == "cache" and ok.decide({}, {}).tier == "decider"
+    plain = Cascade(tiers, lambda s, q: ["cahce", "decider"])          # a plain callable is checked when it is called
+    with pytest.raises(DeciderError, match="cahce"):
+        plain.decide({}, {})

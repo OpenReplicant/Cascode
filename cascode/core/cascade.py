@@ -39,13 +39,20 @@ class Cascade:
             raise ValueError(f"tier names must be unique: {names}")
         self.tiers = list(tiers)
         self.router = router      # (state, questions) -> the tier names to ask, in order (core/situation.py); None: all
+        if router is not None:
+            check_router(router, names)
         self.model = tiers[-1][1].model if hasattr(tiers[-1][1], "model") else "cascade"
 
     def decide(self, state, questions: dict) -> Decision:
         order = self.tiers
         if self.router is not None:
             by_name = dict(self.tiers)
-            order = [(n, by_name[n]) for n in self.router(state, questions) if n in by_name]
+            names = list(self.router(state, questions))
+            unknown = [n for n in names if n not in by_name]
+            if unknown:             # a router's typo is an error, not a tier skipped without a word
+                raise DeciderError(f"the router named tiers this cascade does not have: {unknown}; "
+                                   f"it has {list(by_name)}")
+            order = [(n, by_name[n]) for n in names]
         for name, tier in order:
             try:
                 dec = tier.decide(state, questions)
@@ -78,6 +85,23 @@ class Cascade:
             fn = getattr(tier, "close", None)
             if callable(fn):
                 fn()
+
+
+def check_router(router, names: list[str]) -> None:
+    """A router that shows its rules (core/situation.py `SituationRouter`: `rules` and `default`) is checked when the cascade
+    is built: every tier it names must be one of the cascade's, and it needs a default with at least one tier, or every
+    state no situation matches would raise `NoTierAnswered` (2026-12-12: a misspelled name was skipped silently). A plain
+    callable router is checked on each call instead (`Cascade.decide`)."""
+    rules, default = getattr(router, "rules", None), getattr(router, "default", None)
+    if rules is None or default is None:
+        return
+    for r in [*rules, default]:
+        unknown = [t for t, _ in r["tiers"] if t not in names]
+        if unknown:
+            raise ValueError(f"situation {r['name']!r} names tiers this cascade does not have: {unknown}; it has {names}")
+    if not default["tiers"]:
+        raise ValueError("the router has no default tiers: a state no situation matches would have no tier to ask. "
+                         "Give it `default: {tiers: [...]}`")
 
 
 def build(spec: list, registry: dict[str, Callable[..., object]], router: Callable | None = None) -> Cascade:

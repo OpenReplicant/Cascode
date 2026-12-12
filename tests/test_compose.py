@@ -44,8 +44,8 @@ def test_describe_is_plain_data_and_the_hash_follows_the_composition():
     assert config_hash(one) == config_hash(first(cache=ExactCache(), model=_answers({}))) != config_hash(two)
     nested = first(fast=first(cache=ExactCache()), model=_answers({}))
     assert describe(nested)["first"][0]["first"][0]["tier"] == "ExactCache"
-    r = first(router=SituationRouter({"situations": [{"name": "s", "when": {"field": "a", "eq": 1}, "tiers": [{"name": "cache", "gated": True}]}]},
-                                     Ledger()), cache=ExactCache())
+    r = first(router=SituationRouter({"situations": [{"name": "s", "when": {"field": "a", "eq": 1}, "tiers": [{"name": "cache", "gated": True}]}],
+                                      "default": {"tiers": ["cache"]}}, Ledger()), cache=ExactCache())
     assert describe(r)["router"]["situations"][0]["tiers"] == [["cache", True]]
 
 
