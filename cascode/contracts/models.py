@@ -54,6 +54,27 @@ class Observation(_Model):
     raw_ref: Optional[str] = None
 
 
+
+# ---------------------------------------------------------------- 1.4 Remote environment wire (contracts §1.4)
+# What an environment served by another process (a graphboard board, a world behind MCP or HTTP) and Cascode's client
+# (cascode/envs/remote.py) exchange. observe answers an Observation (above); execute answers an EnvResult.
+
+class EnvObserveRequest(_Model):
+    message: str = ""           # what the caller is about; the environment may rank what it shows by it
+
+
+class EnvExecuteRequest(_Model):
+    action: str = Field(min_length=1)
+    params: dict[str, Any] = Field(default_factory=dict)
+
+
+class EnvResult(_Model):
+    ok: bool = True
+    text: str = ""
+    fields: dict[str, Any] = Field(default_factory=dict)
+    artifacts: list[str] = Field(default_factory=list)
+    terminal: bool = False
+
 # ---------------------------------------------------------------- 2. Decision
 
 class ChoiceQuestion(_Model):
@@ -454,7 +475,8 @@ class LedgerLine(_Model):
 
 
 SCHEMA_MODELS = {
-    "Observation": Observation, "DecisionRequest": DecisionRequest, "DecisionResponse": DecisionResponse,
+    "Observation": Observation, "EnvObserveRequest": EnvObserveRequest, "EnvExecuteRequest": EnvExecuteRequest,
+    "EnvResult": EnvResult, "DecisionRequest": DecisionRequest, "DecisionResponse": DecisionResponse,
     "Judgment": Judgment, "HandoffCore": HandoffCore, "HandoffPacket": HandoffPacket,
     "StepResponse": StepResponse, "HintResponse": HintResponse, "StopResponse": StopResponse,
     "Run": Run, "Step": Step, "Outcome": Outcome, "StepLabel": StepLabel,

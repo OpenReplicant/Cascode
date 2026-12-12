@@ -57,6 +57,17 @@ my-env = "my_package.s1:kit"      # a callable returning EnvKit(env_id="my-env",
 environment, eval cases from your oracle. Without `--env`, `--action NAME:RISK` writes a request skill for
 `serve` or `mcp`.
 
+An environment in another process (a graphboard board, a world in a container) needs no Python here: serve
+`observe` and `execute` over MCP or HTTP (`s1-specs/contracts.md` §1.4) and drive it with
+`cascode.envs.remote`:
+
+```python
+from cascode.core import ActionSpace
+from cascode.envs.remote import McpEnvironment
+env = McpEnvironment.stdio("python", ["mcp_server.py", "BOARD", "--actor", "cascade"])   # or HttpEnvironment(url)
+space = ActionSpace.from_dict({"actions": env.actions()})                              # the declarations it offers
+```
+
 ### Calibration
 
 ```sh

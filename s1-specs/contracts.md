@@ -57,9 +57,9 @@ What an environment (directly, or through an `observer.py`) gives the harness ea
 `terminal`. The objective module reads metrics only from `Result.fields`
 (`objective.py`, `_fields_of`), never from Observation fields.
 
-Wire forms that already produce an Observation: the stdio protocol (`envs/stdio.py`, one JSON
-line per op) and the MCP `observe` tool returning `{text, fields, candidates, terminal}`
-(`envs/mcp.py:143`; the MCP adapter also reads `artifacts` and `realtime`, the stdio adapter reads `artifacts` but not `realtime`).
+Wire forms that produce an Observation: upstream had a stdio protocol (`envs/stdio.py`) and an MCP adapter
+(`envs/mcp.py`); both went with SystemOneHarness on 2026-12-07. Cascode's own client is §1.4
+(`cascode/envs/remote.py`), over MCP or plain HTTP.
 
 ### 1.2 c0 schema
 
@@ -89,6 +89,32 @@ Observation:            # [E] fields unchanged; additions [P] are optional
   observer states every predicate the goal depends on, including false ones. This is a quality rule
   checked by contract tests, not by the schema.
 - **Determinism.** Same raw observation in, byte-identical Observation out (contract test).
+
+### 1.4 Remote environment wire [E] (2026-12-12)
+
+An environment served by another process (a graphboard board, a world in a container) and Cascode's client for it,
+`cascode/envs/remote.py`, meet on four c0 models; their JSON Schemas are `schemas/c0/EnvObserveRequest.json`,
+`Observation.json`, `EnvExecuteRequest.json` and `EnvResult.json`, and a server tests against those files.
+
+| Operation | Request | Answer | Required |
+|---|---|---|---|
+| `observe` | `EnvObserveRequest {message: string = ""}` | `Observation` (§1.2) | yes |
+| `execute` | `EnvExecuteRequest {action: string, params: object = {}}` | `EnvResult {ok, text, fields, artifacts, terminal}` | yes |
+| `reset` | `{goal?: string}` | any | no: a server without it holds its own goal (a board does) |
+| `actions` | none | action declarations in `core/actions.py`'s format (`{name: {description, risk, params}}`), bare or under `actions` | no: else read from the observation's `fields.actions` |
+
+- **Over MCP** (`McpEnvironment`): tools named `observe`, `execute` and optionally `reset`, `actions`, taking the
+  request's keys as arguments and answering the body as JSON text (or structured content). Any MCP transport: stdio
+  (`McpEnvironment.stdio`, e.g. graphboard's `mcp_server.py FOLDER --actor NAME`), Streamable HTTP, or in process.
+- **Over HTTP** (`HttpEnvironment`): `POST BASE/observe`, `POST BASE/execute` with the request as the JSON body;
+  `POST BASE/reset` and `GET BASE/actions` only when the caller says the server offers them, since plain HTTP cannot
+  list routes. graphboard's BASE is `/c/<board>/v1/env`.
+- **The actor is the connection's.** No request names who acts: a stdio server fixes it on its command line, an HTTP
+  server from the bearer key the client sends (`token`). A decision cannot claim to be another actor's.
+- **A refusal is an outcome.** An `execute` the environment refuses (an MCP tool error, an HTTP 4xx other than
+  401/403/404) comes back as `Result(ok=False)` with the reason. A body outside the contract, a missing required tool,
+  a failed `observe`, or any other HTTP status raises `EnvWireError`.
+- §1.3 holds unchanged: the loop scans every observation for hidden keys, wherever it came from.
 
 ---
 
@@ -491,3 +517,11 @@ Further open questions from M1:
 4. **Label rules beyond §4.3's definitions**: see harness-spec Changes 2026-12-03 item 2.
 5. `Calibration.thresholds[r].value` may be **1.01** ("never auto-run") when no threshold satisfies
    the Wilson bound; `coverage` is then 0.
+
+### Changes on 2026-12-12 (the remote environment wire)
+
+1. **§1.4 added** with its client, `cascode/envs/remote.py`, and three c0 models (`EnvObserveRequest`,
+   `EnvExecuteRequest`, `EnvResult`). The citation of upstream's `envs/mcp.py:143` in §1.1 is replaced: that file
+   and `envs/stdio.py` were removed with SystemOneHarness on 2026-12-07, and graphboard's build plan (step 1) needs
+   a client to drive a board. Checked end to end against graphboard's draft board server (its PR #5): observe,
+   a `note` caused by the see line, a refused action as `ok=False`, finish, with the actor fixed by `--actor`.
