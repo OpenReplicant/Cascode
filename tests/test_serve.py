@@ -132,3 +132,21 @@ def test_outcome_takes_an_exact_episode_id_and_one_label_per_decision(make):
         with pytest.raises(RequestError, match="already recorded"):
             svc.outcome({"episode_id": "other-e9", "label_source": "oracle", "label": "optimal"})
     assert len((svc.out / "decisions.jsonl").read_text().splitlines()) == 1
+
+
+FACT = {"passage": "I adopted Max, a beagle, last spring.", "subject": "I", "relation": "adopted", "object": "Max"}
+
+
+@pytest.mark.parametrize("choice,p,status", [("keep_fact", 0.97, "decided"), ("drop_fact", 0.97, "decided"),
+                                             ("keep_fact", 0.45, "held")])
+def test_factcheck_keeps_or_drops_an_extracted_fact(tmp_path, choice, p, status):
+    """skills/factcheck, as graphboard's Cognee task calls it: raw only, the skill's observer builds the state."""
+    svc = DecisionService("skills/factcheck", tmp_path / "out", provider=RecordedDecider(answer(choice, p)),
+                          model_id="recorded/test", calibration=None)
+    try:
+        r = svc.decide({"episode_id": "f1", "raw": FACT, "group": "chunk-1"})
+    finally:
+        svc.close()
+    assert r["status"] == status and r["action"] == choice and r["risk"] == "write"
+    trace = json.loads((tmp_path / "out" / "traces" / "serve-request-f1.json").read_text())
+    assert "Fact: I | adopted | Max" in json.dumps(trace)
