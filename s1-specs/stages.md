@@ -30,7 +30,7 @@ a reward or a secret value.
 
 The two paths use different bridges, on purpose. **Commands are for the outer loop**: starting a process costs tens to hundreds
 of milliseconds, which compounds if a tier did it per decision. **A hot-path component in another language is a long-lived
-service on the decision wire** (`WireDecider`, `/v1/systemone`, the engine route `/engine/<graph>/v1/<op>`): one connection,
+service on the decision wire** (`WireDecider`, `/v1/systemone`): one connection,
 no spawn. A Python tier is a function call, about a microsecond (`cascode/core/compose.py`).
 
 ## Engines

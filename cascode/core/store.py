@@ -1,9 +1,10 @@
 """Store: what the cascade's tiers accumulate and query (boundary doc, "Where each new piece lands in graphboard").
 
-Eight operations, the ones graphboard's engine serves at `POST /engine/<graph>/v1/<op>` (graphboard `enginewire.py`):
-`put`/`get` a node, `link`, `count` (atomic add on an edge's named number), `neighbours`, `ancestors` (a situation's
-parents, nearest first), `vector` and `nearest`. `MemoryStore` is the default and the reference for what each means;
-`WireStore` speaks to graphboard over HTTP (files and wires only, no import). Nothing here takes a label or a reward.
+Eight operations: `put`/`get` a node, `link`, `count` (atomic add on an edge's named number), `neighbours`, `ancestors`
+(a situation's parents, nearest first), `vector` and `nearest`. `MemoryStore` is the store and the reference for what
+each means. Nothing here takes a label or a reward. (`WireStore`, a client of graphboard's `/engine/` route, went with
+that route on 2026-12-12: Cognee is the memory engine, Substrate S-246 and S-247, and a cascade's cases, which hold
+answers, are kept out of memory the agent's hooks recall.)
 """
 from __future__ import annotations
 
@@ -65,53 +66,3 @@ class MemoryStore:
             size = math.hypot(*a) * math.hypot(*b)
             return sum(x * y for x, y in zip(a, b, strict=True)) / size if size else 0.0
         return sorted(((i, cos(vector, v)) for i, v in self.vectors.get(model, {}).items()), key=lambda x: (-x[1], x[0]))[:k]
-
-
-class StoreError(RuntimeError):
-    pass
-
-
-class WireStore:
-    """graphboard's engine over HTTP. `client` is an httpx.Client (tests pass one with a mock transport)."""
-
-    def __init__(self, base_url: str, graph: str, client=None, timeout: float = 5.0):
-        import httpx
-        self.base = f"{base_url.rstrip('/')}/engine/{graph}/v1/"
-        self._client = client or httpx.Client(timeout=timeout)
-
-    def _call(self, op: str, body: dict):
-        import httpx
-        try:
-            r = self._client.post(self.base + op, json=body)
-        except httpx.HTTPError as exc:
-            raise StoreError(f"{op}: {type(exc).__name__}: {exc}") from exc
-        if r.status_code != 200:
-            raise StoreError(f"{op}: HTTP {r.status_code}: {r.text[:200]}")
-        return r.json()["ok"]
-
-    def put(self, id, data):
-        self._call("node", {"id": id, "data": data})
-
-    def get(self, id):
-        return self._call("get", {"id": id})
-
-    def link(self, source, relation, target, fields=None):
-        self._call("edge", {"source": source, "relation": relation, "target": target, "fields": fields or {}})
-
-    def count(self, source, relation, target, name, by=1):
-        return self._call("count", {"source": source, "relation": relation, "target": target, "name": name, "by": by})
-
-    def neighbours(self, id, relation=None, back=False):
-        return self._call("neighbours", {"id": id, "relation": relation, "back": back})
-
-    def ancestors(self, id, relation, limit=32):
-        return [tuple(x) for x in self._call("ancestors", {"id": id, "relation": relation, "limit": limit})]
-
-    def vector(self, id, model, vector):
-        self._call("vector", {"id": id, "model": model, "vector": list(vector)})
-
-    def nearest(self, model, vector, k=5):
-        return [tuple(x) for x in self._call("nearest", {"model": model, "vector": list(vector), "k": k})]
-
-    def close(self):
-        self._client.close()
