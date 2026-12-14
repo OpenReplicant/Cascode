@@ -1,0 +1,5 @@
+# Backend cascode: the Dual-Process Harness answers this question with a System 1 decision model, gated by
+# calibrated confidence per risk level (x-cascode in system1.yaml). Not a .py adapter, so the system1-skills
+# reference runner proposes nothing here and hands the decision on.
+backend: cascode
+answered_by: harness

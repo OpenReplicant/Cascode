@@ -192,7 +192,7 @@ Edges and test bed:
 | `cascode/envs/` | order desk, BabyAI (as BALROG packages it), document labelling, tau2-bench retail, an emulated game (stable-retro) |
 | `cascode/evaluator/` | the sealed side: oracles, step labels, outcomes (the only code that sees reward or `goal_met`) |
 | `cascode/experiment/` | runner, arms grid, BALROG's own agent loop for reference |
-| `skills/` | `order-desk`, `babyai`, `doclabel`, `tau2-retail` |
+| `skills/` | `order-desk`, `babyai`, `doclabel`, `factcheck` (keep or drop an extracted fact; graphboard's Cognee step), `tau2-retail` |
 | `examples/ticket-triage/` | the tutorial's environment, a package of its own |
 | `plugin/` | the `system1-skills` Agent Skill and the prompt hook, for an agent that grows skills |
 | `sealed/` | host-owned: the sealed action maps (one per environment) and host policy |

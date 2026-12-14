@@ -1,0 +1,72 @@
+system1: v0
+name: factcheck
+version: 0.1.0
+observers:
+  next-action:
+    question:
+      type: choice
+      text: Which action comes next?
+      instructions: Answered by the Cascode harness; its text is x-cascode.instructions in this file.
+      options:
+        keep_fact: the passage says this fact; it goes into memory
+        drop_fact: the passage does not say this fact; it is left out of memory
+    adapters:
+      cascode: observers/next-action.cascode.yaml
+policies:
+  keep_fact:
+    when:
+      observer: next-action
+      match: keep_fact
+      min_confidence: 0.7
+    do: scripts/act.py
+    status: proposed
+    contract:
+      effects:
+      - tool: keep_fact
+        risk: write
+  drop_fact:
+    when:
+      observer: next-action
+      match: drop_fact
+      min_confidence: 0.7
+    do: scripts/act.py
+    status: proposed
+    contract:
+      effects:
+      - tool: drop_fact
+        risk: write
+guards:
+  effect_allowlist: true
+fallback: model
+x-cascode:
+  spec: 0-draft
+  config_version: 1
+  instructions: 'You check one fact a model extracted from a passage of text. The fact is a subject, a relation
+    and an object. Choose keep_fact when the passage says this fact about these two things, in these or other words.
+    Choose drop_fact when the passage does not say it: the relation is wrong, reversed or invented, or the passage
+    only mentions both things without relating them this way.'
+  gate:
+    read: 0.5
+    write: 0.7
+    destructive: 0.9
+    finish: 0.5
+  encoder:
+    history_steps: 0
+    budget_tokens: 4000
+  escalate: true
+  actions:
+    keep_fact:
+      description: the passage says this fact; it goes into memory
+    drop_fact:
+      description: the passage does not say this fact; it is left out of memory
+  environments:
+  - id: request
+    kind: harness-builtin
+    ref: cascode.serve.RequestEnv
+  state_observer: observers/state.py
+  pins:
+    skill_md_sha256: bbd96c5fa9ef1df0d67995ace5c1c5b1ca7095c16352ff828f9dd7377b0e570c
+    files:
+      observers/next-action.cascode.yaml: 30aac240953d0a706132bf11b2381d7e933246551b087211acdf655ed01551c8
+      observers/state.py: 4f1ced76f39841f3311d1892597e8d559b0d7a7de90912894e3ab82165c44c16
+      scripts/act.py: eedddfd87869553b243af3f1c472b10a3f79fcba6c1de4e6eb582e543de04615
