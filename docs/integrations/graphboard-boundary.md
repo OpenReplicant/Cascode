@@ -94,6 +94,10 @@ Nothing here asks graphboard to import Cascode code, or the reverse (files and w
 
 ## The wire, and the engine behind it (decided with the user 2026-12-09; built the same day)
 
+**Retired 2026-12-12.** Cognee is the memory engine (Substrate S-246) and Postgres is not required (S-247); graphboard's
+`/engine/` route and Cascode's `WireStore` are gone. A cascade keeps its cases in `MemoryStore`: they hold answers, so they
+stay out of memory the agent's hooks recall. Kept below as the record.
+
 **Decision.** Postgres is the engine of choice (the user: "I kept coming back to Postgres"; it holds the data types through
 its extensions). The wire is a small contract and the engine is an implementation detail behind it.
 

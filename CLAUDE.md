@@ -20,7 +20,7 @@ I fix the friction it exposes and do not drive it by hand or choose the agent's 
   (Cascode, Morphogen, the dogfood instructions, graphboard's concepts skill); its tests check the pins.
 - Morphogen (`../morphogen`) `main` is `fd3b351`, the commit Substrate pins. Tests: `uv run --extra optuna --extra gepa python -m unittest discover -s tests -t .` (369 passed on 2026-12-10; not rerun since).
 
-**Decisions made with the user (record, do not reopen):** Postgres is the store (upstream 17 + pgvector; pgGraph, pgContext, AGE, `pg_trgm` only once measured; the wire is a small contract and the engine sits behind it);
+**Decisions made with the user (record, do not reopen):** Cognee is the memory engine and Postgres is not required (Substrate S-246, S-247, 2026-12-12; this replaced "Postgres is the store"; `WireStore` is gone);
 a cascade is composed in a plain Python profile (trusted host code, never a skill's or System 2's); the outer loop is stages run by any engine (none chosen; Prefect is the first candidate, DBOS the tighter fit); System 1 is a decision model,
 never a chat LLM (the user: chat LLMs "can't compete"; use the local decider when NIM's is unavailable: NIM's `/v1/decisions` rejects every body with 422); the judge is segregated and deterministic and the agent never grades or merges its own change;
 the voice agent and the Mario agent are built by the user and the agent in Substrate, not here; the paper is Cascode with its techniques as parts of one claim (call rate falling as a skill compiles).

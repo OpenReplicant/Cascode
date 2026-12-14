@@ -5,7 +5,7 @@ from .cascade import Cascade, NoTierAnswered, Pass, build as build_cascade
 from .compose import config_hash, describe, first, guard, load_profile
 from .config import Config
 from .situation import Ledger, SituationRouter
-from .store import MemoryStore, StoreError, WireStore
+from .store import MemoryStore
 from .tiers import Abstain, ExactCache, NearestCase
 from .decider import Decision, DeciderError, RecordedDecider, WireDecider, openrouter_decider
 from .encoder import Encoded, StateEncoder
@@ -14,5 +14,5 @@ from .gate import Gate, Verdict
 from .trace import Run, Step
 
 __all__ = ["ESCALATE", "FINISH", "GOAL_REACHED", "NEXT_ACTION", "Action", "ActionSpace", "ActionSpaceError", "Compiled",
-           "Param", "Cascade", "config_hash", "describe", "first", "guard", "load_profile", "NoTierAnswered", "Pass", "Ledger", "SituationRouter", "Abstain", "ExactCache", "NearestCase", "MemoryStore", "StoreError", "WireStore", "build_cascade", "Config", "Decision", "DeciderError", "RecordedDecider", "WireDecider", "openrouter_decider",
+           "Param", "Cascade", "config_hash", "describe", "first", "guard", "load_profile", "NoTierAnswered", "Pass", "Ledger", "SituationRouter", "Abstain", "ExactCache", "NearestCase", "MemoryStore", "build_cascade", "Config", "Decision", "DeciderError", "RecordedDecider", "WireDecider", "openrouter_decider",
            "Encoded", "StateEncoder", "Environment", "Observation", "Result", "Gate", "Verdict", "Run", "Step"]

@@ -1,51 +1,15 @@
-"""Store (core/store.py): MemoryStore is the reference; WireStore speaks graphboard's `/engine/<graph>/v1/<op>` contract
-(shape taken from graphboard's enginewire.py, checked here by a stand-in server, not by importing it). The ledger and the
-cache work the same on either."""
-import json
-
-import httpx
+"""Store (core/store.py): MemoryStore's operations, and the ledger and the cache on a store."""
 import pytest
 
-from cascode.core import ExactCache, Ledger, MemoryStore, Pass, SituationRouter, StoreError, WireStore
+from cascode.core import ExactCache, Ledger, MemoryStore, Pass, SituationRouter
 
 
-def _server(db: MemoryStore, seen: list):
-    """A stand-in for graphboard's route: the documented operations over a MemoryStore."""
-    def handle(request: httpx.Request) -> httpx.Response:
-        op, body = request.url.path.rsplit("/", 1)[1], json.loads(request.content)
-        seen.append((request.url.path, op))
-        if op == "node":
-            return httpx.Response(200, json={"ok": db.put(body["id"], body.get("data", {}))})
-        if op == "get":
-            return httpx.Response(200, json={"ok": db.get(body["id"])})
-        if op == "edge":
-            return httpx.Response(200, json={"ok": db.link(body["source"], body["relation"], body["target"], body.get("fields"))})
-        if op == "count":
-            return httpx.Response(200, json={"ok": db.count(body["source"], body["relation"], body["target"], body["name"], body.get("by", 1))})
-        if op == "neighbours":
-            return httpx.Response(200, json={"ok": db.neighbours(body["id"], body.get("relation"), body.get("back", False))})
-        if op == "ancestors":
-            return httpx.Response(200, json={"ok": db.ancestors(body["id"], body["relation"], body.get("limit", 32))})
-        if op == "vector":
-            return httpx.Response(200, json={"ok": db.vector(body["id"], body["model"], body["vector"])})
-        if op == "nearest":
-            return httpx.Response(200, json={"ok": db.nearest(body["model"], body["vector"], body.get("k", 5))})
-        return httpx.Response(400, text=f"no operation {op}")
-    return handle
+@pytest.fixture
+def store():
+    return MemoryStore()
 
 
-@pytest.fixture(params=["memory", "wire"])
-def store(request):
-    if request.param == "memory":
-        yield MemoryStore()
-        return
-    seen = []
-    s = WireStore("http://gb.test", "ledger", client=httpx.Client(transport=httpx.MockTransport(_server(MemoryStore(), seen))))
-    s.seen = seen
-    yield s
-
-
-def test_the_operations_mean_the_same_on_either_store(store):
+def test_the_operations(store):
     store.put("a", {"x": 1})
     store.put("a", {"y": 2})
     assert store.get("a") == {"x": 1, "y": 2} and store.get("zz") is None
@@ -57,21 +21,6 @@ def test_the_operations_mean_the_same_on_either_store(store):
     store.vector("a", "m/1", [1, 0])
     store.vector("b", "m/1", [0, 1])
     assert [i for i, _ in store.nearest("m/1", [0.9, 0.1], 2)] == ["a", "b"]
-
-
-def test_wire_store_uses_the_documented_path_and_reports_failures():
-    seen = []
-    s = WireStore("http://gb.test/", "ledger", client=httpx.Client(transport=httpx.MockTransport(_server(MemoryStore(), seen))))
-    s.put("a", {})
-    assert seen == [("/engine/ledger/v1/node", "node")]
-    bad = WireStore("http://gb.test", "g", client=httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(400, text="no"))))
-    with pytest.raises(StoreError):
-        bad.get("a")
-
-    def down(request):
-        raise httpx.ConnectError("refused")
-    with pytest.raises(StoreError):
-        WireStore("http://gb.test", "g", client=httpx.Client(transport=httpx.MockTransport(down))).get("a")
 
 
 def test_a_ledger_on_a_store_counts_and_gates_like_one_in_memory(store):
