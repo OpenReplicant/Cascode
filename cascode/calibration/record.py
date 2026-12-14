@@ -13,7 +13,10 @@ read from the environment, never written). `write` signs when the key is set. A 
 names is trusted as named (2026-12-12: a forged calibration.json with thresholds of 0 let System 1 run every risk
 level, and a Morphogen candidate could raise its own decided rate).
 
-Apply: `CalibratedGate` wraps the upstream gate (pinned, not edited). For an action of risk r it maps
+A record may also carry one offset per action (`bias`, fit.fit_bias), fitted when enough labelled decisions carry
+the decider's probabilities and the correct action; the curves are then fitted on the re-picked choices.
+
+Apply: `CalibratedGate` re-picks the action with the record's offsets, if any, then wraps the upstream gate (pinned, not edited). For an action of risk r it maps
 the chosen raw score through r's curve and compares it with r's calibrated threshold, or the host
 threshold when the record has none for r. finish/escalate verdicts pass through unchanged.
 """
@@ -34,7 +37,8 @@ from ..core import Verdict
 from ..core.util import prob
 
 from ..contracts.models import BoundTo, Calibration, RiskCurve, ThresholdChoice
-from .fit import IDENTITY, NEVER, SCORES, Curve, choose_threshold, ece, isotonic, kfold_ece, step_scores, wilson_upper
+from .fit import (IDENTITY, NEVER, SCORES, Curve, apply_bias, choose_threshold, ece, fit_bias, isotonic, kfold_ece,
+                  step_scores, wilson_upper)
 
 MIN_LABELS = 200
 KEY_ENV = "CASCODE_CALIBRATION_KEY"
@@ -93,11 +97,15 @@ def decisions_from_file(path: str | Path, source: str | None = None) -> tuple[li
             sc = d["scores"]
             conf = float(sc["confidence"])
             pch = float(sc.get("p_choice", conf))
-        except (KeyError, TypeError, ValueError) as exc:
+            probs = {str(k): float(v) for k, v in (sc.get("probabilities") or {}).items()}
+            correct, risks = d.get("correct"), d.get("risks") or {}
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
             raise ValueError(f"line {n}: {exc!r}") from exc
         if risk not in RISKS or label not in DECISION_LABELS or src not in LABEL_SOURCES \
-                or not (0.0 <= conf <= 1.0 and 0.0 <= pch <= 1.0) or d.get("split") not in (None, "train", "dev", "heldout"):
-            raise ValueError(f"line {n}: risk, label, label_source, split or a score is out of range")
+                or not (0.0 <= conf <= 1.0 and 0.0 <= pch <= 1.0) or d.get("split") not in (None, "train", "dev", "heldout") \
+                or not all(0.0 <= v <= 1.0 for v in probs.values()) or not isinstance(risks, dict) \
+                or not all(v in RISKS for v in risks.values()) or not (correct is None or isinstance(correct, str)):
+            raise ValueError(f"line {n}: risk, label, label_source, split, a score, correct or risks is out of range")
         parsed.append((d, conf, pch))
         sources.add(src)
     if source is None:
@@ -112,9 +120,13 @@ def decisions_from_file(path: str | Path, source: str | None = None) -> tuple[li
         elif d["label"] == "unknown":
             counts["unknown"] += 1
         else:
-            rows.append({"id": d.get("id"), "group": d.get("group"), "situation": d.get("situation"),
-                         "risk": d["risk"], "wrong": d["label"] == "wrong",
-                         "scores": {"confidence": conf, "p_choice": pch}})
+            row = {"id": d.get("id"), "group": d.get("group"), "situation": d.get("situation"),
+                   "risk": d["risk"], "wrong": d["label"] == "wrong", "scores": {"confidence": conf, "p_choice": pch}}
+            probs = (d["scores"].get("probabilities") or {})
+            if probs and d.get("correct") and d.get("risks"):      # enough to re-pick the action (fit_bias)
+                row.update(probabilities={str(k): float(v) for k, v in probs.items()}, correct=d["correct"],
+                           risks=dict(d["risks"]))
+            rows.append(row)
     counts["rows"], counts["source"] = len(rows), source
     return rows, counts
 
@@ -151,6 +163,7 @@ def held_back_bound(rows: list[dict], score: str, target: float) -> dict:
 def build(rows: list[dict], bound_to: BoundTo, *, targets: dict[str, float] | None = None, source: str = "oracle",
           min_labels: int = MIN_LABELS, folds: int = 5, now: str | None = None) -> Calibration:
     targets = {**DEFAULT_TARGETS, **(targets or {})}
+    rows, bias, bias_n = _rebias(rows, min_labels)
     by_risk: dict[str, list[dict]] = defaultdict(list)
     for r in rows:
         by_risk[r["risk"]].append(r)
@@ -191,9 +204,35 @@ def build(rows: list[dict], bound_to: BoundTo, *, targets: dict[str, float] | No
             "per_risk": {k: c.model_dump() for k, c in per_risk.items()},
             "thresholds": {k: t.model_dump() for k, t in thresholds.items()}, "labels_from": [source],
             "score": score, "score_ece": {k: round(v, 6) for k, v in score_ece.items()}}
+    if bias:                                 # absent otherwise, so a record without one keeps its old id
+        body.update(bias=bias, bias_n=bias_n)
     cid = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
     return Calibration(calibration_id=cid, created_at=now or datetime.now(timezone.utc).isoformat(timespec="seconds"),
                        **body)
+
+
+def _rebias(rows: list[dict], min_labels: int) -> tuple[list[dict], dict | None, int]:
+    """With at least `min_labels` rows that carry the decider's probabilities, the correct action and each action's
+    risk: fit one offset per action (fit.fit_bias), then re-pick every such row's action, so its risk, score and
+    right-or-wrong are the re-picked choice's. A row re-picked to an action with no risk (escalate) is a hand-off, not
+    a decision: it leaves the fit. Other rows pass unchanged. (rows, bias or None, rows the bias was fitted on)"""
+    usable = [r for r in rows if r.get("probabilities") and r.get("correct") and r.get("risks")]
+    if len(usable) < min_labels:
+        return rows, None, 0
+    bias = fit_bias([(r["probabilities"], r["correct"]) for r in usable])
+    if not bias:
+        return rows, None, 0
+    out = []
+    for r in rows:
+        if not (r.get("probabilities") and r.get("correct") and r.get("risks")):
+            out.append(r)
+            continue
+        choice, q, conf = apply_bias(r["probabilities"], bias)
+        if choice not in r["risks"]:
+            continue
+        out.append({**r, "risk": r["risks"][choice], "wrong": choice != r["correct"],
+                    "scores": {"confidence": conf, "p_choice": q[choice]}})
+    return out, bias, len(usable)
 
 
 def _key(key: str | bytes | None = None) -> bytes | None:
@@ -284,6 +323,11 @@ class CalibratedGate:
         return self.gate
 
     def judge(self, answers: dict, compiled: Compiled, space: ActionSpace) -> Verdict:
+        na = answers.get(NEXT_ACTION) or {}
+        bias = getattr(self.cal, "bias", None)
+        if bias and na.get("probabilities"):      # re-pick first (a copy: the trace keeps the decider's own)
+            choice, q, conf = apply_bias({k: prob(p) for k, p in na["probabilities"].items()}, bias)
+            answers = {**answers, NEXT_ACTION: {**na, "choice": choice, "probabilities": q, "confidence": conf}}
         v = self.gate.judge(answers, compiled, space)
         v.calibrated = {}                    # key -> calibrated value, for the trace's judgments
         if v.kind not in ("run", "refused") or v.action in (FINISH, ESCALATE) or v.action not in space.actions \

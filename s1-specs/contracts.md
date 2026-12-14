@@ -393,6 +393,9 @@ Calibration:
   thresholds:                          # chosen from local data; the host may override
     read|write|destructive|finish: {value: number, target_error: number, coverage: number, error_upper95: number}
   labels_from: array<oracle|replay|human|s2_audit>
+  score: confidence | p_choice         # the raw score the curves apply to (open question 1)
+  bias: object<action, number> | null  # offsets added to next_action's log-probabilities before the argmax; the
+  bias_n: int | null                   #   curves were fitted on the re-picked choices (2026-12-14, harness-spec Changes)
 ```
 
 ### 5.2 Ledger line [P] (`system1/ledger.jsonl`)

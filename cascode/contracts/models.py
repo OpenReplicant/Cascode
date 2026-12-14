@@ -454,6 +454,10 @@ class Calibration(_Model):
     # lower held-out ECE; score_ece records both
     score: Literal["confidence", "p_choice"] = "confidence"
     score_ece: Optional[dict[Literal["confidence", "p_choice"], float]] = None
+    # one offset per action, added to the decider's log-probabilities before the argmax (fit.fit_bias); None: the
+    # decider's own choice stands. The curves and thresholds were fitted on the re-picked choices
+    bias: Optional[dict[str, float]] = None
+    bias_n: Optional[int] = None
 
 
 class LedgerLine(_Model):

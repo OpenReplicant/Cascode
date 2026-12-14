@@ -1578,3 +1578,22 @@ System 1.
 - **`refit` over MCP** swaps the skill's service under a lock, and closes the old one only once no tool call is using
   it (the SDK runs sync tools in worker threads).
 - Gate, cascade and cache changes are in modules.md ("Departure (2026-12-12)") and the commits that name the findings.
+
+### Changes on 2026-12-14 (one offset per action: the gate can move the decision boundary)
+
+- **What was missing.** The calibrated gate maps the chosen action's score through a curve and holds it below a
+  threshold; it never changes which action is chosen (`chat_decision.py`: "`choice` becomes the argmax"). Substrate's
+  manager triage (S-263; two actions, reply and work, 387 turns of the owner's prompts labelled by what the session
+  did) showed a decider that ranks well (AUROC 0.80 for work) but picks reply for most work turns: its top choice
+  agreed with the label on 115 of 223 held-out turns.
+- **Built.** `fit.fit_bias`: one offset per action named correct in the labels, added to the log-probabilities, fitted
+  by maximum likelihood (bias-corrected calibration, Alexandari et al. 2020, without the temperature, which the argmax
+  ignores). `record.build` fits it when at least `min_labels` decisions carry the decider's probabilities, the correct
+  action and each action's risk, then fits the curves and thresholds on the re-picked choices (a row re-picked to
+  escalate leaves the fit). `CalibratedGate` re-picks before it judges; the trace keeps the decider's own answer.
+  `cascode serve`'s outcome line now carries those three fields. The record's `bias` is absent without them, so an
+  old record keeps its id.
+- **Measured (Substrate S-263, the zero-shot skill, sessions split by hash).** Offsets fitted on 164 training turns
+  (work +2.1 over reply) raise agreement on the 223 held-out turns from 115 to 164 (74%). The thresholds on the same
+  164 rows auto-run nothing: at 74% the error is far above the read (10%) and write (3%) targets, and the held-back
+  bound says so. The boundary moved; trust still needs more labels or a better skill.
