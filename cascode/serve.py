@@ -170,9 +170,13 @@ class DecisionService:
         action, params = decided if decided else ((s1 or {}).get("action"), (s1 or {}).get("params") or {})
         act = self.space.actions.get(action) if action else None
         self.counts["decided" if decided else "held"] += 1
+        # the decider's own probabilities over the actions (before any calibration offset): a caller that labels
+        # decisions itself, rather than through /v1/s1/outcome, needs them to fit the offsets
+        na = ((s1 or {}).get("answers") or {}).get("next_action") or {}
         return {"episode_id": episode_id, "run_id": run_id, "status": "decided" if decided else "held",
                 "actor": actor, "action": action, "params": params, "risk": act.risk if act else None,
                 "confidence": (s1 or {}).get("weakest"), "threshold": (s1 or {}).get("threshold"),
+                "probabilities": na.get("probabilities"),
                 "reason": trace.get("reason"), "handoff": trace.get("handoff"),
                 "calibration_id": self.cal.calibration_id if self.cal else None}
 

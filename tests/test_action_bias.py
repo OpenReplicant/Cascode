@@ -106,6 +106,7 @@ def test_the_gate_repicks_and_the_outcome_line_carries_what_a_refit_needs(tmp_pa
     probe = svc("probe", None)
     first = probe.decide({"episode_id": "e0", "raw": FACT})
     assert first["action"] == "keep_fact"
+    assert set(first["probabilities"]) >= {"keep_fact", "drop_fact"}     # the decider's own, in the response
     line = probe.outcome({"episode_id": "e0", "label_source": "human", "correct": {"action": "drop_fact", "params": {}}})
     assert line["label"] == "wrong" and line["correct"] == "drop_fact"
     assert set(line["scores"]["probabilities"]) >= {"keep_fact", "drop_fact"}
