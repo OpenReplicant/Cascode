@@ -77,6 +77,12 @@ tr.row{cursor:pointer}tr.row:hover td{background:var(--color-background-secondar
 details{margin-top:12px}summary{cursor:pointer;color:var(--color-text-secondary);font-weight:var(--font-weight-medium)}
 pre{white-space:pre-wrap;word-break:break-word;font-family:var(--font-mono);font-size:var(--font-text-sm-size);background:var(--color-background-secondary);padding:12px 14px;border-radius:var(--border-radius-md);margin:8px 0 0}
 .wide{overflow-x:auto}
+.step{margin-top:14px;padding:14px 16px;border:1px solid var(--color-border-secondary);border-radius:var(--border-radius-lg);max-width:760px}
+.step h3{margin:0 0 8px}
+.probs{display:grid;grid-template-columns:minmax(90px,max-content) 1fr 48px;gap:6px 12px;align-items:center;margin-top:8px}
+.probs .bar{position:relative;overflow:visible}.probs .bar>span{background:var(--color-text-info)}.probs .bar.chosen>span{background:var(--color-text-success)}
+.mark{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--color-text-primary)}
+.why{margin:16px 0 0}.meta{font-size:var(--font-text-sm-size);color:var(--color-text-secondary);margin-top:8px}
 /* a narrow pane (the view beside another): the outcomes column goes (the skill's page has it), the share bar shrinks */
 @media (max-width:600px){#app{padding:16px 16px 24px}.out{display:none}.share{min-width:96px}th,td{padding:10px 8px}}
 </style></head><body>
@@ -186,12 +192,62 @@ function detail(name,description){
       var t=el("table",{},[el("thead",{},el("tr",{},[el("th",{},"Decided by"),el("th",{},"Decision"),el("th",{class:"num"},"Confidence"),el("th",{class:"num"},"Needed"),el("th",{},"Situation")]))]);
       var body=el("tbody",{});t.appendChild(body);
       recent.slice(0,20).forEach(function(d){var choice=d.params&&d.params.choice?" → "+d.params.choice:"";
-        body.appendChild(el("tr",{},[el("td",{},el("span",{class:"who "+(d.actor||"")},WHO[d.actor]||d.actor||"?")),el("td",{},(d.action||"–")+choice),
+        var tr=el("tr",{class:"row",tabindex:"0","aria-label":"Open this decision"});
+        function open(){decisionView(s.skill||name,description,d.episode_id);}
+        tr.addEventListener("click",open);tr.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();open();}});
+        body.appendChild(tr);[el("td",{},el("span",{class:"who "+(d.actor||"")},WHO[d.actor]||d.actor||"?")),el("td",{},(d.action||"–")+choice),
           el("td",{class:"num"},d.confidence==null?"–":Number(d.confidence).toFixed(2)),el("td",{class:"num"},d.threshold==null?"–":Number(d.threshold).toFixed(2)),
-          el("td",{class:"sit"},d.situation||"")]));});
-      kids.push(el("h2",{},"Recent decisions"));kids.push(el("p",{class:"muted small"},"Newest first. System 1 answers when its confidence reaches the needed level."));kids.push(el("div",{class:"wide"},t));}
+          el("td",{class:"sit"},d.situation||"")].forEach(function(c){tr.appendChild(c);});});
+      kids.push(el("h2",{},"Recent decisions"));kids.push(el("p",{class:"muted small"},"Newest first. System 1 answers when its confidence reaches the needed level. Open one to see how it was decided."));kids.push(el("div",{class:"wide"},t));}
     show(el("div",{},kids));
   }).catch(function(e){fail(name,e);});}
+// One decision: its path through the cascade (the `decision` tool reads its trace).
+var VERDICT={run:"decided",refused:"not sure enough, handed on",escalate:"asked for help",hold:"held for you",held:"held for you"};
+var REASON={no_confident_action:"System 1 was not confident enough, so it was handed on.",escalation_requested:"System 1 chose to ask for help.",
+  provider_error:"The decider could not be reached.",environment_terminal:"Decided."};
+var STATUS={completed:"Decided",incomplete:"Handed on",failed:"Failed"};
+function probBar(p,mark,chosen){var b=el("div",{class:"bar"+(chosen?" chosen":"")}),f=el("span",{});f.style.width=Math.round((p||0)*100)+"%";b.appendChild(f);
+  if(mark!=null){var m=el("i",{class:"mark",title:"needed: "+Number(mark).toFixed(2)});m.style.left=Math.round(mark*100)+"%";b.appendChild(m);}return b;}
+// two decimals, or three when two would make a value below the needed level look equal to it
+function num(x,t){if(x==null)return "–";var a=Number(x).toFixed(2);return t!=null&&x<t&&a===Number(t).toFixed(2)?Number(x).toFixed(3):a;}
+function stepCard(x,i){
+  var who=WHO[x.actor]||x.actor||"?",kids=[el("h3",{},["Step "+(i+1)+" · ",el("span",{class:"who "+(x.actor||"")},who)," "+(VERDICT[x.verdict]||x.verdict||"")+(x.action&&x.verdict==="run"?": "+x.action+(x.params&&x.params.choice?" → "+x.params.choice:""):"")])];
+  if(x.confidence!=null||x.threshold!=null){
+    kids.push(el("div",{class:"probs"},[el("span",{class:"small"},"Confidence"),probBar(x.confidence,x.threshold,x.threshold!=null&&x.confidence>=x.threshold),
+      el("span",{class:"small num"},num(x.confidence,x.threshold))]));
+    kids.push(el("p",{class:"meta"},x.threshold==null?"No needed level set for this step.":"The black mark is the confidence needed to act ("+Number(x.threshold).toFixed(2)+")."));}
+  (x.questions||[]).forEach(function(q){
+    var names=Object.keys(q.probabilities||{}).sort(function(a,b){return q.probabilities[b]-q.probabilities[a];});
+    if(!names.length)return;
+    kids.push(el("p",{class:"meta"},"What the decider thought of each choice"+(q.calibrated!=null?" (calibrated confidence "+Number(q.calibrated).toFixed(2)+")":"")+":"));
+    var g=el("div",{class:"probs"});
+    names.forEach(function(n){var lab=el("span",{class:"small",title:(q.meaning||{})[n]||""},n+(n===q.choice?" · its pick":""));
+      [lab,probBar(q.probabilities[n],null,n===q.choice),el("span",{class:"small num"},pct(q.probabilities[n]))].forEach(function(c){g.appendChild(c);});});
+    kids.push(g);});
+  var meta=[];if(x.latency_ms!=null)meta.push(x.latency_ms+" ms");var u=x.usage||{};
+  if(u.input_tokens!=null)meta.push(u.input_tokens+" tokens in"+(u.output_tokens?", "+u.output_tokens+" out":""));if(x.model)meta.push(x.model);
+  if(meta.length)kids.push(el("p",{class:"meta"},meta.join(" · ")));
+  if(x.note)kids.push(el("p",{class:"meta"},x.note));
+  return el("div",{class:"step"},kids);}
+function decisionView(name,description,episode){
+  mode="decision";show(el("p",{class:"muted"},"Loading the decision…"));
+  callTool("decision",{skill:name,episode_id:episode}).then(function(d){
+    var back=el("button",{class:"link",type:"button"},"← "+name);back.addEventListener("click",function(){detail(name,description);});
+    var kids=[back,el("h1",{class:"top"},"How it was decided")];
+    if(d.situation)kids.push(el("p",{class:"lede"},d.situation));
+    var cost=d.cost_usd||{},usd=(cost.s1_usd||0)+(cost.s2_usd||0);
+    kids.push(el("div",{class:"stats"},[stat(STATUS[d.status]||d.status||"?","outcome"),stat(String((d.steps||[]).length),"steps"),
+      stat(d.seconds==null?"–":d.seconds.toFixed(2)+" s","time"),stat(usd?"$"+usd.toPrecision(2):"$0","cost"),
+      stat(d.outcome_recorded?"yes":"not yet","what was right recorded")]));
+    if(d.reason&&d.reason!=="environment_terminal")kids.push(el("p",{class:"why"},REASON[d.reason]||d.reason));
+    if(d.error)kids.push(el("p",{class:"error"},d.error));
+    (d.steps||[]).forEach(function(x,i){kids.push(stepCard(x,i));});
+    (d.handoffs||[]).forEach(function(h){if(h.reason!==d.reason)kids.push(el("p",{class:"meta"},"Handed on after step "+((h.step||0)+1)+": "+(REASON[h.reason]||h.reason)));});
+    var v=d.versions||{},vt=el("table",{},el("tbody",{},[["Calibration",v.calibration_id||"none yet"],["Observer",v.observer],["Skill text",(v.skill_md_sha256||"").slice(0,12)],
+      ["Config version",v.config_version],["Harness",v.harness],["Mode",d.arm],["Episode",d.episode_id]].map(function(r){return el("tr",{},[el("th",{},r[0]),el("td",{},r[1]==null?"–":String(r[1]))]);})));
+    kids.push(el("details",{},[el("summary",{},"What it ran with"),vt]));
+    show(el("div",{},kids));
+  }).catch(function(e){fail("the decision",e);});}
 function load(){if(!shown||mode!=="list")show(el("p",{class:"muted"},"Loading skills…"));callTool("skills").then(listView).catch(function(e){fail("the skills",e);});}
 request("ui/initialize",{protocolVersion:"2026-01-26",appCapabilities:{},clientInfo:{name:"cascode-skills",version:"2"}})
   .then(function(r){applyContext(r&&r.hostContext);notify("ui/notifications/initialized");load();}).catch(function(e){fail("the skills",e);});

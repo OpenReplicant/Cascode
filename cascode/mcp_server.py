@@ -228,6 +228,52 @@ def recent_decisions(state: Path, name: str, limit: int = 10) -> list[dict]:
                     "at": serve.get("received_at"), "outcome_recorded": t.get("run_id") in labelled})
     return out
 
+def decision_detail(state: Path, name: str, episode_id: str) -> dict:
+    """One decision's path through the cascade, from its serve trace: each step (who acted, the verdict, the decider's
+    probability per action, confidence against the needed level), the handoffs and why, and its cost, time, model and
+    versions. Read only; what the person later said was right is not in it (only whether it is recorded)."""
+    from .serve import check_episode_id
+    episode_id = check_episode_id(str(episode_id))
+    tdir = Path(state) / name / "traces"
+    found = []
+    for p in tdir.glob("serve-*.json") if tdir.is_dir() else []:
+        if p.name.endswith(f"-{episode_id}.json"):
+            t = json.loads(p.read_text())
+            if (t.get("serve") or {}).get("episode_id") == episode_id:
+                found.append(t)
+    if len(found) != 1:
+        raise ValueError(f"no decision recorded for episode_id {episode_id!r} in skill {name!r}")
+    t = found[0]
+    serve, versions = t.get("serve") or {}, t.get("versions") or {}
+    dfile = Path(state) / name / "decisions.jsonl"
+    recorded = dfile.is_file() and any(json.loads(line).get("id") == t.get("run_id") for line in open(dfile) if line.strip())
+    steps = []
+    for x in t.get("steps") or []:
+        cal = {j.get("key"): j for j in x.get("judgments") or []}
+        questions = []
+        for k, a in (x.get("answers") or {}).items():
+            q = (x.get("questions") or {}).get(k) or {}
+            questions.append({"key": k, "choice": a.get("choice"), "probabilities": a.get("probabilities") or {},
+                              "confidence": a.get("confidence"), "calibrated": (cal.get(k) or {}).get("calibrated"),
+                              "meaning": q.get("criteria") or {}})
+        steps.append({"actor": x.get("actor"), "verdict": x.get("verdict"), "action": x.get("action"),
+                      "params": x.get("params") or {}, "confidence": x.get("weakest"), "threshold": x.get("threshold"),
+                      "questions": questions, "latency_ms": x.get("latency_ms"), "usage": x.get("usage") or {},
+                      "model": x.get("served_model"), "note": x.get("note") or None,
+                      "result": ((x.get("result") or {}).get("text") or "")[:300]})
+    return {"episode_id": episode_id, "skill": name, "situation": serve.get("situation"), "group": serve.get("group"),
+            "at": serve.get("received_at"), "status": t.get("status"), "reason": t.get("reason"),
+            "error": t.get("error"), "summary": t.get("summary"), "arm": t.get("arm"), "steps": steps,
+            "handoffs": [{"step": h.get("step"), "reason": h.get("reason"), "response_mode": h.get("response_mode")}
+                         for h in t.get("handoffs") or []],
+            "seconds": round(t["finished_at"] - t["started_at"], 3) if t.get("finished_at") and t.get("started_at") else None,
+            "cost_usd": t.get("cost") or {}, "usage": t.get("usage") or {},
+            "versions": {"calibration_id": versions.get("calibration_id"), "observer": versions.get("observer"),
+                         "config_version": versions.get("config_version"), "harness": versions.get("harness"),
+                         "skill_md_sha256": (t.get("skill") or {}).get("skill_md_sha256")},
+            "outcome_recorded": bool(recorded)}
+
+
 SKILLS_VIEW = "ui://cascode/skills"
 _SECRET = re.compile(r"(?i)\b(?:nvapi-|sk-|ghp_|xox[bp]-)[A-Za-z0-9_\-]{8,}|bearer\s+[A-Za-z0-9._\-]{8,}"
                      r"|((?:api[_-]?key|token|secret|password)\s*[=:]\s*)\S+")
@@ -280,6 +326,14 @@ def build_server(h: Harness):
         """One skill in detail: instructions, actions and risks, how often System 1 was right on recorded outcomes,
         calibration. Read-only."""
         return j(h.show(name))
+
+    @apps.tool(resource_uri=SKILLS_VIEW, annotations={"readOnlyHint": True})
+    @_safe
+    def decision(skill: str, episode_id: str) -> str:
+        """One decision in detail (episode_id from recent_decisions): each step through the cascade, who acted and
+        why it was handed on, the decider's probability per action against the needed confidence, time, tokens,
+        cost and the versions it ran with. Read-only."""
+        return j(decision_detail(h.state, skill, episode_id))
 
     mcp = MCPServer("cascode", extensions=[apps])
     _tool = mcp.tool

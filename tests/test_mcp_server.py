@@ -81,7 +81,7 @@ def test_held_says_ask_the_person(harness):
 def test_server_lists_its_tools(harness):
     h = harness("billing", 0.95)
     names = {t.name for t in asyncio.run(build_server(h).list_tools())}
-    assert names == {"skills", "skill", "new_skill", "decide", "record_outcome", "refit", "recent_decisions"}
+    assert names == {"skills", "skill", "decision", "new_skill", "decide", "record_outcome", "refit", "recent_decisions"}
 
 
 def test_a_new_session_can_find_past_decisions_to_record_outcomes(harness):
@@ -173,7 +173,7 @@ def test_views_are_declared_read_and_linked(harness):
         assert body["text"].lstrip().startswith("<!doctype html>") and "tools/call" in body["text"]
         assert "http://" not in body["text"].replace("http://www.w3.org/2000/svg", "")
         tools = {t["name"]: t for t in _rpc(c, hdr, "tools/list")["result"]["tools"]}
-        for n in ("skills", "skill"):
+        for n in ("skills", "skill", "decision"):
             assert tools[n]["_meta"]["ui"]["resourceUri"] == "ui://cascode/skills"
             assert tools[n]["annotations"]["readOnlyHint"]
         assert "ui" not in (tools["decide"].get("_meta") or {})
@@ -227,3 +227,34 @@ def test_refit_keeps_working_when_another_source_labels_the_same_skill(harness, 
     out = h.refit("ticket-routing")
     assert out["refit"] and out["outcomes"]["source"] == "human"
     assert out["outcomes"]["rows"] == 1 and out["outcomes"]["other_source"] == 1
+
+
+def test_one_decision_shows_its_path_through_the_cascade(harness):
+    """The Skills view's drill-down (Substrate S-273): steps, probabilities against the needed level, handoffs."""
+    from cascode.mcp_server import decision_detail
+    h = harness("billing", 0.95)
+    _write_skill(h.skills, "ticket-routing", "Route a support ticket.", "Pick the team.", ACTIONS)
+    h.decide("ticket-routing", "Ticket: charged twice.", options=["billing", "tech"], episode_id="d1")
+    h.outcome("ticket-routing", "d1", action="route", choice="tech")
+    d = decision_detail(h.state, "ticket-routing", "d1")
+    assert d["status"] == "completed" and d["situation"] == "Ticket: charged twice." and d["outcome_recorded"]
+    (step,) = d["steps"]
+    assert step["actor"] == "s1" and step["verdict"] == "run" and step["threshold"] is not None
+    probs = [q["probabilities"] for q in step["questions"] if q["probabilities"]]
+    assert probs and abs(sum(probs[0].values()) - 1) < 1e-6
+    text = json.dumps(d)
+    assert '"label"' not in text and '"correct"' not in text     # what the person said is not in it, only that it is recorded
+    with pytest.raises(ValueError, match="no decision"):
+        decision_detail(h.state, "ticket-routing", "nope")
+    with pytest.raises(ValueError):
+        decision_detail(h.state, "ticket-routing", "../d1")
+
+
+def test_a_held_decision_shows_why_it_was_handed_on(harness):
+    from cascode.mcp_server import decision_detail
+    h = harness("billing", 0.40, s2=ScriptedSystem2(lambda packet, md: {"mode": "nonsense"}))
+    _write_skill(h.skills, "ticket-routing", "Route a support ticket.", "Pick the team.", ACTIONS)
+    h.decide("ticket-routing", "Ticket: ???", options=["billing", "tech"], episode_id="h2")
+    d = decision_detail(h.state, "ticket-routing", "h2")
+    assert d["status"] != "completed" and d["handoffs"] and d["handoffs"][0]["reason"]
+    assert not d["outcome_recorded"]
