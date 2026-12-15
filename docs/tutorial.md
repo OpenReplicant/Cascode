@@ -170,7 +170,7 @@ curl -s localhost:8095/v1/s1/decide -H 'content-type: application/json' -d '{
 ```
 
 The reply says who decided (`s1` or `s2`), the action and its confidence, or `held` when a person should
-decide. The service only decides; your application acts. Post what turned out to be right to `/v1/s1/outcome`.
+decide; `probabilities` is the decision model's own spread over the actions, before any calibration offset. The service only decides; your application acts. Post what turned out to be right to `/v1/s1/outcome`.
 Those outcomes become labels, so a skill in production keeps measuring itself. An agent can do the same over MCP:
 `cascode mcp --skills skills` offers `decide`, `record_outcome` and `refit`.
 
