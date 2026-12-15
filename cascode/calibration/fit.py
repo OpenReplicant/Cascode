@@ -180,3 +180,52 @@ def widest(points: list[tuple[float, bool]], target: float) -> dict | None:
     taken = [r for s, r in points if s >= th.value]
     errors = sum(not r for r in taken)
     return {"at": th.value, "accepted": len(taken), "errors": errors, "upper": wilson_upper(errors, len(taken))}
+
+
+# ---------------------------------------------------------------- per-action bias (the decision boundary)
+# The curve and threshold only decide whether the chosen action runs; they never change which action is chosen. A
+# decision model can rank well and still lean to one action (the manager's triage, Substrate S-263: AUROC 0.80, but it
+# picks "reply" for most turns a person meant as "work"). One offset per action, added to the log-probabilities before
+# the argmax, moves the boundary: fitted by maximum likelihood of the correct action (bias-corrected calibration,
+# Alexandari et al. 2020, without the temperature, which an argmax ignores).
+
+def fit_bias(rows: list[tuple[dict[str, float], str]], *, l2: float = 1e-3, steps: int = 3000) -> dict[str, float]:
+    """Offsets {action: b} from (probabilities, correct action) pairs. Only actions named correct somewhere get an
+    offset (the others, escalate included, stay at 0); the L2 term keeps them finite. Gradient ascent on the mean
+    log-likelihood, which is concave in b."""
+    rows = [(p, y) for p, y in rows if y in p]
+    free = sorted({y for _, y in rows})
+    if len(free) < 2:
+        return {}
+    logs = [{k: math.log(max(float(v), 1e-12)) for k, v in p.items()} for p, _ in rows]
+    b = dict.fromkeys(free, 0.0)
+    n = len(rows)
+    for _ in range(steps):
+        grad = {a: -l2 * b[a] for a in free}
+        for z, (_, y) in zip(logs, rows):
+            q = _softmax({k: v + b.get(k, 0.0) for k, v in z.items()})
+            for a in free:
+                grad[a] += ((a == y) - q.get(a, 0.0)) / n
+        for a in free:
+            b[a] += 1.0 * grad[a]
+        if max(abs(g) for g in grad.values()) < 1e-7:
+            break
+    m = sum(b.values()) / len(b)            # only differences matter among the free actions; centre them
+    return {a: round(v - m, 6) for a, v in b.items()}
+
+
+def apply_bias(probs: dict[str, float], bias: dict[str, float]) -> tuple[str, dict[str, float], float]:
+    """(choice, probabilities, confidence) after the offsets; confidence rescaled like the decider's,
+    (p - 1/n)/(1 - 1/n)."""
+    q = _softmax({k: math.log(max(float(v), 1e-12)) + bias.get(k, 0.0) for k, v in probs.items()})
+    choice = max(q, key=lambda k: (q[k], k))
+    n = len(q)
+    conf = q[choice] if n < 2 else max(0.0, (q[choice] - 1 / n) / (1 - 1 / n))
+    return choice, q, conf
+
+
+def _softmax(z: dict[str, float]) -> dict[str, float]:
+    m = max(z.values())
+    e = {k: math.exp(v - m) for k, v in z.items()}
+    s = sum(e.values())
+    return {k: v / s for k, v in e.items()}

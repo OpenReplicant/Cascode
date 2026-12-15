@@ -179,6 +179,33 @@
  },
  "additionalProperties": false,
  "properties": {
+  "bias": {
+   "anyOf": [
+    {
+     "additionalProperties": {
+      "type": "number"
+     },
+     "type": "object"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Bias"
+  },
+  "bias_n": {
+   "anyOf": [
+    {
+     "type": "integer"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Bias N"
+  },
   "bound_to": {
    "$ref": "#/$defs/BoundTo"
   },

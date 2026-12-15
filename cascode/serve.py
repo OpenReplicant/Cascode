@@ -203,8 +203,12 @@ class DecisionService:
                 raise RequestError(f'give "correct": {{action, params}}, or "label" in {LABELS}')
         act = self.space.actions.get(s1["action"])
         serve = trace.get("serve") or {}
+        na = (s1.get("answers") or {}).get("next_action") or {}
         line = {"id": trace["run_id"], "risk": act.risk if act else "write", "label": label, "label_source": src,
-                "scores": {"confidence": s1["weakest"]}, "group": serve.get("group") or trace["run_id"],
+                "scores": {"confidence": s1["weakest"],
+                           **({"probabilities": na["probabilities"]} if na.get("probabilities") else {})},
+                "correct": (req.get("correct") or {}).get("action") if "correct" in req else None,
+                "risks": {k: a.risk for k, a in self.space.actions.items()}, "group": serve.get("group") or trace["run_id"],
                 "situation": serve.get("situation"), "split": "train",
                 "s1_answer": {"action": s1["action"], "params": s1.get("params") or {}},
                 "calibration_id": (trace.get("versions") or {}).get("calibration_id")}

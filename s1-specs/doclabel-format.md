@@ -21,6 +21,9 @@ cascode calibrate --decisions decisions.jsonl --bound-to bound.json --out calibr
 | `label_source` | yes | `oracle` \| `replay` \| `human` \| `s2_audit` | who labelled it. One source per fit: a file with several sources needs `--source` |
 | `scores.confidence` | yes | number 0-1 | the decision's raw score. For one `choice` question, the server's `confidence` (rescaled `(p - 1/n)/(1 - 1/n)`); for several questions behind one action, the lowest |
 | `scores.p_choice` | no | number 0-1 | the chosen option's probability (`probabilities[choice]`); defaults to `confidence`. The fit keeps whichever of the two has the lower held-out calibration error |
+| `scores.probabilities` | no | object, action → number 0-1 | the decider's probabilities for every option of the `next_action` question, as it returned them. With `correct` and `risks`, the fit may move the decision boundary (below) |
+| `correct` | no | string | the action that was right. `cascode serve` writes it when an outcome gives `"correct"` |
+| `risks` | no | object, action → `read` \| `write` \| `destructive` | each action's risk level, so a re-picked decision is fitted at its new risk |
 | `group` | no, strongly advised | string | what correlated decisions share (document id, episode). Held-back folds are split by group, so one document's decisions never sit on both sides |
 | `split` | no | `train` \| `dev` \| `heldout` | `heldout` lines are skipped and counted, never fitted on |
 | `situation` | no | string | accepted and carried; the per-situation fit (plan §2a) is not built yet |
@@ -40,6 +43,11 @@ The hashes are yours to choose. Hash what would make an old fit wrong if it chan
 descriptions, the model.
 
 Output, `calibration.json` (contracts §5.1):
+- `bias` and `bias_n`, when at least `--min-labels` lines carry `scores.probabilities`, `correct` and `risks`: one offset
+  per action, added to the decider's log-probabilities before the argmax, fitted by maximum likelihood of the correct
+  action. The curves and thresholds below are then fitted on the re-picked choices, and the gate re-picks the same way
+  before it judges. A decider can rank well and still lean to one action; the threshold alone can only hold such a
+  choice, never change it. Without these fields the record has no `bias` and is as before.
 - `per_risk[r]`: an isotonic curve, with its knots, its label count and its held-out ECE.
 - `thresholds[r]`:
   - `value`: the calibrated score at or above which a decision of risk r runs without review;
