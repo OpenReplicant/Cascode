@@ -96,4 +96,5 @@ Acceptance criteria: harness-spec §11, M0 and M1.
 | [feedback.md](feedback.md) | graders, empirical vs preference reward, the adversary (Morphogen) |
 | [architecture.md](architecture.md) | the big picture and the environment declaration |
 | [methodology.md](methodology.md), [prior-art.md](prior-art.md), [doclabel-format.md](doclabel-format.md) | methods, related work, the doclabel format |
+| [context-squashing.md](context-squashing.md) | Proposal [P]: keeping a slow local System 2's context tidy in idle time, the two-cycle voice turn and the interruption flow, as a skill System 1 can learn |
 | [research-world-modeler.md](research-world-modeler.md) | Research direction [R], not core: a recursive graph world model with ontologies and catalogs, as a System 1 provider, memory and workspace |

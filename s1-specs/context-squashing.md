@@ -1,0 +1,147 @@
+# Context squashing for a slow local System 2 [P]
+
+Status: **proposal** (plan.md, "Proposals 2026-12-17" (e)), from the user on a voice call, 2026-12-17: "it's one of
+those things that works on System 2 and can be a learned automation that optimizes." Nothing here is built or decided.
+The research behind it, with the full comparison of prior work, is the Claude Doc "Context management for slow local
+models: an exploration" (2026-12-17, <https://claude.ai/artifact/RdQyvEXavoQbA7iYbMprND>; private to the user).
+
+It fits the current direction (2026-12-17, Substrate S-308; Cascode PR #20): System 2 follows along between cycles,
+a worker's change is provisional until the judge rules, and voice templates are a System 1 tier.
+
+## 1. The problem
+
+On a local model (usually llama.cpp), the cached prompt is reused only up to the first token that changed. An edit
+near the top re-reads everything after it, at hundreds to a few thousand tokens a second on consumer hardware, so a
+16k context can cost seconds to a minute. An agent that talks and works must keep its context tidy (tool output,
+scratch work, stale detail) without ever making the user wait for that re-read. The opening is idle time: while a
+reply is spoken, while the user thinks, and in Cascode while System 1 handles the routine steps, System 2's GPU is
+often free.
+
+The user, 2026-12-17: a Qwen model under Substrate "runs fast enough to do this kind of talking as long as it's not
+thinking"; "if things need to be interrupted mid-turn, then there can be a note that there was an interruption and
+can intelligently return afterwards."
+
+## 2. Layout and cost
+
+System 2's context, top to bottom:
+
+1. **Frozen header:** system prompt, identity, tools, the skill. Never edited in a session (tools are masked, not
+   removed, as Manus does).
+2. **Summary:** the squashed past, rewritten only in batches.
+3. **Notes:** one line per finished step or turn, appended.
+4. **Raw tail:** the current turn with its tool output.
+
+Cost of an edit ≈ tokens after the edit point ÷ prefill rate. Editing the tail is cheap, the summary costs the
+summary and all after it, the header costs everything. Serialisation must be deterministic (key order, whitespace),
+or the cache breaks silently.
+
+## 3. Options
+
+| Option | When | Latency the user sees | Cache invalidated | Quality risk | llama.cpp today |
+|---|---|---|---|---|---|
+| A. Squash at the tail | after each turn, while it is spoken | about none: only the note is prefilled | the last turn, which is at the end anyway | a note written with no hindsight | yes: resend with the turn replaced by its note; the shared prefix is reused |
+| B. Batched squash in idle time | when notes pass a budget | none if done in the gap; a cold re-read of summary + notes if not | summary onward, once per batch | recursive summaries drift | yes, if the squash request is the normal prompt plus an instruction at the end |
+| C. Shadow slot | any time: prefill the squashed context in a second slot, swap when warm | none | none on the live slot | as B | mostly: two slots and `id_slot`, twice the KV memory; slot save and restore |
+| D. Compact the KV itself | any time | seconds | none in text | untested on agents; nothing readable | no: research code |
+
+A first build: A every turn, B past a budget, C only if measurement shows B's cold re-reads reach the user. Raw
+output that may be needed again goes to a file (recall storage), never back into the middle of the context.
+
+The squash request must share the live prompt's prefix: one open repository measured cache hits on compaction rising
+from 10.1% to 99.6%, and time to first token falling from 207 s to 3.1 s, when the compaction request kept the normal
+prefix and appended its instruction.
+
+## 4. The two-cycle voice turn
+
+The user's design (2026-12-17): "we could get the first sentence processed through Kokoro, so there's a response within
+1 second... if it's responding to user input, then thinking mode is off... And then as soon as it's done speaking, it
+can run a second cycle, and thinking can be on."
+
+1. **Reply cycle, thinking off.** Qwen's chat template already supports this: with thinking disabled it prefills an
+   empty think block, so the model starts its answer at once. The first sentence goes to Kokoro as soon as it ends.
+2. **Idle cycle, thinking on**, started when playback ends (or when the reply is fully generated, if the GPU is free
+   while audio plays). One pass does three things: squash the turn (option A, or B past the budget), think about what
+   the user may ask next (sleep-time compute), and leave its conclusions as a note.
+3. **Keep thoughts as notes, not think blocks.** Qwen's template strips reasoning from assistant turns before the latest
+   user message, so anything the idle cycle wants to keep must be written as an ordinary note at the tail. That strip
+   also edits the tail only, so it costs little.
+4. If the user speaks before the idle cycle finishes, it is cancelled or parked (section 5) and the reply cycle runs
+   on the context as it stands.
+
+## 5. Interruption flow
+
+The aim: an interruption costs an append, never a rewrite, and the agent knows exactly what the user heard.
+
+1. **Track word-level playback.** The TTS reports per-word timings (Kokoro-FastAPI's captioned-speech endpoint returns
+   word timestamps with each audio chunk); the player reports the position actually played, not the position sent.
+   Truncation follows playback, since audio buffered but unplayed was never heard.
+2. **Tell real barge-in from backchannel.** "Mm-hmm", "right", a laugh or thinking aloud must not stop the reply.
+   LiveKit's adaptive interruption classifies the incoming audio before stopping, without waiting for a transcript,
+   suppresses it for the first second of agent speech, and drops only the backchannel from the transcript. Locally:
+   a small System 1 classifier on audio or the first words (yield, keep talking, pause briefly), with VAD as the
+   fallback. A short pause that turns out to be a backchannel resumes where it stopped.
+3. **Stop and cancel.** On a real barge-in: stop playback, flush the TTS buffer, cancel the in-flight generation
+   (OpenAI's Realtime API pairs `response.cancel` with this), and cancel or park any idle-cycle work. A squash or shadow
+   prefill that had not finished is discarded; one that had finished may be kept, since the new user message is
+   appended after it.
+4. **Truncate at the last word played.** The assistant turn in context is cut to the words heard. Pipecat commits
+   only the words actually played; OpenAI's `conversation.item.truncate` takes the played duration in milliseconds and
+   deletes the unheard text; LiveKit marks the message as interrupted and can be off by a word or two. The turn is at
+   the tail, so this is cheap.
+5. **Append an interruption marker.** One line after the truncated turn: where speech stopped, what was not said
+   (in a phrase, not the full text), and any tool call that was running. Example:
+   `[interrupted after "the second option costs"; not said: the third option's cost; search for flights still running]`.
+6. **Resume intelligently.** The next reply cycle sees the marker and the user's words, and decides: answer the
+   interruption and drop the rest, answer and offer to finish ("want the third one too?"), or finish the point if the
+   user asked to. A running job reports by appending a note when it lands.
+
+What is new here compared with the voice frameworks: they truncate to what was heard; none records what was left
+undone as state the model can resume from.
+
+## 6. As a Cascode skill
+
+Context management is a set of decisions System 2 makes now and System 1 can learn:
+
+| Decision | Choices | Observed by |
+|---|---|---|
+| squash this turn | keep raw, note, note + file | turn size, tool output size, references in later turns |
+| when to batch | now, wait, during next playback | notes size, idle-gap forecast, prefill rate |
+| inline or delegate | inline, a separate context | expected tokens added vs tokens kept |
+| after barge-in | answer and drop, answer and offer, finish | marker, user words |
+| incoming audio | yield, continue, pause | acoustic features, first words |
+
+System 2 decides first and leaves its choices in the ledger; System 1 is trained on them as cases, the call rate falls
+as the skill compiles. A learned policy is a provisional change, kept only if the judge (Morphogen) passes it on held
+cases: time to first audio, cold re-reads per session, and answer quality on probes that need facts from squashed
+turns. Reward and probe answers never reach the decision (this harness's rule).
+
+## 7. Prior work and what looks new
+
+Each piece exists: MemGPT's queue with a recursive summary and a pressure warning; sleep-time compute and Letta's
+background agents; Manus's append-only layout; llama.cpp's prefix reuse, slots and slot save and restore; SGLang's
+RadixAttention; CacheBlend and KV compaction by attention matching; StreamingLLM; thinking while listening (SHANKS;
+"Can Speech LLMs Think while Listening?"); truncation on interruption in Pipecat, LiveKit and OpenAI Realtime; ACON's
+learned compression. Not found together: speech time as the budget for housekeeping on a local server, squashing at
+the tail as a rule, a shadow slot swapped only when warm, and interruption markers as resumable state.
+
+## 8. Open questions, and the first measurement
+
+- How long are the gaps? Measure prefill rate on the target GPU against seconds of speech per reply; if B fits inside
+  most replies, C is not needed.
+- Does a second llama.cpp slot reuse the frozen header, or prefill it again? Does slot restore work on the current
+  build (one report says it returned no cached tokens; hybrid and recurrent models have open cache bugs)?
+- What should a note keep? Measure with recall probes on squashed turns.
+- How well can a small classifier separate backchannels from barge-in on local audio?
+
+First measurement: a scripted voice session on the user's machine (Qwen on llama.cpp, Kokoro), logging time to first
+audio, prompt tokens processed vs reused per turn, and idle seconds per turn, for no squashing, A, and A + B.
+
+## Sources (read 2026-12-17)
+
+MemGPT (Packer et al., 2023); Sleep-time Compute (Lin et al., 2025); Letta docs, sleep-time agents; Manus, "Context
+Engineering for AI Agents" (2025); cache-alignment-findings (GitHub, 2026); llama.cpp server README and discussion
+#13606; SGLang (Zheng et al., 2023); CacheBlend (Yao et al., 2024); Fast KV Compaction via Attention Matching (Zweiger
+et al., 2026); StreamingLLM (Xiao et al., 2023); SHANKS (Chiang et al., 2025); Can Speech LLMs Think while Listening?
+(Shih et al., 2025); ACON (Kang et al., 2025); Pipecat docs, interruptions; LiveKit docs, adaptive interruption
+handling; OpenAI Realtime API reference (`conversation.item.truncate`, `response.cancel`); Kokoro-FastAPI README;
+Hugging Face, "The 4 Things Qwen-3's Chat Template Teaches Us".
