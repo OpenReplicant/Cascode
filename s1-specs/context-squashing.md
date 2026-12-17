@@ -98,6 +98,21 @@ The aim: an interruption costs an append, never a rewrite, and the agent knows e
 What is new here compared with the voice frameworks: they truncate to what was heard; none records what was left
 undone as state the model can resume from.
 
+## 5a. Voice measures (the user, 2026-12-17) [P]
+
+The local voice system is measured, and each measure is also something System 1 can learn. Tools named here are
+candidates, marked [U] until read and tried.
+
+| Measure | What it is for | How it is measured | What is learned |
+|---|---|---|---|
+| Speaker recognition | answer the user, not the television or someone else in the room; speech from another voice is not a barge-in | an embedding of the speaker checked against the user's enrolled voice (pyannote or SpeechBrain speaker embeddings [U]); false accept and false reject rates | the user's voice profile, updated from confirmed sessions |
+| Word error rate | how well speech-to-text hears this user | word error rate on the user's own corrected transcripts, per session and per word class (names, project terms) | which words are misheard most often |
+| Personal vocabulary | stop mishearing the user's names and terms ("Cascode" heard as "CAS code") | error rate on those words before and after | a word list built from the user's own corrections, given to speech-to-text as a prompt or hotword list (whisper.cpp's initial prompt [U]) and as a correction table after it |
+| Barge-in versus thinking aloud | stop only for a real interruption; keep talking through "mm-hmm", a laugh, or the user musing | precision and recall of stops against the user's labels; false stops per session | the yield, continue or pause classifier of section 5, step 2 |
+
+Corrections are feedback, not decisions: the user's correction of a transcript is an outcome (section 6), and no
+measure's answer reaches the decision it scores.
+
 ## 6. As a Cascode skill
 
 Context management is a set of decisions System 2 makes now and System 1 can learn:
@@ -108,7 +123,8 @@ Context management is a set of decisions System 2 makes now and System 1 can lea
 | when to batch | now, wait, during next playback | notes size, idle-gap forecast, prefill rate |
 | inline or delegate | inline, a separate context | expected tokens added vs tokens kept |
 | after barge-in | answer and drop, answer and offer, finish | marker, user words |
-| incoming audio | yield, continue, pause | acoustic features, first words |
+| incoming audio | yield, continue, pause | acoustic features, first words, speaker match |
+| a heard word | keep, correct from the personal vocabulary | the word, its confidence, the user's past corrections |
 
 System 2 decides first and leaves its choices in the ledger; System 1 is trained on them as cases, the call rate falls
 as the skill compiles. A learned policy is a provisional change, kept only if the judge (Morphogen) passes it on held

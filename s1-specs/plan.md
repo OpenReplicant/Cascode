@@ -1127,6 +1127,8 @@ first version (the launcher of environments, a chat view to the main agent and i
 System 2 and can be a learned automation that optimizes." Keep System 2's context append-only under a frozen header,
 squash each turn into a note while it is still at the tail, batch heavier squashes into idle time (while a reply is
 spoken, or while System 1 runs routine steps), reply with thinking off and think in a second cycle after speaking, and
-on a barge-in truncate at the last word played and append an interruption marker. System 2's choices become cases
+on a barge-in truncate at the last word played and append an interruption marker. The voice system is measured by speaker
+recognition, word error rate, a personal vocabulary learned from the user's corrections, and a classifier for a real
+interruption versus thinking aloud. System 2's choices become cases
 System 1 learns; a learned policy is provisional until the judge passes it. Drafted in
 [context-squashing.md](context-squashing.md) [P].
