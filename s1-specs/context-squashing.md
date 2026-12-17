@@ -144,6 +144,43 @@ so this user's pauses get more patience and a quicker speaker gets less. A learn
 judge passes it on held sessions, scored on cut-offs per hour and mean response delay together, so it cannot win by
 always waiting or always answering. The outcome labels never reach the decision.
 
+## 5c. The context layout as a search space, tested on Qwen (the user, 2026-12-17) [P]
+
+The user: "I think we also need to be using streaming LLM for local models. With a rather large head block that has
+the persistent components of the prompt. And we'll squash the tip." And: "this is kind of another configuration that
+I'm just dreaming up, and I assume it will help, but we really need to test, right?" He said yes to adding it as
+toggles, tested against held-out cases on the Qwen model, with the judge deciding.
+
+The idea: the frozen header of section 2 is made large on purpose and doubles as StreamingLLM's attention sink; the
+middle is a rolling window that may drop the oldest turns; the tip is squashed in chunks rather than every turn, so the
+cache is rebuilt less often. What drops out of the window is gone from context, so anything worth keeping must
+already be in a note, the summary or memory. (The user's related idea, recall and learning hooks before and after each
+System 2 turn with recalled memories appended at the tail so the cache holds, is not yet written up.)
+
+Every default here is a point in a search space (Substrate S-102), so the layout is a set of knobs, each declared with
+its range the way a Morphogen cell declares its parameters:
+
+| Knob | Range to try | Notes |
+|---|---|---|
+| streaming window | off, on | on: keep the head, drop the oldest middle turns when full. The closest built-in is llama.cpp's context shift (`--context-shift`, `n_keep` = head size), which re-positions the kept cache rather than keeping StreamingLLM's original positions [U: whether that matters for Qwen] |
+| head block size | 1k, 2k, 4k, 8k tokens | system prompt, identity, tools, the skill, standing facts; never edited in a session |
+| window size | the context size minus the head, e.g. 8k, 16k, 32k | bounded by KV memory on the user's GPU |
+| squash cadence | every turn (option A), every 2, 4 or 8 turns, or when notes pass 10%, 25% or 50% of the window | chunks trade fewer cache rebuilds for a longer raw tail |
+| squash timing | inline, while speaking (option B), shadow slot (option C) | |
+| reply thinking | off, on | section 4 |
+
+**Metrics, per configuration, on held-out sessions:**
+- **Speed:** time to first audio, prefill seconds per turn, prompt tokens processed versus reused (llama.cpp's
+  timings), cold re-reads per session.
+- **Forgetting:** recall on probe questions about facts from early turns, from squashed turns and from turns that fell
+  out of the window, scored against answers the agent never sees.
+
+**Gate.** A configuration replaces the default only if Morphogen's judge passes it on held-out sessions: faster on
+the speed measures with recall no worse than the baseline by more than a margin the user sets (open). The baseline is
+today's layout (no window, squash every turn). Each run is a fixed scripted session on the user's Qwen model on
+llama.cpp, with seeds, so the judge's A/A check applies: the same configuration twice must not pass. A search over
+these knobs is itself a held-out-set spend, so the judge's verdict budget limits how many configurations are tried.
+
 ## 6. As a Cascode skill
 
 Context management is a set of decisions System 2 makes now and System 1 can learn:
