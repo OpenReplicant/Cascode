@@ -113,6 +113,37 @@ candidates, marked [U] until read and tried.
 Corrections are feedback, not decisions: the user's correction of a transcript is an outcome (section 6), and no
 measure's answer reaches the decision it scores.
 
+## 5b. End of turn: when to answer (the user, 2026-12-17) [P]
+
+The user: "there's probably like a decider model question that could be passed. To say, does this look like a complete
+sentence? Should we trigger a response? Or should we wait for them to finish speaking? And maybe if they don't say
+anything more after a certain amount of time, it falls back on responding."
+
+A pause is not always a turn: in dictation or while thinking, the user pauses mid-thought, and a fixed silence timer
+reads that as "your turn" and cuts in. End of turn is a decision, made on each pause:
+
+1. **Signals.** Pause length so far (from VAD), the transcript of the turn so far, its audio, and the speaker's own
+   history (how long they pause mid-thought).
+2. **The question to the decider.** "Is this turn complete: answer now, or wait?", with its confidence. A small text
+   model on the transcript answers whether the words read as finished (LiveKit's turn detector: a 135M model on the
+   last four turns, about 50 ms on a CPU, which lengthens or shortens the silence timeout; reported 85% fewer
+   unintended interruptions than VAD alone). An audio model hears intonation the words lack (Pipecat's Smart Turn:
+   about 8M parameters on a Whisper Tiny base, 23 languages, BSD-2, run on the whole turn once VAD hears silence).
+   TurnGPT (Ekstedt and Skantze, Findings of EMNLP 2020) showed that a language model's sense of syntactic and
+   pragmatic completeness predicts turn shifts.
+3. **Wait, then fall back.** On "wait", the timeout stretches; if the user stays silent past it, the agent answers
+   anyway (the fallback the user named). The timeout is the decision's abstain branch, not a fixed constant.
+4. **Speculate while waiting.** The reply cycle (section 4) may start on a likely-complete turn and be thrown away if
+   the user goes on, the same rule as the shadow slot: use it only if nothing new arrived.
+
+**What System 1 learns, per speaker.** Each cut-off is a labelled case: the agent answered, and the user kept talking
+(or said "I wasn't done") within a second or two. Each over-long wait is the opposite case: the user stayed silent
+until the fallback, or asked "are you there?". System 2 or the rule above decides at first; the ledger keeps every
+pause with its outcome; System 1 is fitted per speaker (with speaker recognition, section 5a, saying who is speaking),
+so this user's pauses get more patience and a quicker speaker gets less. A learned policy is provisional until the
+judge passes it on held sessions, scored on cut-offs per hour and mean response delay together, so it cannot win by
+always waiting or always answering. The outcome labels never reach the decision.
+
 ## 6. As a Cascode skill
 
 Context management is a set of decisions System 2 makes now and System 1 can learn:
@@ -123,6 +154,7 @@ Context management is a set of decisions System 2 makes now and System 1 can lea
 | when to batch | now, wait, during next playback | notes size, idle-gap forecast, prefill rate |
 | inline or delegate | inline, a separate context | expected tokens added vs tokens kept |
 | after barge-in | answer and drop, answer and offer, finish | marker, user words |
+| a pause | answer now, wait, wait then answer | pause length, transcript completeness, audio, the speaker's history |
 | incoming audio | yield, continue, pause | acoustic features, first words, speaker match |
 | a heard word | keep, correct from the personal vocabulary | the word, its confidence, the user's past corrections |
 
@@ -160,4 +192,5 @@ Engineering for AI Agents" (2025); cache-alignment-findings (GitHub, 2026); llam
 et al., 2026); StreamingLLM (Xiao et al., 2023); SHANKS (Chiang et al., 2025); Can Speech LLMs Think while Listening?
 (Shih et al., 2025); ACON (Kang et al., 2025); Pipecat docs, interruptions; LiveKit docs, adaptive interruption
 handling; OpenAI Realtime API reference (`conversation.item.truncate`, `response.cancel`); Kokoro-FastAPI README;
-Hugging Face, "The 4 Things Qwen-3's Chat Template Teaches Us".
+Hugging Face, "The 4 Things Qwen-3's Chat Template Teaches Us"; LiveKit blog, "Using a transformer to improve end of
+turn detection"; pipecat-ai/smart-turn README; TurnGPT (Ekstedt and Skantze, 2020).

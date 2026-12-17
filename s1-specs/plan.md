@@ -1129,6 +1129,8 @@ squash each turn into a note while it is still at the tail, batch heavier squash
 spoken, or while System 1 runs routine steps), reply with thinking off and think in a second cycle after speaking, and
 on a barge-in truncate at the last word played and append an interruption marker. The voice system is measured by speaker
 recognition, word error rate, a personal vocabulary learned from the user's corrections, and a classifier for a real
-interruption versus thinking aloud. System 2's choices become cases
+interruption versus thinking aloud. End of turn is a decision too: a small decider asks whether
+the turn is complete, waits if not, falls back to answering after a silence, and learns each speaker's pauses from
+the times it cut them off. System 2's choices become cases
 System 1 learns; a learned policy is provisional until the judge passes it. Drafted in
 [context-squashing.md](context-squashing.md) [P].
