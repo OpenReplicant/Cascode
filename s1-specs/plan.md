@@ -1120,3 +1120,13 @@ skills. The contract belongs in Cascode's spec; the view runtime in Substrate or
 candidate packaging [U].
 The contract is drafted in [environment-views.md](environment-views.md) [P] (2026-12-11); Substrate's desktop has a
 first version (the launcher of environments, a chat view to the main agent and its sub-agents) on its main.
+
+## Proposals 2026-12-17 (from the user; proposals only, nothing built)
+
+**(e) Context squashing for a slow local System 2.** The user, on a voice call: "it's one of those things that works on
+System 2 and can be a learned automation that optimizes." Keep System 2's context append-only under a frozen header,
+squash each turn into a note while it is still at the tail, batch heavier squashes into idle time (while a reply is
+spoken, or while System 1 runs routine steps), reply with thinking off and think in a second cycle after speaking, and
+on a barge-in truncate at the last word played and append an interruption marker. System 2's choices become cases
+System 1 learns; a learned policy is provisional until the judge passes it. Drafted in
+[context-squashing.md](context-squashing.md) [P].
