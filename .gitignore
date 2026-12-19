@@ -6,3 +6,8 @@ runs/
 .pytest_cache/
 morphogen.local.yaml
 .~lock*
+/_build/
+/deps/
+/var/
+erl_crash.dump
+*.ez
