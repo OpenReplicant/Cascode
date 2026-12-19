@@ -38,6 +38,7 @@ defmodule Cascode.System2.Run do
     delegates: %{},
     catalog: [],
     denied: [".env", ".git", ".ssh"],
+    outcomes: false,
     result_chars: 8000,
     context: [],
     steps: 20,
@@ -181,7 +182,18 @@ defmodule Cascode.System2.Run do
 
   defp tools(opts, id) do
     opts
-    |> Map.take([:workspace, :skills, :recall, :note, :delegates, :catalog, :denied, :result_chars, :ledger_path])
+    |> Map.take([
+      :workspace,
+      :skills,
+      :recall,
+      :note,
+      :delegates,
+      :catalog,
+      :denied,
+      :outcomes,
+      :result_chars,
+      :ledger_path
+    ])
     |> Map.put(:start_delegate, &delegate(opts, id, &1, &2, &3, &4))
   end
 

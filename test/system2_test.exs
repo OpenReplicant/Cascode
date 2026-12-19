@@ -205,7 +205,7 @@ defmodule Cascode.System2Test do
     assert result(rest) =~ "THE END\uFFFD"
   end
 
-  test "the ledger tool shows decisions but neither outcomes nor what was taught", ctx do
+  test "the ledger tool shows outcomes and what was taught only when the option is on", ctx do
     {:ok, loop} = Cascode.new(ledger_path: ctx.path, tiers: [])
     {_, loop} = Cascode.decide(loop, %{"order" => "apples"})
     {:ok, loop} = Cascode.outcome(loop, 1, %{"reward" => 1})
@@ -217,6 +217,12 @@ defmodule Cascode.System2Test do
     assert found =~ "apples"
     assert outcome =~ "No entry 2"
     assert taught =~ "No entry 3"
+
+    asks = [%{"words" => "apples"}, %{"words" => "pears"}]
+    {_, _, requests} = decide(ctx, for(a <- asks, do: {"cascode_ledger", a}) ++ ["Done."], outcomes: true)
+    [_, found, taught] = Enum.map(requests, &result/1)
+    assert found =~ ~s|outcome: {"reward":1}|
+    assert taught =~ ~s|"action":"ship"|
   end
 
   test "a gap is filed, and bad arguments and unknown tools get an answer", ctx do

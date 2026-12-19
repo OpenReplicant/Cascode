@@ -17,7 +17,8 @@ defmodule Cascode.System2.Tools do
   advertised list nor the cached start of the prompt, and works with a backend that reads the list once.
 
   Every call is a step in the ledger before its result goes back, and the result ends with `[ledger N]`, the entry that
-  holds its full text. The `ledger` tool does not show outcomes or taught answers, since labels never reach a decision.
+  holds its full text. The `ledger` tool shows outcomes and taught answers only with the option `outcomes: true`: by
+  default no label reaches a decision.
   """
 
   alias Cascode.{JSON, Ledger}
@@ -45,7 +46,8 @@ defmodule Cascode.System2.Tools do
         {"delegate", "Give a sub-agent a task and get its report. It sees only the brief. Agents: #{agents}",
          %{"agent" => %{"type" => "string", "enum" => cfg.delegates |> Map.keys() |> Enum.sort()}, "brief" => string()},
          ["agent", "brief"]},
-      {"ledger", "Look up past decisions by words, or the full text of one entry by seq.",
+      {"ledger",
+       "Look up past decisions by words#{if cfg.outcomes, do: ", with how they came out"}, or one entry's full text by seq.",
        %{
          "words" => string(),
          "seq" => integer("an entry's number"),
@@ -141,12 +143,17 @@ defmodule Cascode.System2.Tools do
 
   defp run("ledger", args, cfg, _ask) do
     words = words(args["words"] || "")
+    entries = visible(cfg)
+    outcomes = for %{"entry" => %{"kind" => "outcome"} = e} <- entries, into: %{}, do: {e["decision"], e["outcome"]}
 
     lines =
-      for %{"seq" => seq, "at" => at, "entry" => %{"kind" => "decision"} = e} <- visible(cfg),
+      for %{"seq" => seq, "at" => at, "entry" => %{"kind" => kind} = e} <- entries,
+          kind in ["decision", "taught"],
           text = JSON.encode!(e),
-          words == [] or Enum.any?(words, &String.contains?(String.downcase(text), &1)),
-          do: "#{seq} #{at} #{String.slice(text, 0, 300)}"
+          words == [] or Enum.any?(words, &String.contains?(String.downcase(text), &1)) do
+        came = if outcomes[seq], do: " outcome: #{outcomes[seq] |> JSON.encode!() |> String.slice(0, 200)}", else: ""
+        "#{seq} #{at} #{String.slice(text, 0, 300)}#{came}"
+      end
 
     {:ok, if(lines == [], do: "No decision matches.", else: lines |> Enum.take(-10) |> Enum.join("\n"))}
   end
@@ -228,7 +235,10 @@ defmodule Cascode.System2.Tools do
     |> Enum.uniq()
   end
 
-  defp visible(cfg), do: Enum.filter(Ledger.read(cfg.ledger_path), &(&1["entry"]["kind"] in @shown))
+  defp visible(cfg) do
+    shown = if cfg.outcomes, do: ["outcome", "taught" | @shown], else: @shown
+    Enum.filter(Ledger.read(cfg.ledger_path), &(&1["entry"]["kind"] in shown))
+  end
 
   # A path stays inside its folder: no "..", no absolute path, no symlink on the way, and no denied name.
   defp locate(path, cfg) do

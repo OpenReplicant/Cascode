@@ -19,6 +19,8 @@ defmodule Cascode.Tier.System2 do
   - `:backend`, `{module, opts}`, default `{Cascode.System2.OpenCode, []}`;
   - `:prompt` (the system prompt, in place of the default), `:skills` (a folder of skills, listed by description);
   - `:workspace` (a folder `read` may read), `:denied` (starts of names it may not, default `.env`, `.git`, `.ssh`);
+  - `:outcomes` (default `false`): whether the `ledger` tool shows how past decisions came out and what was taught. On,
+    System 2 can learn from them, and can copy a graded answer, so leave it off in anything that measures it;
   - `:recall` and `:note`, functions of one string returning `{:ok, text}` or `{:error, text}`;
   - `:delegates`, `%{"researcher" => [description: "...", ...]}`, each with any option here; the gateway, its key, the
     model and the backend are this tier's unless given;
