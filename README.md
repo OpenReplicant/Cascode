@@ -4,25 +4,25 @@
 
 ## The Elixir loop (build step 2)
 
-Cascode is now the cascading agent loop, as an Elixir library any process can embed (`lib/`, `test/`, `mix.exs`):
-an input goes down the System 1 tiers (exact cache, rule match, nearest case, compiled skills), each answering with
-a confidence or abstaining; on abstain it goes to the System 2 tier, one wrapper in front of a swappable backend
-with a small advertised toolset plus `find_tools` and a context-manager hook. Every decision is appended to the
-ledger, and each System 2 answer is also recorded there as a candidate for a new System 1 skill.
+Cascode is now the cascading agent loop, as an Elixir library (`lib/`, `test/`, `mix.exs`): it takes one input and
+returns a decision. The input goes down the tiers (exact cache, rule match, nearest case, abstain), each answering
+with a confidence or abstaining, and every decision, every answer taught to the tiers and every outcome goes into an
+append-only, hash-chained ledger. The loop is a value, not a process: whatever runs it holds and supervises it.
 
 ```sh
 mix test          # offline, no dependencies; Elixir 1.14 / OTP 25 or later
 ```
 
 ```elixir
-children = [{Cascode, name: MyApp.Cascode, ledger_path: "var/ledger.jsonl",
-             system2: {MyBackend, []}, tiers: [{Cascode.Tier.ExactCache, []}, {Cascode.Tier.RuleMatch, rules: rules}]}]
-{:ok, decision} = Cascode.decide(MyApp.Cascode, %{"text" => "refund order 7"})
+{:ok, loop} = Cascode.new(ledger_path: "var/ledger.jsonl")
+{decision, loop} = Cascode.decide(loop, %{"text" => "refund order 7"})
+{:ok, loop} = Cascode.teach(loop, input, %{"action" => "refund", "confidence" => 0.9}, "system2")
 ```
 
-Nearest case and compiled skills are stubs that abstain (build steps 3 and 4); the ACP backend over OpenCode is
-step 5. Running a system on the loop (cells, placement, proxies for components off the BEAM, telemetry intake) is
-Morphogen's, an implementation on Cascode. The Python below stays as the reference for step 3's replay checks.
+`test/replay_test.exs` replays `test/fixtures/python_replay.jsonl`, recorded with this repository's Python
+ExactCache and NearestCase by `scripts/replay/record_python_ledger.py`, and expects the same decision at every step.
+Skills, the System 2 tier and recipes are the next build steps (Substrate `docs/replan-2026-12-18.md`). The Python
+below stays as the reference for replay checks.
 
 A fast **System 1** decision model answers each step of a task; a gate on its calibrated confidence hands the
 steps it is unsure of to a **System 2** LLM. Skills are system1-skills v0 skills: an Agent

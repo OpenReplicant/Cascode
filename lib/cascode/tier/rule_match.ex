@@ -10,7 +10,7 @@ defmodule Cascode.Tier.RuleMatch do
   @behaviour Cascode.Tier
 
   @impl true
-  def init(opts, _instance) do
+  def init(opts, _taught) do
     rules = Keyword.get(opts, :rules, [])
     Enum.each(rules, &check!/1)
     {:ok, rules}

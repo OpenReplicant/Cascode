@@ -13,8 +13,8 @@ defmodule Cascode.MixProject do
     ]
   end
 
-  # a library: nothing starts on its own; a host starts `{Cascode, opts}` in its own supervision tree
-  def application, do: [extra_applications: [:logger]]
+  # a library: nothing starts on its own
+  def application, do: [extra_applications: [:logger, :crypto]]
 
   defp elixirc_paths(:test), do: ["lib", "test/support"]
   defp elixirc_paths(_), do: ["lib"]

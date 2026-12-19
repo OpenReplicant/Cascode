@@ -1,58 +1,86 @@
 defmodule Cascode.RestartTest do
-  @moduledoc "Ledger entries survive a crash of any part of the loop, and of the whole instance."
+  @moduledoc "Ledger entries survive a crash of the process running the loop, and the tiers come back as they were."
   use ExUnit.Case, async: true
-  import Cascode.TestHelpers
   alias Cascode.Ledger
 
   @moduletag :tmp_dir
 
-  defp s2, do: {Cascode.System2.Scripted, reply: %{"action" => "ask"}}
+  defp opts(dir), do: [ledger_path: Path.join(dir, "ledger.jsonl")]
 
-  test "killing any process of the loop restarts it without losing ledger entries", %{tmp_dir: dir} do
-    c = start_cascode(dir, system2: s2(), restart_intensity: {100, 5})
-    processes = for {_, pid, _, _} <- Supervisor.which_children(c), do: pid |> Process.info(:registered_name) |> elem(1)
-    assert length(processes) == 6
+  test "a loop process killed mid-stream loses no acknowledged entry", %{tmp_dir: dir} do
+    test = self()
 
-    for p <- processes do
-      input = %{"case" => "kill #{inspect(p)}"}
-      {:ok, %{"seq" => seq}} = Cascode.decide(c, input)
-      before = Ledger.entries(c)
-      assert List.last(before)["seq"] == seq + 1, "the skill candidate follows its decision"
+    # a process that runs the loop, acknowledging each decision to the test, until it is killed
+    runner =
+      spawn(fn ->
+        {:ok, l} = Cascode.new(opts(dir))
 
-      kill_and_wait(p)
+        Enum.reduce(1..1_000_000, l, fn i, l ->
+          input = %{"n" => i}
+          {:ok, l} = Cascode.teach(l, input, %{"action" => "a#{i}", "confidence" => 0.9}, "system2")
+          {d, l} = Cascode.decide(l, input)
+          send(test, {:acked, d["seq"], d})
+          l
+        end)
+      end)
 
-      after_kill = eventually(fn -> Ledger.entries(c) end)
-      assert Enum.take(after_kill, length(before)) == before, "#{inspect(p)}: entries lost"
-      assert {:ok, %{"tier" => "exact_cache"}} = eventually(fn -> Cascode.decide(c, input) end)
-      assert List.last(Ledger.entries(c))["seq"] == length(before) + 1
+    first = for _ <- 1..50, do: assert_receive({:acked, seq, d}, 2_000) && {seq, d}
+    Process.exit(runner, :kill)
+    acked = collect(first)
+    {last_seq, _} = Enum.max_by(acked, &elem(&1, 0))
+
+    lines = Ledger.read(Path.join(dir, "ledger.jsonl"))
+    assert length(lines) >= last_seq
+    for {seq, d} <- acked, do: assert(Enum.at(lines, seq - 1)["entry"] == Map.delete(d, "seq"))
+
+    # opened again, the chain holds, the sequence carries on, and the cache remembers what it was taught
+    {:ok, l} = Cascode.new(opts(dir))
+    assert {:ok, n} = Ledger.verify(Path.join(dir, "ledger.jsonl"))
+    {d, _} = Cascode.decide(l, %{"n" => 1})
+    assert %{"tier" => "exact_cache", "action" => "a1", "seq" => seq} = d
+    assert seq == n + 1
+  end
+
+  defp collect(acc) do
+    receive do
+      {:acked, seq, d} -> collect([{seq, d} | acc])
+    after
+      100 -> acc
     end
   end
 
-  test "a whole instance that crashes and starts again keeps its ledger and what the cache learnt", %{tmp_dir: dir} do
-    c = start_cascode(dir, system2: s2())
-    {:ok, %{"tier" => "system2"}} = Cascode.decide(c, %{"q" => "1"})
-    before = Ledger.entries(c)
+  test "a line torn by a crash mid-write is cut off and never merges with the next one", %{tmp_dir: dir} do
+    {:ok, l} = Cascode.new(opts(dir))
+    {_, l} = Cascode.decide(l, %{"before" => "tear"})
+    Cascode.close(l)
+    path = Path.join(dir, "ledger.jsonl")
+    before = Ledger.read(path)
+    File.write!(path, ~s({"seq": 2, "entry": {"kind": "to), [:append])
 
-    pid = Process.whereis(c)
-    ref = Process.monitor(pid)
-    Process.exit(pid, :kill)
-    assert_receive {:DOWN, ^ref, :process, ^pid, :killed}
-    # start_supervised restarts it under the test's supervisor
-    eventually(fn -> (p = Process.whereis(c)) && p != pid end)
-
-    assert eventually(fn -> Ledger.entries(c) end) == before
-    assert {:ok, %{"tier" => "exact_cache"}} = eventually(fn -> Cascode.decide(c, %{"q" => "1"}) end)
-    assert Ledger.count(c) == length(before) + 1
+    {:ok, l} = Cascode.new(opts(dir))
+    assert Ledger.read(path) == before
+    {%{"seq" => 2}, l} = Cascode.decide(l, %{"after" => "tear"})
+    Cascode.close(l)
+    assert {:ok, 2} = Ledger.verify(path)
   end
 
-  test "a line torn by a crash mid-write is skipped and never merges with the next one", %{tmp_dir: dir} do
-    c = start_cascode(dir)
-    {:ok, _} = Ledger.append(c, %{"kind" => "before-tear"})
-    before = Ledger.entries(c)
-    File.write!(Path.join(dir, "ledger.jsonl"), ~s({"seq": 99999, "entry": {"kind": "to), [:append])
-    kill_and_wait(Ledger.name(c))
-    assert Ledger.entries(c) == before
-    assert {:ok, 2} = Ledger.append(c, %{"kind" => "after-tear"})
-    assert List.last(Ledger.read(Path.join(dir, "ledger.jsonl")))["entry"] == %{"kind" => "after-tear"}
+  test "an edited, removed or reordered line breaks the chain, and the ledger refuses to open", %{tmp_dir: dir} do
+    path = Path.join(dir, "ledger.jsonl")
+    {:ok, l} = Cascode.new(opts(dir))
+    l = Enum.reduce(1..4, l, fn i, l -> Cascode.decide(l, %{"i" => i}) |> elem(1) end)
+    Cascode.close(l)
+    good = File.read!(path)
+    [a, b, c, d] = String.split(good, "\n", trim: true)
+
+    for {bad, at} <- [
+          {[a, String.replace(b, ~s("i":2), ~s("i":9)), c, d], 2},
+          {[a, c, d], 2},
+          {[a, c, b, d], 2},
+          {[a, b, c, "not json", d], 4}
+        ] do
+      File.write!(path, Enum.join(bad, "\n") <> "\n")
+      assert {:error, {:broken_at, ^at}} = Ledger.verify(path)
+      assert {:error, {:broken_at, ^at}} = Cascode.new(opts(dir))
+    end
   end
 end

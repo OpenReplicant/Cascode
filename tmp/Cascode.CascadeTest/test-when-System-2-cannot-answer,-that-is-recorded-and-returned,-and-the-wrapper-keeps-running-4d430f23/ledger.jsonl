@@ -1,4 +1,0 @@
-{"at":"2026-12-19T01:06:19.682748Z","entry":{"input":{"n":1},"kind":"no_decision","reason":":no_backend"},"seq":1}
-{"at":"2026-12-19T01:06:19.686388Z","entry":{"input":{"n":2},"kind":"no_decision","reason":"{:crashed, {%RuntimeError{message: \"boom\"}, [{Cascode.CascadeTest, :\"-test when System 2 cannot answer, that is recorded and returned, and the wrapper keeps running/1-fun-2-\", 1, [file: 'test/cascade_test.exs', line: 77, error_info: %{module: Exception}]}, {Cascode.System2.Scripted, :run, 2, [file: 'lib/cascode/system2/scripted.ex', line: 10]}, {Cascode.System2, :\"-handle_call/3-fun-0-\", 4, [file: 'lib/cascode/system2.ex', line: 43]}]}}"},"seq":2}
-{"at":"2026-12-19T01:06:19.887371Z","entry":{"input":{"n":2},"kind":"no_decision","reason":":timeout"},"seq":3}
-{"at":"2026-12-19T01:06:19.888613Z","entry":{"input":{"n":2},"kind":"no_decision","reason":"{:bad_reply, {:ok, %{\"no_action\" => 1}}}"},"seq":4}

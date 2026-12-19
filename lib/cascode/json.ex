@@ -63,7 +63,7 @@ defmodule Cascode.JSON do
     end
   end
 
-  defp ws(<<c, rest::binary>>) when c in ' \t\r\n', do: ws(rest)
+  defp ws(<<c, rest::binary>>) when c in [?\s, ?\t, ?\r, ?\n], do: ws(rest)
   defp ws(s), do: s
 
   defp value("null" <> r), do: {nil, r}

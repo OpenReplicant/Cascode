@@ -1,3 +1,0 @@
-{"at":"2026-12-19T01:06:19.890452Z","entry":{"action":"ask","confidence":null,"input":{"intent":"greet"},"kind":"decision","tier":"system2"},"seq":1}
-{"at":"2026-12-19T01:06:19.890804Z","entry":{"action":"ask","decision":1,"input":{"intent":"greet"},"kind":"skill_candidate","steps":[]},"seq":2}
-{"at":"2026-12-19T01:06:19.890974Z","entry":{"action":"ask","confidence":0.85,"input":{"intent":"greet"},"kind":"decision","tier":"exact_cache"},"seq":3}

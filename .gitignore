@@ -11,3 +11,4 @@ morphogen.local.yaml
 /var/
 erl_crash.dump
 *.ez
+/tmp/

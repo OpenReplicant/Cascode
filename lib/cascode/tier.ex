@@ -1,23 +1,24 @@
 defmodule Cascode.Tier do
   @moduledoc """
-  A System 1 tier: given an input it answers with an action and a confidence, or abstains.
+  A tier: given an input it answers with an action and a confidence, or abstains.
 
-  Abstaining is always allowed: it passes the input to the next tier, and past the last one to System 2. A tier is
-  a module with state; `Cascode.Tier.Server` runs it as a process under the instance, one per tier.
+  Abstaining is always allowed and passes the input to the next tier. A tier is a module and its state, held in the
+  loop (`Cascode`):
 
       @behaviour Cascode.Tier
-      def init(opts), do: {:ok, state}
-      def decide(input, state), do: {:answer, "refund", 0.9} | :abstain
-      def learn(input, action, source, state), do: {:ok, state}   # optional
+      def init(opts, taught), do: {:ok, state}       # taught: [{input, answer, source}], oldest first
+      def decide(input, state), do: {:answer, "refund", 0.9}  # or :abstain
+      def learn(input, answer, source, state), do: {:ok, state}   # optional
   """
 
   @type input :: map
-  @type answer :: {:answer, action :: String.t(), confidence :: number | nil} | :abstain
+  @type answer :: %{required(String.t()) => term}
+  @type taught :: [{input, answer, source :: String.t()}]
 
-  @callback init(opts :: keyword, instance :: atom) :: {:ok, state :: term}
-  @callback decide(input, state :: term) :: answer
-  @doc "Told what System 2 (or a person) answered; a tier that learns returns its new state."
-  @callback learn(input, action :: String.t(), source :: String.t(), state :: term) :: {:ok, state :: term}
+  @callback init(opts :: keyword, taught) :: {:ok, state :: term}
+  @callback decide(input, state :: term) :: {:answer, action :: String.t(), confidence :: number | nil} | :abstain
+  @doc "Told an answer (`%{\"action\" => a, \"confidence\" => c}`) taught by `source`; returns the new state."
+  @callback learn(input, answer, source :: String.t(), state :: term) :: {:ok, state :: term}
   @optional_callbacks learn: 4
 
   @doc "An input's canonical key: its JSON with sorted keys."
@@ -26,6 +27,15 @@ defmodule Cascode.Tier do
   @doc "A tier's name in the ledger: `Cascode.Tier.ExactCache` is `\"exact_cache\"`."
   def name(module), do: module |> Module.split() |> List.last() |> Macro.underscore()
 
-  @doc false
-  def server_name(instance, module), do: Module.concat([instance, Tier, List.last(Module.split(module))])
+  @doc "A confidence capped at `max`; none stays none."
+  def cap(nil, _max), do: nil
+  def cap(c, max), do: min(c, max)
+
+  @doc "Replays `taught` through `learn/4` of `module`, from `state`."
+  def replay(module, taught, state) do
+    Enum.reduce(taught, state, fn {input, answer, source}, s ->
+      {:ok, s} = module.learn(input, answer, source, s)
+      s
+    end)
+  end
 end
