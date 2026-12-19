@@ -18,7 +18,8 @@ defmodule Cascode do
 
   Ledger entries:
 
-  - `decision`: `input`, `tier`, `action`, `confidence`;
+  - `decision`: `input`, `tier`, `action`, `confidence`, and `by` when the tier says what in it answered (a skill and
+    its version);
   - `taught`: `input`, `answer` (`action`, `confidence`) and `source` (`"system2"` or `"person"`), which tiers that
     learn take in, now and whenever a loop opens the ledger again;
   - `outcome`: `decision` (its seq) and `outcome`, what came of a decision. No tier reads outcomes: reward, labels
@@ -36,8 +37,9 @@ defmodule Cascode do
 
   @doc """
   Opens a loop on a ledger file. Options: `:ledger_path` (required) and `:tiers` (`[{module, opts}]`, in order;
-  default exact cache, rule match, abstain; `Cascode.Tier.NearestCase` joins when given an embedder). Each tier
-  starts from what the ledger says was taught, so a loop opened again after a crash carries on where it was.
+  default exact cache, rule match, abstain; `Cascode.Tier.NearestCase` joins when given an embedder and
+  `Cascode.Tier.Skills` when given skill folders). Each tier starts from what the ledger says was taught, so a loop
+  opened again after a crash carries on where it was.
   """
   @spec new(keyword) :: {:ok, t} | {:error, term}
   def new(opts) do
@@ -62,15 +64,17 @@ defmodule Cascode do
   @doc "Decides one input (a JSON-shaped map with string keys) and records the decision; returns it with its `\"seq\"`."
   @spec decide(t, map) :: {map, t}
   def decide(%__MODULE__{} = loop, input) when is_map(input) do
-    {tier, action, confidence} =
-      Enum.find_value(loop.tiers, {"abstain", nil, nil}, fn {module, state} ->
+    {tier, action, confidence, by} =
+      Enum.find_value(loop.tiers, {"abstain", nil, nil, nil}, fn {module, state} ->
         case module.decide(input, state) do
-          {:answer, action, confidence} -> {Tier.name(module), action, confidence}
+          {:answer, action, confidence} -> {Tier.name(module), action, confidence, nil}
+          {:answer, action, confidence, by} -> {Tier.name(module), action, confidence, by}
           :abstain -> nil
         end
       end)
 
     entry = %{"kind" => "decision", "input" => input, "tier" => tier, "action" => action, "confidence" => confidence}
+    entry = if by, do: Map.put(entry, "by", by), else: entry
     {:ok, seq, ledger} = Ledger.append(loop.ledger, entry)
     {Map.put(entry, "seq", seq), %{loop | ledger: ledger}}
   end

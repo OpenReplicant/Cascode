@@ -1,0 +1,35 @@
+{
+  "tree": {
+    "if": {"any": [
+      {"not": {"field": "fields.goal_order_matches", "eq": true}},
+      {"field": "fields.goal_carrier_listed", "eq": false},
+      {"field": "goal", "matches": "(?i)\\baddress\\b"},
+      {"all": [
+        {"field": "goal", "matches": "(?i)\\bcheapest\\b.*\\bnext morning\\b"},
+        {"field": "fields.cheapest_is_next_morning", "eq": false}
+      ]}
+    ]},
+    "then": {"abstain": true},
+    "else": {
+      "if": {"field": "goal", "matches": "(?i)\\bcancel\\b"},
+      "then": {"action": "cancel_order", "confidence": 0.95},
+      "else": {
+        "if": {"all": [{"field": "goal", "matches": "(?i)\\bgift\\b"}, {"field": "fields.notes", "eq": []}]},
+        "then": {"action": "add_note", "confidence": 0.95},
+        "else": {
+          "if": {"field": "fields.unpicked", "ne": []},
+          "then": {"action": "pick_item", "confidence": 0.95},
+          "else": {
+            "if": {"field": "fields.packed", "eq": false},
+            "then": {"action": "pack", "confidence": 0.95},
+            "else": {
+              "if": {"field": "fields.carrier", "eq": null},
+              "then": {"action": "choose_carrier", "confidence": 0.95},
+              "else": {"action": "ship", "confidence": 0.95}
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -89,6 +89,7 @@ Acceptance criteria: harness-spec §11, M0 and M1.
 | [README.md](README.md) | this overview |
 | [contracts.md](contracts.md) | Observation, Decision, Handoff, Trace, Calibration, Ledger schemas; existing vs added fields |
 | [harness-spec.md](harness-spec.md) | Project B: what exists, architecture, trust, handoff, environments, safety boundary, improvement loop, ladder, experiment, milestones, non-goals |
+| [skill-standard.md](skill-standard.md) | the skill standard v0.1, which the Elixir line loads; it replaces the draft below |
 | [skill-spec.md](skill-spec.md) | Project A: draft v0 of the skill format and the definition of a reflex |
 | [plan.md](plan.md) | the current plan: scope (§0), neighbours, the cascade, feedback, build order, open decisions |
 | [modules.md](modules.md) | the module contracts of `cascode/core/` |
