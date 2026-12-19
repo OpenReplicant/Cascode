@@ -1,5 +1,6 @@
-name: ci
+name: python-reference
 on: [push, pull_request]
+# The Python line, kept as the reference for build step 3's replay checks (Substrate docs/replan-2026-12-18.md).
 jobs:
   test:
     runs-on: ubuntu-latest

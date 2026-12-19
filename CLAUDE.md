@@ -7,6 +7,13 @@ Design lives in `s1-specs/` (README, contracts, harness-spec, skill-spec, resear
 The original design is `s1-specs-bundle.zip`; each spec ends with "Changes" sections recording what
 building and measuring changed. Run instructions and results: `README.md`.
 
+## Re-plan (2026-12-19)
+
+Cascode is being rebuilt as the cascading agent loop in Elixir, a library (`lib/`, `mix test`), under the
+OpenReplicant re-plan (Substrate `docs/replan-2026-12-18.md`, where the build stands: `docs/replan-handoff.md`).
+Pete, 2026-12-19: "cascode is the cascading agent loop"; supervision, placement and proxies are Morphogen's. The
+Python below is the reference for replay checks and is kept at the tag `archive/python-1`.
+
 ## Start here (2026-12-10; read first; the older notes are in `docs/claude-md-history-2026-12-10.md`)
 
 **Aim:** finish Cascode as a harness others can use, then the user dogfoods base Substrate in a fresh copy, talking to a blank agent. **The dogfood is the user's conversation:

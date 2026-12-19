@@ -1,0 +1,23 @@
+name: elixir
+on: [push, pull_request]
+# The Elixir app's offline tests (build step 2 of the re-plan). No test opens a connection beyond 127.0.0.1 and
+# the app has no dependencies, so nothing is fetched at test time.
+jobs:
+  floor:
+    # the versions Ubuntu 24.04 ships (Elixir 1.14.0 on OTP 25.3), the same ones the app is developed on
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq elixir erlang-dev
+      - run: elixir --version
+      - run: mix format --check-formatted
+      - run: MIX_ENV=test mix compile --warnings-as-errors
+      - run: mix test
+  current:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with: {otp-version: "27.3.4", elixir-version: "1.18.4"}
+      - run: MIX_ENV=test mix compile --warnings-as-errors
+      - run: mix test

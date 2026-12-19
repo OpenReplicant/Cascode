@@ -1,0 +1,110 @@
+defmodule Cascode do
+  @moduledoc """
+  Cascode is the cascading agent loop: it takes one input and returns a decision.
+
+  The input goes down the tiers in order (exact cache, rule match, nearest case, abstain by default); each answers
+  with an action and a confidence, or abstains. The first answer is the decision; when every tier abstains, the
+  decision is `"tier" => "abstain"` with no action, which is where the System 2 tier joins (build step 4). Every
+  decision, every answer taught to the tiers and every outcome is appended to the ledger (`Cascode.Ledger`).
+
+  The loop is a value, not a process, so whatever runs it (a cell, a test, a script) holds it and supervises it:
+
+      {:ok, loop} = Cascode.new(ledger_path: "var/ledger.jsonl",
+                                tiers: [{Cascode.Tier.ExactCache, []}, {Cascode.Tier.RuleMatch, rules: rules}])
+      {decision, loop} = Cascode.decide(loop, %{"text" => "refund order 7"})
+      decision["tier"]       # "exact_cache", "rule_match", "nearest_case" or "abstain"
+      {:ok, loop} = Cascode.teach(loop, input, %{"action" => "refund", "confidence" => 0.9}, "system2")
+      {:ok, loop} = Cascode.outcome(loop, decision["seq"], %{"result" => "done"})
+
+  Ledger entries:
+
+  - `decision`: `input`, `tier`, `action`, `confidence`;
+  - `taught`: `input`, `answer` (`action`, `confidence`) and `source` (`"system2"` or `"person"`), which tiers that
+    learn take in, now and whenever a loop opens the ledger again;
+  - `outcome`: `decision` (its seq) and `outcome`, what came of a decision. No tier reads outcomes: reward, labels
+    and expectations never reach a decision.
+  """
+
+  alias Cascode.{Ledger, Tier}
+
+  @enforce_keys [:ledger, :tiers]
+  defstruct [:ledger, :tiers]
+
+  @type t :: %__MODULE__{ledger: Ledger.t(), tiers: [{module, term}]}
+
+  @default_tiers [{Cascode.Tier.ExactCache, []}, {Cascode.Tier.RuleMatch, rules: []}, {Cascode.Tier.Abstain, []}]
+
+  @doc """
+  Opens a loop on a ledger file. Options: `:ledger_path` (required) and `:tiers` (`[{module, opts}]`, in order;
+  default exact cache, rule match, abstain; `Cascode.Tier.NearestCase` joins when given an embedder). Each tier
+  starts from what the ledger says was taught, so a loop opened again after a crash carries on where it was.
+  """
+  @spec new(keyword) :: {:ok, t} | {:error, term}
+  def new(opts) do
+    path = Keyword.fetch!(opts, :ledger_path)
+
+    taught =
+      for %{"entry" => %{"kind" => "taught"} = e} <- Ledger.read(path), do: {e["input"], e["answer"], e["source"]}
+
+    with {:ok, ledger} <- Ledger.open(path) do
+      tiers =
+        for {module, tier_opts} <- Keyword.get(opts, :tiers, @default_tiers) do
+          Code.ensure_loaded!(module)
+          function_exported?(module, :decide, 2) || raise ArgumentError, "#{inspect(module)} is not a Cascode.Tier"
+          {:ok, state} = module.init(tier_opts, taught)
+          {module, state}
+        end
+
+      {:ok, %__MODULE__{ledger: ledger, tiers: tiers}}
+    end
+  end
+
+  @doc "Decides one input (a JSON-shaped map with string keys) and records the decision; returns it with its `\"seq\"`."
+  @spec decide(t, map) :: {map, t}
+  def decide(%__MODULE__{} = loop, input) when is_map(input) do
+    {tier, action, confidence} =
+      Enum.find_value(loop.tiers, {"abstain", nil, nil}, fn {module, state} ->
+        case module.decide(input, state) do
+          {:answer, action, confidence} -> {Tier.name(module), action, confidence}
+          :abstain -> nil
+        end
+      end)
+
+    entry = %{"kind" => "decision", "input" => input, "tier" => tier, "action" => action, "confidence" => confidence}
+    {:ok, seq, ledger} = Ledger.append(loop.ledger, entry)
+    {Map.put(entry, "seq", seq), %{loop | ledger: ledger}}
+  end
+
+  @doc """
+  Teaches the tiers an answer to an input (`%{"action" => a, "confidence" => c}`) from `source` (`"system2"` or
+  `"person"`): records it, then passes it to every tier that learns. A tier keeps only the sources it trusts.
+  """
+  @spec teach(t, map, map, String.t()) :: {:ok, t}
+  def teach(%__MODULE__{} = loop, input, %{"action" => a} = answer, source) when is_binary(a) and is_binary(source) do
+    answer = Map.take(answer, ["action", "confidence"])
+    entry = %{"kind" => "taught", "input" => input, "answer" => answer, "source" => source}
+    {:ok, _, ledger} = Ledger.append(loop.ledger, entry)
+
+    tiers =
+      for {module, state} <- loop.tiers do
+        if function_exported?(module, :learn, 4) do
+          {:ok, state} = module.learn(input, answer, source, state)
+          {module, state}
+        else
+          {module, state}
+        end
+      end
+
+    {:ok, %{loop | ledger: ledger, tiers: tiers}}
+  end
+
+  @doc "Records what came of decision `seq`. Outcomes are for whoever measures the loop; no tier reads them."
+  @spec outcome(t, pos_integer, map) :: {:ok, t}
+  def outcome(%__MODULE__{} = loop, seq, outcome) when is_integer(seq) and is_map(outcome) do
+    {:ok, _, ledger} = Ledger.append(loop.ledger, %{"kind" => "outcome", "decision" => seq, "outcome" => outcome})
+    {:ok, %{loop | ledger: ledger}}
+  end
+
+  @doc "Closes the loop's ledger."
+  def close(%__MODULE__{ledger: ledger}), do: Ledger.close(ledger)
+end

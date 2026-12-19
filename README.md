@@ -2,6 +2,28 @@
 
 > **Being rebuilt in place (2026-12-19).** The OpenReplicant re-plan (Substrate's [docs/replan-2026-12-18.md](https://github.com/OpenReplicant/Substrate/blob/main/docs/replan-2026-12-18.md), recorded as S-312 in its DECISIONS.md; where the build stands: [docs/replan-handoff.md](https://github.com/OpenReplicant/Substrate/blob/main/docs/replan-handoff.md)) makes Cascode the one core: a small Elixir cascading harness where System 2 is any LLM agent behind one wrapper and System 1 is the skills and fast-paths it grows. The Python line this README describes is kept at the tag `archive/python-1`.
 
+## The Elixir loop (build step 2)
+
+Cascode is now the cascading agent loop, as an Elixir library (`lib/`, `test/`, `mix.exs`): it takes one input and
+returns a decision. The input goes down the tiers (exact cache, rule match, nearest case, abstain), each answering
+with a confidence or abstaining, and every decision, every answer taught to the tiers and every outcome goes into an
+append-only, hash-chained ledger. The loop is a value, not a process: whatever runs it holds and supervises it.
+
+```sh
+mix test          # offline, no dependencies; Elixir 1.14 / OTP 25 or later
+```
+
+```elixir
+{:ok, loop} = Cascode.new(ledger_path: "var/ledger.jsonl")
+{decision, loop} = Cascode.decide(loop, %{"text" => "refund order 7"})
+{:ok, loop} = Cascode.teach(loop, input, %{"action" => "refund", "confidence" => 0.9}, "system2")
+```
+
+`test/replay_test.exs` replays `test/fixtures/python_replay.jsonl`, recorded with this repository's Python
+ExactCache and NearestCase by `scripts/replay/record_python_ledger.py`, and expects the same decision at every step.
+Skills, the System 2 tier and recipes are the next build steps (Substrate `docs/replan-2026-12-18.md`). The Python
+below stays as the reference for replay checks.
+
 A fast **System 1** decision model answers each step of a task; a gate on its calibrated confidence hands the
 steps it is unsure of to a **System 2** LLM. Skills are system1-skills v0 skills: an Agent
 Skill (`SKILL.md`) plus `system1.yaml`, with one policy per action and its risk. The harness adds what the standard
