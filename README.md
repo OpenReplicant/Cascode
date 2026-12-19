@@ -10,7 +10,7 @@ with a confidence or abstaining, and every decision, every answer taught to the 
 append-only, hash-chained ledger. The loop is a value, not a process: whatever runs it holds and supervises it.
 
 ```sh
-mix test          # offline, no dependencies; Elixir 1.14 / OTP 25 or later
+mix test          # offline, no dependencies; Elixir 1.18 / OTP 27
 ```
 
 ```elixir
