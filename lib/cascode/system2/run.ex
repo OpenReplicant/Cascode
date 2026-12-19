@@ -18,10 +18,11 @@ defmodule Cascode.System2.Run do
   - `step`, each with its `run`: `"step" => "model"` (the reply, its tool calls and its tokens), `"tool"` (the
     arguments and the full result) and `"backend_tool"` (a tool the backend tried that is not ours);
   - `gap`: what `file_gap` filed;
+  - `blocked`: what a hook refused, and why (`Cascode.Hooks`);
   - `run_end`: why it ended, with its steps, tokens, milliseconds and, when the model has a price, dollars.
   """
 
-  alias Cascode.{ACP, HTTP, JSON, Skill}
+  alias Cascode.{ACP, Hooks, HTTP, JSON, Skill}
   alias Cascode.System2.{Context, Recipes, Reply, Tools}
 
   @defaults [
@@ -54,6 +55,7 @@ defmodule Cascode.System2.Run do
     outcomes: false,
     result_chars: 8000,
     context: [],
+    hooks: [],
     steps: 20,
     tokens: 200_000,
     time: 900_000
@@ -94,7 +96,20 @@ defmodule Cascode.System2.Run do
 
   # what a delegate has from the run that starts it. The gateway, what is private and what is local are not its to set
   defp for_delegate(opts, own) do
-    fixed = [:gateway, :api_key, :private_key, :private, :unmarked, :local, :recipes, :profile, :ledger_path, :folder]
+    fixed = [
+      :gateway,
+      :api_key,
+      :private_key,
+      :private,
+      :unmarked,
+      :local,
+      :recipes,
+      :profile,
+      :ledger_path,
+      :folder,
+      :hooks
+    ]
+
     given = for {k, _} <- own, k in fixed, do: k
     given == [] || raise ArgumentError, "a delegate may not set #{inspect(given)}"
     opts |> Map.take([:model, :backend, :outcomes, :open | fixed]) |> Keyword.new() |> Keyword.merge(own)
@@ -113,8 +128,11 @@ defmodule Cascode.System2.Run do
     entry = %{"kind" => "run", "task" => task, "backend" => inspect(backend), "model" => opts.model, "caps" => caps}
     entry = Map.put(entry, "private", opts.private)
     entry = if opts.class, do: Map.merge(entry, %{"class" => opts.class, "profile" => opts.profile}), else: entry
-    id = record.(Map.merge(entry, about))
+    entry = Map.merge(entry, about)
+    id = record.(entry)
     started = now()
+    {starts, ends} = if entry["parent"], do: {"SubagentStart", "SubagentStop"}, else: {"SessionStart", "SessionEnd"}
+    refused = Hooks.guard(opts.hooks, starts, Map.put(entry, "run", id))
 
     name = "cascode-" <> Base.encode16(:crypto.strong_rand_bytes(8), case: :lower)
     folder = Path.join(opts.folder || System.tmp_dir!(), name)
@@ -126,7 +144,8 @@ defmodule Cascode.System2.Run do
 
     {result, st} =
       try do
-        start(task, opts, tools, %{id: id, home: home, cwd: cwd, deadline: started + opts.time}, record)
+        with {:block, reason} <- refused, do: record.(Map.put(Hooks.blocked(starts, reason), "run", id))
+        start(refused, task, opts, tools, %{id: id, home: home, cwd: cwd, deadline: started + opts.time}, record)
       after
         File.rm_rf(folder)
       end
@@ -134,7 +153,7 @@ defmodule Cascode.System2.Run do
     {status, said} = result
     reason = if status == :ok, do: "done", else: said
 
-    record.(%{
+    ended = %{
       "kind" => "run_end",
       "run" => id,
       "reason" => reason,
@@ -142,12 +161,14 @@ defmodule Cascode.System2.Run do
       "tokens" => st.tokens,
       "cost" => st.cost,
       "ms" => now() - started
-    })
+    }
 
+    record.(ended)
+    Hooks.tell(opts.hooks, ends, Map.put(ended, "private", opts.private))
     {status, said, id}
   end
 
-  defp start(task, opts, tools, run, record) do
+  defp start(refused, task, opts, tools, run, record) do
     prompt = prompt(opts)
     {backend, _} = opts.backend
 
@@ -172,13 +193,15 @@ defmodule Cascode.System2.Run do
       seen: %{}
     }
 
-    if Code.ensure_loaded?(backend) and function_exported?(backend, :run, 2),
-      do: within(st, tools),
-      else: outside(st, tools, run)
+    cond do
+      refused != :ok -> {{:error, "blocked: " <> elem(refused, 1)}, st}
+      Code.ensure_loaded?(backend) and function_exported?(backend, :run, 2) -> within(st, tools, run.id)
+      true -> outside(st, tools, run)
+    end
   end
 
   # the loop in Elixir. The link ends it with the run, and a crash in it is the run's
-  defp within(%{opts: opts} = st, tools) do
+  defp within(%{opts: opts} = st, tools, id) do
     {owner, ref} = {self(), make_ref()}
     {backend, backend_opts} = opts.backend
     ask = fn message -> ask(owner, message) end
@@ -188,7 +211,7 @@ defmodule Cascode.System2.Run do
       prompt: st.prompt,
       model: opts.model,
       tools: for(t <- Tools.list(tools), do: function(t)),
-      ask: &complete(&1, opts, ask),
+      ask: &complete(&1, id, opts, ask),
       call: fn name, arguments -> name |> Tools.call(arguments, tools, ask) |> elem(1) end
     }
 
@@ -236,7 +259,7 @@ defmodule Cascode.System2.Run do
   defp outside(%{opts: opts} = st, tools, run) do
     owner = self()
     token = Base.url_encode64(:crypto.strong_rand_bytes(24), padding: false)
-    {server, port} = HTTP.serve(&serve(&1, &2, token, opts, tools, fn message -> ask(owner, message) end))
+    {server, port} = HTTP.serve(&serve(&1, &2, token, {run.id, opts}, tools, fn message -> ask(owner, message) end))
     url = "http://127.0.0.1:#{port}"
     {backend, backend_opts} = opts.backend
 
@@ -303,8 +326,10 @@ defmodule Cascode.System2.Run do
       :denied,
       :outcomes,
       :result_chars,
-      :ledger_path
+      :ledger_path,
+      :hooks
     ])
+    |> Map.put(:run, id)
     |> Map.merge(sources(opts))
     |> Map.put(:start_delegate, &delegate(opts, id, &1, &2, &3, &4))
   end
@@ -338,19 +363,30 @@ defmodule Cascode.System2.Run do
   ## The model
 
   # one request from a loop in Elixir
-  defp complete(request, opts, ask) do
+  defp complete(request, id, opts, ask) do
     collect = fn
       {:head, status, _}, _ -> {status, []}
       {:data, data}, {status, parts} -> {status, [parts, data]}
     end
 
     with {:ok, body} <- ask.({:turn, request}) do
-      case body |> send_on(opts, collect) |> replied(ask) do
+      case body |> send_on(id, opts, collect) |> replied(id, opts, ask) do
         %{"error" => error} -> {:error, "the model failed: #{error}"}
         reply -> {:ok, reply}
       end
     else
       {:stop, reason} -> {:error, reason}
+    end
+  end
+
+  # the hooks see the request as it will be sent. The turn is counted by now, so a refusal is this turn's reply
+  defp send_on(body, id, opts, fun) do
+    case Hooks.guard(opts.hooks, "PreModelCall", %{"run" => id, "request" => body}) do
+      :ok ->
+        send_on(body, opts, fun)
+
+      {:block, reason} ->
+        {:error, {:blocked, reason}}
     end
   end
 
@@ -364,15 +400,19 @@ defmodule Cascode.System2.Run do
   end
 
   # records what came back, and returns it
-  defp replied(result, ask) do
+  defp replied(result, id, opts, ask) do
     reply =
       case result do
         {:ok, {200, parts}} -> Reply.parse(IO.iodata_to_binary(parts))
         {:ok, {status, parts}} -> %{"error" => "#{status} #{parts |> IO.iodata_to_binary() |> String.slice(0, 500)}"}
+        {:error, {:blocked, reason}} -> %{"error" => "blocked: " <> reason}
         {:error, reason} -> %{"error" => "no answer from the gateway: #{inspect(reason)}"}
       end
 
     ask.({:reply, reply})
+    # after the reply: while one is open, what is to be recorded waits for it
+    with {:error, {:blocked, reason}} <- result, do: ask.({:record, Hooks.blocked("PreModelCall", reason)})
+    Hooks.tell(opts.hooks, "PostModelCall", Map.put(reply, "run", id))
     reply
   end
 
@@ -404,7 +444,7 @@ defmodule Cascode.System2.Run do
     end
   end
 
-  defp chat(request, socket, opts, ask) do
+  defp chat(request, socket, {id, opts}, ask) do
     with {:ok, %{"messages" => [_ | _]} = body} <- JSON.decode(request.body),
          {:ok, body} <- ask.({:turn, body}) do
       pass = fn
@@ -420,15 +460,18 @@ defmodule Cascode.System2.Run do
       # a backend that hangs up ends this process at its next write: its reply still has to be closed
       result =
         try do
-          send_on(body, opts, pass)
+          send_on(body, id, opts, pass)
         catch
           :exit, :normal -> {:error, :the_backend_hung_up}
         end
 
-      replied(result, ask)
+      replied(result, id, opts, ask)
 
-      if match?({:error, _}, result),
-        do: json(socket, 502, %{"error" => %{"message" => "the gateway did not answer"}})
+      case result do
+        {:error, {:blocked, reason}} -> json(socket, 400, %{"error" => %{"message" => "blocked: #{reason}"}})
+        {:error, _} -> json(socket, 502, %{"error" => %{"message" => "the gateway did not answer"}})
+        _ -> :ok
+      end
     else
       {:stop, reason} -> json(socket, 400, %{"error" => %{"message" => "the run has ended: #{reason}"}})
       _ -> json(socket, 400, %{"error" => %{"message" => "not a chat request"}})

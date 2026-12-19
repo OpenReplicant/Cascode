@@ -64,6 +64,16 @@ the model, the cost and the time of each run. **Privacy** is above all of that: 
 request is checked as it leaves, and goes with a second key that the gateway holds to local models too. A task that is
 not private gets no memory, workspace, tool or ledger entry that may hold private data.
 
+**Hooks** (`Cascode.Hooks`) are the places where something else can watch the loop or say no: an input arriving, each
+tier, each run and sub-agent, each call to the model and to a tool, the decision. They have Claude Code's names where it
+has the same one, and fire whichever backend runs. A process that watches gets messages and can stop nothing; a function
+can block, and every block is in the ledger. Neither can change what it sees.
+
+```elixir
+Cascode.new(ledger_path: path, tiers: tiers,
+            hooks: [{:all, watcher}, {"PreToolUse", fn e -> if e["tool"] == "note", do: {:block, "read-only"}, else: :ok end}])
+```
+
 ## The earlier Python version
 
 The Python harness (a fast System 1 decision model gated by calibrated confidence, handing the rest to a System 2 LLM;
