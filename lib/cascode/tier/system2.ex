@@ -7,10 +7,11 @@ defmodule Cascode.Tier.System2 do
        workspace: "path/to/files", skills: "priv/skills", steps: 20, tokens: 200_000, time: 900_000}
 
   With `:actions` (a list of names) the agent must end with one of them and a confidence, and that is the decision;
-  without, the decision is `"reply"` with no confidence. Either way `by` holds the run's entry in the ledger and what the
-  agent said. An answer is also recorded as a `candidate`: something a skill could be made from once it is judged. No
+  without, the decision is `"reply"` with no confidence. Either way `by` holds `run` (the run's entry in the ledger), what
+  the agent said (`text`), the `model`, the `class` and `profile` when there are recipes, and what the decision took,
+  sub-agents included: `steps`, `tokens`, `cost` (`nil` when a model has no price) and `ms`. An answer is also recorded as a `candidate`: something a skill could be made from once it is judged. No
   tier learns from a candidate; `Cascode.teach/4` is how an answer reaches them. A run that fails, passes a cap or ends
-  without a listed action abstains, and its `run_end` says why.
+  without a listed action abstains; `by` holds the same, with the `reason`.
 
   **Private tasks.** A task is private unless its input says `"private" => false`. A private task, and every sub-agent
   it starts, is held to the models of local providers: each call to a model is checked as it leaves, and goes with a
@@ -69,7 +70,7 @@ defmodule Cascode.Tier.System2 do
 
       {:error, reason} ->
         {:ok, _, ledger} = Ledger.append(ledger, %{"kind" => "run_end", "reason" => reason})
-        {:abstain, ledger}
+        {{:abstain, %{"reason" => reason} |> put("class", class)}, ledger}
     end
   end
 
@@ -78,51 +79,69 @@ defmodule Cascode.Tier.System2 do
     owner = self()
     record = fn entry -> Run.ask(owner, {:record, entry}) end
     {pid, ref} = spawn_monitor(fn -> exit({:ran, Run.run(task, opts, %{"input" => input}, record)}) end)
-    {result, ledger} = serve(pid, ref, ledger)
+    {result, ends, ledger} = serve(pid, ref, ledger, [])
+    by = %{"model" => opts.model} |> Map.merge(took(ends)) |> put("class", opts.class)
+    by = if opts.class, do: Map.put(by, "profile", opts.profile), else: by
 
-    with {:ok, text, run} <- result, {:answer, action, confidence} <- answer(text, opts.actions) do
+    with {:ok, text, run} <- result,
+         by = Map.merge(by, %{"run" => run, "text" => text}),
+         {:answer, action, confidence} <- answer(text, opts.actions, by) do
       answer = %{"action" => action, "confidence" => confidence, "text" => text}
 
       {:ok, _, ledger} =
         Ledger.append(ledger, %{"kind" => "candidate", "run" => run, "input" => input, "answer" => answer})
 
-      {{:answer, action, confidence, %{"run" => run, "text" => text}}, ledger}
+      {{:answer, action, confidence, by}, ledger}
     else
-      _ -> {:abstain, ledger}
+      {:error, reason, run} -> {{:abstain, Map.merge(by, %{"run" => run, "reason" => reason})}, ledger}
+      {:crashed, reason} -> {{:abstain, Map.put(by, "reason", reason)}, ledger}
+      {:no_action, by} -> {{:abstain, Map.put(by, "reason", "its answer names no listed action")}, ledger}
     end
   end
 
-  # the run works in its own process; its steps are appended here, by the ledger's one writer
-  defp serve(pid, ref, ledger) do
+  # what the runs of one decision took together. The first to start is the last to end, and its time holds the others'
+  defp took(ends) do
+    sum = fn key -> ends |> Enum.map(&(&1[key] || 0)) |> Enum.sum() end
+    cost = if ends != [] and Enum.all?(ends, & &1["cost"]), do: sum.("cost")
+    ms = if ends != [], do: hd(ends)["ms"]
+    %{"steps" => sum.("steps"), "tokens" => sum.("tokens"), "cost" => cost, "ms" => ms}
+  end
+
+  defp put(map, _key, nil), do: map
+  defp put(map, key, value), do: Map.put(map, key, value)
+
+  # the run works in its own process; its steps are appended here, by the ledger's one writer, which keeps the ends of
+  # the run and its sub-agents, last first
+  defp serve(pid, ref, ledger, ends) do
     receive do
       {:ask, from, {:record, entry}} ->
         {:ok, seq, ledger} = Ledger.append(ledger, entry)
         Run.answer(from, seq)
-        serve(pid, ref, ledger)
+        serve(pid, ref, ledger, if(entry["kind"] == "run_end", do: [entry | ends], else: ends))
 
       {:DOWN, ^ref, _, _, {:ran, result}} ->
-        {result, ledger}
+        {result, ends, ledger}
 
       {:DOWN, ^ref, _, _, reason} ->
         why = "the run crashed: " <> String.slice(Exception.format_exit(reason), 0, 500)
         {:ok, _, ledger} = Ledger.append(ledger, %{"kind" => "run_end", "reason" => why})
-        {:crashed, ledger}
+        {{:crashed, why}, ends, ledger}
     end
   end
 
   defp task(%{"text" => text} = input) when map_size(input) == 1 and is_binary(text), do: text
   defp task(input), do: Cascode.JSON.encode!(input)
 
-  defp answer(_text, nil), do: {:answer, "reply", nil}
+  defp answer(_text, nil, _by), do: {:answer, "reply", nil}
 
-  defp answer(text, actions) do
+  defp answer(text, actions, by) do
     with [_ | _] = found <- Regex.scan(~r/\{[^{}]*"action"[^{}]*\}/, text),
          {:ok, %{"action" => action} = answer} <- found |> List.last() |> hd() |> Cascode.JSON.decode(),
          true <- action in actions do
       c = answer["confidence"]
       {:answer, action, if(is_number(c) and c >= 0 and c <= 1, do: c)}
     else
-      _ -> :no_action
+      _ -> {:no_action, by}
     end
   end
 end

@@ -46,7 +46,9 @@ defmodule Cascode.System2Test do
     {decision, lines, [first, second]} = decide(ctx, replies, [])
 
     assert %{"tier" => "system2", "action" => "reply", "confidence" => nil} = decision
-    assert %{"text" => "The code is 7421.", "run" => 1} = decision["by"]
+    assert %{"text" => "The code is 7421.", "run" => 1, "model" => "m", "steps" => 2, "tokens" => 220} = decision["by"]
+    assert %{"cost" => nil, "ms" => ms} = decision["by"]
+    assert is_integer(ms)
     kinds = for %{"entry" => e} <- lines, do: e["step"] || e["kind"]
     assert kinds == ~w(run model tool model run_end candidate decision)
 
@@ -87,7 +89,8 @@ defmodule Cascode.System2Test do
     assert hd(request["messages"])["content"] =~ "one of: refund, ship"
 
     {decision, lines, _} = decide(ctx, [~s|{"action": "delete", "confidence": 1}|], actions: ["refund", "ship"])
-    assert %{"tier" => "abstain", "action" => nil} = decision
+    assert %{"tier" => "abstain", "action" => nil, "by" => %{"reason" => "its answer names no listed" <> _}} = decision
+    assert decision["by"]["text"] =~ "delete"
     assert length(entries(lines, "candidate")) == 1
   end
 
@@ -100,6 +103,7 @@ defmodule Cascode.System2Test do
     assert List.last(requests)["tool_choice"] == "none"
     assert last(List.last(requests)) =~ "last turn"
     assert List.last(entries(lines, "run_end"))["reason"] =~ "out of steps"
+    assert %{"run" => 1, "reason" => "out of steps" <> _, "steps" => 3, "tokens" => 330} = decision["by"]
 
     {_, lines, requests} = decide(ctx, [again], tokens: 200)
     assert length(requests) == 2
@@ -132,6 +136,7 @@ defmodule Cascode.System2Test do
     {decision, lines, _} = decide(ctx, ["Done."], backend: {OpenCode, cmd: "/no/such/opencode"})
     assert decision["tier"] == "abstain"
     assert List.last(entries(lines, "run_end"))["reason"] =~ "no such program"
+    assert decision["by"]["reason"] =~ "no such program"
   end
 
   test "lines that are not messages are passed over, and a permission is refused", ctx do

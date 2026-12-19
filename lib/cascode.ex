@@ -19,7 +19,7 @@ defmodule Cascode do
   Ledger entries:
 
   - `decision`: `input`, `tier`, `action`, `confidence`, and `by` when the tier says what in it answered (a skill and
-    its version);
+    its version; a run and what it took) or, when every tier abstained, why one did;
   - `run`, `step`, `gap`, `run_end` and `candidate`: what the System 2 tier did before its decision
     (`Cascode.System2.Run`, `Cascode.Tier.System2`);
   - `taught`: `input`, `answer` (`action`, `confidence`) and `source` (`"system2"` or `"person"`), which tiers that
@@ -74,6 +74,7 @@ defmodule Cascode do
         case ask(module, input, state, ledger) do
           {{:answer, action, confidence}, ledger} -> {:halt, {{Tier.name(module), action, confidence, nil}, ledger}}
           {{:answer, action, confidence, by}, ledger} -> {:halt, {{Tier.name(module), action, confidence, by}, ledger}}
+          {{:abstain, by}, ledger} -> {:cont, {put_elem(none, 3, by), ledger}}
           {:abstain, ledger} -> {:cont, {none, ledger}}
         end
       end)

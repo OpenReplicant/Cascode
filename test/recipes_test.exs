@@ -95,7 +95,7 @@ defmodule Cascode.RecipesTest do
 
   test "a task that is not private gets its class's recipe for the profile, and the ledger says which", ctx do
     open = %{"private" => false, "class" => "coding"}
-    {_, entries, [request]} = decide(ctx, ["Done."], [], open)
+    {decision, entries, [request]} = decide(ctx, ["Done."], [], open)
     assert sent([request]) == [{"nim/big", "Bearer any-key"}]
     assert request["temperature"] == 0
     assert tools(request) == ["ledger"]
@@ -104,6 +104,7 @@ defmodule Cascode.RecipesTest do
     assert %{"class" => "coding", "profile" => "best quality", "model" => "nim/big", "private" => false} = hd(entries)
     assert %{"cost" => cost, "tokens" => 110} = Enum.find(entries, &(&1["kind"] == "run_end"))
     assert_in_delta cost, 0.0002, 1.0e-9
+    assert %{"class" => "coding", "profile" => "best quality", "cost" => ^cost, "tokens" => 110} = decision["by"]
 
     for {profile, model} <- @both do
       {_, _, requests} = decide(ctx, ["Done."], [profile: profile], open)
@@ -176,7 +177,20 @@ defmodule Cascode.RecipesTest do
       {decision, entries, requests} = decide(ctx, ["Done."], [], input)
       assert {decision["tier"], requests} == {"abstain", []}
       assert reason(entries) =~ why
+      assert decision["by"]["reason"] =~ why
     end
+  end
+
+  test "a decision says what it took, its sub-agents included", ctx do
+    call = {"cascode_delegate", %{"agent" => "helper", "brief" => "Find the code."}}
+    opts = [delegates: %{"helper" => [class: "quick answer"]}]
+    open = %{"class" => "coding", "private" => false}
+    {decision, entries, _} = decide(ctx, [call, "7421", "It is 7421."], opts, open)
+    [sub, top] = for %{"kind" => "run_end"} = e <- entries, do: e
+    assert {sub["steps"], top["steps"], decision["by"]["steps"]} == {1, 2, 3}
+    assert decision["by"]["tokens"] == sub["tokens"] + top["tokens"]
+    assert_in_delta decision["by"]["cost"], sub["cost"] + top["cost"], 1.0e-9
+    assert decision["by"]["ms"] == top["ms"]
   end
 
   test "a table or an option that would break the limit is refused when the loop starts", ctx do

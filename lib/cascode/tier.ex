@@ -16,11 +16,12 @@ defmodule Cascode.Tier do
   @type taught :: [{input, answer, source :: String.t()}]
 
   @callback init(opts :: keyword, taught) :: {:ok, state :: term}
-  @doc "An answer may add `by`, a map of what in the tier gave it (a skill and its version), for the ledger."
+  @doc "An answer may add `by`, a map of what in the tier gave it (a skill and its version), for the ledger; so may an abstention."
   @callback decide(input, state :: term) ::
               {:answer, action :: String.t(), confidence :: number | nil}
               | {:answer, action :: String.t(), confidence :: number | nil, by :: map}
               | :abstain
+              | {:abstain, by :: map}
   @doc "In place of `decide/2`, for a tier that appends what it does on the way to the ledger; returns the ledger too."
   @callback decide(input, state :: term, Cascode.Ledger.t()) :: {tuple | :abstain, Cascode.Ledger.t()}
   @doc "Told an answer (`%{\"action\" => a, \"confidence\" => c}`) taught by `source`; returns the new state."
