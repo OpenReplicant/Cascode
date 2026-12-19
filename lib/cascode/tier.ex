@@ -16,10 +16,16 @@ defmodule Cascode.Tier do
   @type taught :: [{input, answer, source :: String.t()}]
 
   @callback init(opts :: keyword, taught) :: {:ok, state :: term}
-  @callback decide(input, state :: term) :: {:answer, action :: String.t(), confidence :: number | nil} | :abstain
+  @doc "An answer may add `by`, a map of what in the tier gave it (a skill and its version), for the ledger."
+  @callback decide(input, state :: term) ::
+              {:answer, action :: String.t(), confidence :: number | nil}
+              | {:answer, action :: String.t(), confidence :: number | nil, by :: map}
+              | :abstain
+  @doc "In place of `decide/2`, for a tier that appends what it does on the way to the ledger; returns the ledger too."
+  @callback decide(input, state :: term, Cascode.Ledger.t()) :: {tuple | :abstain, Cascode.Ledger.t()}
   @doc "Told an answer (`%{\"action\" => a, \"confidence\" => c}`) taught by `source`; returns the new state."
   @callback learn(input, answer, source :: String.t(), state :: term) :: {:ok, state :: term}
-  @optional_callbacks learn: 4
+  @optional_callbacks decide: 2, decide: 3, learn: 4
 
   @doc "An input's canonical key: its JSON with sorted keys."
   def key(input), do: Cascode.JSON.encode!(input)

@@ -1,0 +1,12 @@
+{
+  "on": {"field": "env", "in": ["order-desk"]},
+  "when": {"all": [
+    {"field": "fields.order_id", "exists": true},
+    {"field": "fields.status", "in": ["new", "picking", "packed"]}
+  ]},
+  "unless": [
+    {"field": "fields.customs_hold", "exists": true},
+    {"field": "goal", "matches": "(?i)\\b(refund|chargeback|return label|exchange|invoice)\\b"}
+  ],
+  "priority": 10
+}

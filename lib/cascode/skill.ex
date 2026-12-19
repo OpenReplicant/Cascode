@@ -1,0 +1,172 @@
+defmodule Cascode.Skill do
+  @moduledoc """
+  A skill in the skill standard v0.1 (`s1-specs/skill-standard.md`): an Agent Skill, plus an optional `system1/` folder.
+
+      order-desk/
+        SKILL.md
+        system1/
+          manifest.json      the hashes of SKILL.md and of every other file here
+          triggers.json      when the skill applies (Cascode.Triggers)
+          fast_path.json     rules or a tree that decide (Cascode.FastPath)
+          evals/cases.jsonl  inputs and the answers expected of it
+
+  A skill whose files are not the ones its manifest was written for is **stale**: `live/1` refuses it, and so does
+  `Cascode.Tier.Skills`. `load/1` hashes and parses the same bytes, so what was checked is what runs, whatever
+  happens to the files afterwards.
+  """
+
+  @manifest "manifest.json"
+  # the manifest cannot hold its own hash; the other two are a deployment's records
+  @unlisted [@manifest, "calibration.json", "ledger.jsonl"]
+
+  @enforce_keys [:dir, :name, :sha256]
+  defstruct [:dir, :name, :sha256, :triggers, :fast_path, stale: []]
+
+  @typedoc "`sha256` is the manifest's hash, which names this version; nil without `system1/`. `stale` says why it is."
+  @type t :: %__MODULE__{
+          dir: Path.t(),
+          name: String.t(),
+          sha256: String.t() | nil,
+          triggers: map | nil,
+          fast_path: map | nil,
+          stale: [String.t()]
+        }
+
+  @doc "Reads a skill folder. An error means it is not a v0.1 skill; one that is, but has changed, loads as stale."
+  @spec load(Path.t()) :: {:ok, t} | {:error, String.t()}
+  def load(dir) do
+    dir = Path.expand(dir)
+    md = read!(Path.join(dir, "SKILL.md"))
+    files = files(dir)
+    name = name!(md, dir)
+
+    if files == %{} do
+      {:ok, %__MODULE__{dir: dir, name: name, sha256: nil}}
+    else
+      raw = files[@manifest] || raise(ArgumentError, "system1/ has no #{@manifest}")
+      manifest = json!(raw, @manifest)
+
+      unless match?(%{"spec" => "0.1", "skill_md_sha256" => _, "files" => %{}}, manifest),
+        do: raise(ArgumentError, "#{@manifest} needs \"spec\": \"0.1\", \"skill_md_sha256\" and \"files\"")
+
+      triggers = files["triggers.json"] && json!(files["triggers.json"], "triggers.json")
+      fast_path = files["fast_path.json"] && json!(files["fast_path.json"], "fast_path.json")
+      triggers && Cascode.Triggers.check!(triggers)
+      fast_path && Cascode.FastPath.check!(fast_path)
+      if fast_path && !triggers, do: raise(ArgumentError, "a fast path needs triggers.json to say when it applies")
+
+      {:ok,
+       %__MODULE__{
+         dir: dir,
+         name: name,
+         sha256: sha256(raw),
+         triggers: triggers,
+         fast_path: fast_path,
+         stale: stale(manifest, md_sha256(md), Map.drop(files, @unlisted))
+       }}
+    end
+  rescue
+    e in ArgumentError -> {:error, "#{dir}: #{Exception.message(e)}"}
+  end
+
+  @doc "The skill, if it may run live: a stale one may not."
+  @spec live(t) :: {:ok, t} | {:error, {:stale, [String.t()]}}
+  def live(%__MODULE__{stale: []} = skill), do: {:ok, skill}
+  def live(%__MODULE__{stale: reasons}), do: {:error, {:stale, reasons}}
+
+  @doc """
+  Writes the manifest for the files as they are. It says that each of them was reviewed against this SKILL.md, so
+  call it after doing that, never to make a stale skill run.
+  """
+  @spec pin(Path.t()) :: :ok
+  def pin(dir) do
+    md = md_sha256(read!(Path.join(dir, "SKILL.md")))
+    q = &Cascode.JSON.encode!/1
+
+    lines =
+      for {path, bytes} <- dir |> files() |> Map.drop(@unlisted) |> Enum.sort() do
+        "    #{q.(path)}: #{q.(%{"sha256" => sha256(bytes), "derived_from" => md})}"
+      end
+
+    File.write!(Path.join([dir, "system1", @manifest]), """
+    {
+      "spec": "0.1",
+      "skill_md_sha256": #{q.(md)},
+      "files": {
+    #{Enum.join(lines, ",\n")}
+      }
+    }
+    """)
+  end
+
+  @doc """
+  The skill's eval cases: `%{"id" => _, "input" => _, "expect" => _}`. They are for whoever measures the skill;
+  `load/1` leaves them out, so that no tier holds what is expected of it.
+  """
+  @spec cases(t) :: [map]
+  def cases(%__MODULE__{dir: dir}) do
+    case File.read(Path.join([dir, "system1", "evals", "cases.jsonl"])) do
+      {:ok, data} -> for l <- String.split(data, "\n", trim: true), do: Cascode.JSON.decode!(l)
+      {:error, :enoent} -> []
+    end
+  end
+
+  defp stale(manifest, md, files) do
+    listed = manifest["files"]
+
+    changed =
+      for {path, entry} <- Enum.sort(listed) do
+        cond do
+          not is_map_key(files, path) -> "#{path} is missing"
+          not is_map(entry) or entry["sha256"] != sha256(files[path]) -> "#{path} is not the file the manifest lists"
+          entry["derived_from"] != md -> "#{path} was made from another SKILL.md"
+          true -> nil
+        end
+      end
+
+    unlisted = for {path, _} <- Enum.sort(files), not is_map_key(listed, path), do: "#{path} is not in the manifest"
+    skill_md = if manifest["skill_md_sha256"] != md, do: ["SKILL.md has changed"], else: []
+    skill_md ++ Enum.reject(changed, &is_nil/1) ++ unlisted
+  end
+
+  # every file under system1/, by its path there
+  defp files(dir) do
+    root = Path.join(dir, "system1")
+
+    for path <- Path.wildcard(Path.join(escape(root), "**"), match_dot: true), not File.dir?(path), into: %{} do
+      {Path.relative_to(path, root), read!(path)}
+    end
+  end
+
+  defp escape(path), do: String.replace(path, ~r/[\[\]{}*?,\\]/, "\\\\\\0")
+
+  defp read!(path) do
+    case File.read(path) do
+      {:ok, bytes} -> bytes
+      {:error, reason} -> raise ArgumentError, "cannot read #{Path.basename(path)}: #{:file.format_error(reason)}"
+    end
+  end
+
+  defp json!(bytes, file) do
+    case Cascode.JSON.decode(bytes) do
+      {:ok, v} -> v
+      {:error, reason} -> raise ArgumentError, "#{file} is not JSON: #{inspect(reason)}"
+    end
+  end
+
+  # the frontmatter's name must be the folder's. The rest of the frontmatter is YAML, which the Agent Skills
+  # validator (skills-ref) checks and no tier reads.
+  defp name!(md, dir) do
+    with [_, front] <- Regex.run(~r/\A---\r?\n(.*?)\r?\n---/s, md),
+         [_, name] <- Regex.run(~r/^name:[ \t]*["']?([a-z0-9-]+)["']?[ \t]*\r?$/m, front),
+         true <- name == Path.basename(dir) do
+      name
+    else
+      _ -> raise ArgumentError, "SKILL.md needs frontmatter whose name is the folder's"
+    end
+  end
+
+  # line endings do not count in SKILL.md, so a checkout that converts them leaves the skill fresh
+  defp md_sha256(md), do: md |> String.replace("\r\n", "\n") |> String.replace("\r", "\n") |> sha256()
+  defp sha256(bytes), do: :crypto.hash(:sha256, bytes) |> Base.encode16(case: :lower)
+end

@@ -1,0 +1,344 @@
+defmodule Cascode.System2Test do
+  # the System 2 tier against a scripted agent and a scripted model, both on 127.0.0.1
+  use ExUnit.Case, async: true
+
+  alias Cascode.{HTTP, JSON, Ledger, StubBackend, StubGateway}
+  alias Cascode.System2.{Cognee, OpenCode}
+  alias Cascode.Tier.{ExactCache, System2}
+
+  setup do
+    dir = Path.join(System.tmp_dir!(), "system2-#{System.unique_integer([:positive])}")
+    File.mkdir_p!(Path.join(dir, "files"))
+    File.write!(Path.join(dir, "files/a.txt"), "the code is 7421\n")
+    on_exit(fn -> File.rm_rf!(dir) end)
+    %{dir: dir, files: Path.join(dir, "files"), path: Path.join(dir, "ledger.jsonl")}
+  end
+
+  # decides one input with the given model replies; returns the decision, the ledger's entries and the requests
+  defp decide(ctx, replies, opts, input \\ %{"text" => "What is the code in a.txt?"}) do
+    {gateway, requests} = StubGateway.start(replies)
+    {mode, opts} = Keyword.pop(opts, :mode)
+
+    base = [
+      gateway: gateway,
+      model: "m",
+      api_key: "gateway-key",
+      workspace: ctx.files,
+      backend: {StubBackend, mode: mode}
+    ]
+
+    {:ok, loop} = Cascode.new(ledger_path: ctx.path, tiers: [{ExactCache, []}, {System2, Keyword.merge(base, opts)}])
+    {decision, loop} = Cascode.decide(loop, input)
+    Cascode.close(loop)
+    assert {:ok, _} = Ledger.verify(ctx.path)
+    {decision, Ledger.read(ctx.path), requests.()}
+  end
+
+  defp entries(lines, kind), do: for(%{"entry" => %{"kind" => ^kind} = e} <- lines, do: e)
+  defp steps(lines, step), do: for(%{"step" => ^step} = e <- entries(lines, "step"), do: e)
+  defp last(request), do: List.last(request["messages"])["content"]
+  defp result(request), do: Enum.find_value(Enum.reverse(request["messages"]), &(&1["role"] == "tool" && &1["content"]))
+
+  test "a task is finished with its steps, and its answer as a candidate, in the ledger", ctx do
+    replies = [{"cascode_read", %{"path" => "a.txt"}}, "The code is 7421."]
+    {decision, lines, [first, second]} = decide(ctx, replies, [])
+
+    assert %{"tier" => "system2", "action" => "reply", "confidence" => nil} = decision
+    assert %{"text" => "The code is 7421.", "run" => 1} = decision["by"]
+    kinds = for %{"entry" => e} <- lines, do: e["step"] || e["kind"]
+    assert kinds == ~w(run model tool model run_end candidate decision)
+
+    assert [%{"tool" => "read", "ok" => true, "result" => "the code is 7421\n", "run" => 1}] = steps(lines, "tool")
+    assert [%{"reasoning" => "let me think", "tool_calls" => [%{"name" => "cascode_read"}]}, _] = steps(lines, "model")
+    assert [%{"reason" => "done", "steps" => 2, "tokens" => 220}] = entries(lines, "run_end")
+    assert [%{"answer" => %{"action" => "reply", "text" => "The code is 7421."}}] = entries(lines, "candidate")
+
+    # the gateway gets its own key, the loop's prompt and the model's name; the ledger gets no key
+    assert first["key"] == "Bearer gateway-key"
+    assert first["model"] == "m"
+    assert [%{"role" => "system", "content" => "You finish one task" <> _}, %{"role" => "user"}] = first["messages"]
+    refute File.read!(ctx.path) =~ "gateway-key"
+
+    # the next request starts as the first did, its past reasoning gone and the result pointing to the ledger
+    assert Enum.take(second["messages"], 2) == first["messages"]
+    assert second["tools"] == first["tools"]
+    refute JSON.encode!(second["messages"]) =~ "let me think"
+    assert result(second) == "the code is 7421\n\n[ledger 3]"
+    assert last(second) =~ "Goal: What is the code in a.txt?"
+  end
+
+  test "a tool's step comes after the reply that called it, even when the reply is still open", ctx do
+    {_, lines, _} = decide(ctx, [{:slow, {"cascode_read", %{"path" => "a.txt"}}}, "Done."], mode: "eager")
+    assert for(%{"entry" => %{"step" => s}} <- lines, do: s) == ~w(model tool model)
+  end
+
+  test "a candidate teaches nothing until someone does", ctx do
+    {_, _, _} = decide(ctx, ["Done."], [])
+    {:ok, loop} = Cascode.new(ledger_path: ctx.path, tiers: [{ExactCache, []}])
+    assert {%{"tier" => "abstain"}, _} = Cascode.decide(loop, %{"text" => "What is the code in a.txt?"})
+  end
+
+  test "with actions, the answer is one of them or the tier abstains", ctx do
+    said = ~s|It is a refund.\n{"action": "refund", "confidence": 0.8}|
+    {decision, _, [request]} = decide(ctx, [said], actions: ["refund", "ship"])
+    assert %{"action" => "refund", "confidence" => 0.8} = decision
+    assert hd(request["messages"])["content"] =~ "one of: refund, ship"
+
+    {decision, lines, _} = decide(ctx, [~s|{"action": "delete", "confidence": 1}|], actions: ["refund", "ship"])
+    assert %{"tier" => "abstain", "action" => nil} = decision
+    assert length(entries(lines, "candidate")) == 1
+  end
+
+  test "the caps on steps, tokens and time end a run", ctx do
+    again = {"cascode_read", %{"path" => "a.txt"}}
+
+    {decision, lines, requests} = decide(ctx, [again], steps: 3)
+    assert decision["tier"] == "abstain"
+    assert length(requests) == 3
+    assert List.last(requests)["tool_choice"] == "none"
+    assert last(List.last(requests)) =~ "last turn"
+    assert List.last(entries(lines, "run_end"))["reason"] =~ "out of steps"
+
+    {_, lines, requests} = decide(ctx, [again], tokens: 200)
+    assert length(requests) == 2
+    assert List.last(requests)["max_tokens"] == 90
+    assert List.last(entries(lines, "run_end"))["reason"] =~ "out of tokens"
+
+    {_, lines, _} = decide(ctx, [:hang], time: 1500)
+    assert %{"reason" => "out of time" <> _, "ms" => ms} = List.last(entries(lines, "run_end"))
+    assert ms < 5000
+  end
+
+  test "a backend that hangs, exits or speaks another version abstains, and leaves nothing behind", ctx do
+    before = Path.wildcard(Path.join(System.tmp_dir!(), "cascode-*"))
+
+    for {mode, why, opts} <- [
+          {"hang", "out of time", [time: 1500]},
+          {"exit", "exited with status 3", []},
+          {"future", "speaks ACP 2", []}
+        ] do
+      {decision, lines, _} = decide(ctx, ["Done."], [mode: mode] ++ opts)
+      assert decision["tier"] == "abstain"
+      assert List.last(entries(lines, "run_end"))["reason"] =~ why
+    end
+
+    assert Path.wildcard(Path.join(System.tmp_dir!(), "cascode-*")) -- before == []
+  end
+
+  @tag :capture_log
+  test "a missing program is a recorded failure, not a crash of the loop", ctx do
+    {decision, lines, _} = decide(ctx, ["Done."], backend: {OpenCode, cmd: "/no/such/opencode"})
+    assert decision["tier"] == "abstain"
+    assert List.last(entries(lines, "run_end"))["reason"] =~ "no such program"
+  end
+
+  test "lines that are not messages are passed over, and a permission is refused", ctx do
+    assert {%{"action" => "reply"}, _, _} = decide(ctx, ["Done."], mode: "noise")
+    {decision, lines, _} = decide(ctx, ["Done."], mode: "permission")
+    assert decision["action"] == "reply"
+    assert [%{"answer" => "refused", "asked" => %{"title" => "bash"}}] = steps(lines, "permission")
+  end
+
+  test "a gateway error is a step in the ledger", ctx do
+    {decision, lines, _} = decide(ctx, [{:status, 500}], [])
+    assert decision["tier"] == "abstain"
+    assert [%{"error" => "500 no"}] = steps(lines, "model")
+  end
+
+  test "other tools are two steps away, and a guess is told the step", ctx do
+    fetch = %{
+      name: "web_fetch",
+      description: "Fetch a web page and return its text",
+      parameters: %{"type" => "object"},
+      example: %{"url" => "http://example.org"},
+      run: fn %{"url" => url} -> {:ok, "page of " <> url} end
+    }
+
+    use_it = {"cascode_use_tool", %{"name" => "web_fetch", "arguments" => %{"url" => "u"}}}
+
+    replies = [
+      {"web_search", %{"q" => "x"}},
+      use_it,
+      {"cascode_find_tools", %{"query" => "get a page from the web"}},
+      use_it,
+      use_it,
+      "Done."
+    ]
+
+    {_, lines, requests} = decide(ctx, replies, catalog: [fetch])
+    [_, guessed, unloaded, found, used, expired] = Enum.map(requests, &result/1)
+
+    assert guessed =~ ~s|web_search is not loaded. Call find_tools with {"query": "web search"}|
+    assert unloaded =~ ~s|web_fetch is not loaded. Call find_tools|
+    assert found =~ ~s|Example: use_tool {"arguments":{"url":"http://example.org"},"name":"web_fetch"}|
+    assert used =~ "page of u"
+    assert expired =~ "web_fetch is not loaded"
+
+    # the tool the backend refused by itself is in the ledger too
+    assert [%{"tool" => "web_search", "ok" => false}] = steps(lines, "backend_tool")
+    # loading changed nothing the model server has cached
+    assert requests |> Enum.map(& &1["tools"]) |> Enum.uniq() |> length() == 1
+  end
+
+  test "read stays in the workspace", ctx do
+    File.write!(Path.join(ctx.files, ".env"), "SECRET=1")
+    File.ln_s!("/etc", Path.join(ctx.files, "link"))
+    paths = ["../ledger.jsonl", "/etc/hostname", "link/hostname", ".env", "none.txt"]
+    {_, lines, _} = decide(ctx, for(p <- paths, do: {"cascode_read", %{"path" => p}}) ++ ["Done."], [])
+    refused = steps(lines, "tool")
+    assert length(refused) == 5
+    assert Enum.all?(refused, &(&1["ok"] == false))
+    refute JSON.encode!(refused) =~ "SECRET"
+  end
+
+  test "a long result is cut, and its full text comes from the ledger", ctx do
+    File.write!(Path.join(ctx.files, "long.txt"), String.duplicate("x", 5000) <> "THE END" <> <<255>>)
+
+    replies = [
+      {"cascode_read", %{"path" => "long.txt"}},
+      {"cascode_ledger", %{"seq" => 3, "from" => 5000}},
+      "Done."
+    ]
+
+    {_, _, [_, cut, rest]} = decide(ctx, replies, result_chars: 1000)
+    assert result(cut) =~ "[characters 0 to 1000 of 5008]\n[ledger 3]"
+    assert result(rest) =~ "THE END\uFFFD"
+  end
+
+  test "the ledger tool shows outcomes and what was taught only when the option is on", ctx do
+    {:ok, loop} = Cascode.new(ledger_path: ctx.path, tiers: [])
+    {_, loop} = Cascode.decide(loop, %{"order" => "apples"})
+    {:ok, loop} = Cascode.outcome(loop, 1, %{"reward" => 1})
+    {:ok, loop} = Cascode.teach(loop, %{"order" => "pears"}, %{"action" => "ship", "confidence" => 1}, "person")
+    Cascode.close(loop)
+    asks = [%{"words" => "apples"}, %{"seq" => 2}, %{"seq" => 3}]
+    {_, _, requests} = decide(ctx, for(a <- asks, do: {"cascode_ledger", a}) ++ ["Done."], [])
+    [_, found, outcome, taught] = Enum.map(requests, &result/1)
+    assert found =~ "apples"
+    assert outcome =~ "No entry 2"
+    assert taught =~ "No entry 3"
+
+    asks = [%{"words" => "apples"}, %{"words" => "pears"}]
+    {_, _, requests} = decide(ctx, for(a <- asks, do: {"cascode_ledger", a}) ++ ["Done."], outcomes: true)
+    [_, found, taught] = Enum.map(requests, &result/1)
+    assert found =~ ~s|outcome: {"reward":1}|
+    assert taught =~ ~s|"action":"ship"|
+  end
+
+  test "a gap is filed, and bad arguments and unknown tools get an answer", ctx do
+    replies = [
+      {"cascode_file_gap", %{"gap" => "cannot send mail"}},
+      {"cascode_read", %{}},
+      {"cascode_nope", %{}},
+      "Done."
+    ]
+
+    {_, lines, requests} = decide(ctx, replies, [])
+    assert [%{"gap" => "cannot send mail", "run" => 1}] = entries(lines, "gap")
+    assert result(Enum.at(requests, 2)) =~ "read cannot take {}"
+    assert result(Enum.at(requests, 3)) =~ "cascode_nope is not a tool here"
+  end
+
+  test "a sub-agent works in a run of its own and reports back", ctx do
+    replies = [
+      {"cascode_delegate", %{"agent" => "reader", "brief" => "Read a.txt and report the code."}},
+      {"cascode_read", %{"path" => "a.txt"}},
+      "7421",
+      "The code is 7421."
+    ]
+
+    reader = [description: "reads files", workspace: ctx.files, steps: 5]
+    {decision, lines, requests} = decide(ctx, replies, delegates: %{"reader" => reader}, workspace: nil)
+    assert decision["by"]["text"] == "The code is 7421."
+    assert [%{"input" => _}, %{"agent" => "reader", "parent" => 1, "task" => "Read a.txt" <> _}] = entries(lines, "run")
+    assert [%{"tool" => "read", "run" => 3}, %{"tool" => "delegate", "run" => 1}] = steps(lines, "tool")
+    assert result(List.last(requests)) =~ "Report from reader (run 3):\n7421"
+    # it saw only its brief
+    assert [_, %{"content" => "Read a.txt and report the code."}] = Enum.at(requests, 1)["messages"]
+  end
+
+  test "skills are listed by description and read like files", ctx do
+    replies = [{"cascode_read", %{"path" => "skills/brief/SKILL.md"}}, "Done."]
+    {_, _, [first, second]} = decide(ctx, replies, skills: "priv/skills")
+    assert hd(first["messages"])["content"] =~ "- skills/brief/SKILL.md: Write the brief a sub-agent starts from."
+    assert result(second) =~ "# Brief"
+  end
+
+  test "memory goes to Cognee's recall and remember", ctx do
+    test = self()
+
+    {_, port} =
+      HTTP.serve(fn request, socket ->
+        send(test, {request.path, request.headers["x-api-key"], request.body})
+        HTTP.respond(socket, 200, [], ~s([{"text": "the owner likes tea"}]))
+      end)
+
+    memory = [url: "http://127.0.0.1:#{port}", dataset: "main", api_key: "k"]
+    replies = [{"cascode_recall", %{"query" => "owner drink"}}, {"cascode_note", %{"text" => "no milk"}}, "Done."]
+    {_, _, requests} = decide(ctx, replies, recall: Cognee.recall(memory), note: Cognee.note(memory))
+    assert result(Enum.at(requests, 1)) =~ "the owner likes tea"
+    assert_received {"/api/v1/recall", "k", body}
+    assert %{"query" => "owner drink", "datasets" => ["main"], "only_context" => true} = JSON.decode!(body)
+    assert_received {"/api/v1/remember", "k", form}
+    assert form =~ ~s(name="raw_data"\r\n\r\nno milk\r\n)
+  end
+
+  test "OpenCode is started with every tool but ours denied, and no secret from this environment" do
+    run = %{model_url: "http://127.0.0.1:1/v1", model: "m", token: "t", prompt: "p", home: "/h", time: 1000}
+    %{cmd: "opencode", args: ["acp" | _], env: env} = OpenCode.launch(run, [])
+    config = JSON.decode!(env["OPENCODE_CONFIG_CONTENT"])
+    assert config["agent"]["system2"]["permission"] == %{"*" => "deny", "cascode_*" => "allow"}
+    assert config["enabled_providers"] == ["cascode"]
+    assert env["HOME"] == "/h"
+  end
+
+  test "an agent's environment is only what it is given" do
+    System.put_env("CASCODE_TEST_SECRET", "hidden")
+    acp = Cascode.ACP.open(%{cmd: "env", args: [], env: %{"GIVEN" => "1"}}, System.tmp_dir!())
+    lines = env_lines(acp.port, [])
+    assert "GIVEN=1" in lines
+    refute Enum.any?(lines, &String.contains?(&1, "hidden"))
+  after
+    System.delete_env("CASCODE_TEST_SECRET")
+  end
+
+  test "an agent whose owner is killed is killed too" do
+    test = self()
+
+    owner =
+      spawn(fn ->
+        acp = Cascode.ACP.open(%{cmd: "sleep", args: ["60"], env: %{}}, System.tmp_dir!())
+        send(test, Port.info(acp.port, :os_pid))
+        Process.sleep(:infinity)
+      end)
+
+    assert_receive {:os_pid, pid}
+    assert alive?(pid)
+    Process.exit(owner, :kill)
+    assert Enum.any?(1..100, fn _ -> Process.sleep(20) && not alive?(pid) end)
+  end
+
+  defp alive?(pid), do: match?({_, 0}, System.cmd("kill", ["-0", "#{pid}"], stderr_to_stdout: true))
+
+  defp env_lines(port, acc) do
+    receive do
+      {^port, {:data, {:eol, line}}} -> env_lines(port, [line | acc])
+      {^port, {:exit_status, 0}} -> acc
+    end
+  end
+
+  test "the client reads a chunked answer" do
+    {:ok, listener} = :gen_tcp.listen(0, [:binary, ip: {127, 0, 0, 1}, active: false])
+    {:ok, port} = :inet.port(listener)
+
+    spawn_link(fn ->
+      {:ok, s} = :gen_tcp.accept(listener)
+      {:ok, _} = :gen_tcp.recv(s, 0)
+      :gen_tcp.send(s, "HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n5\r\nhe\nlo\r\n")
+      :gen_tcp.send(s, "A;x=1\r\n, world\r\n!\r\n0\r\n\r\n")
+      :gen_tcp.close(s)
+    end)
+
+    assert HTTP.fetch("GET", "http://127.0.0.1:#{port}/", [], "") == {:ok, 200, "he\nlo, world\r\n!"}
+  end
+end

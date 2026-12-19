@@ -1,5 +1,5 @@
 defmodule Cascode.Tier.Abstain do
-  @moduledoc "The last tier: it always abstains, so the decision is left to System 2 (build step 4)."
+  @moduledoc "The last tier: it always abstains, so the decision is left to whoever asked."
   @behaviour Cascode.Tier
   @impl true
   def init(_opts, _taught), do: {:ok, nil}

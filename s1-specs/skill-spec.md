@@ -1,5 +1,7 @@
 # System 1 skill format: draft v0 (PROVISIONAL)
 
+> **Replaced by [the skill standard v0.1](skill-standard.md) (2026-12-18).** Kept because the Python line was built from it.
+
 > **Status: draft v0, provisional.** This draft exists so the harness has something concrete to
 > load. It will be rewritten as **v0.1 after** the harness has run two or three quite different
 > skills (order handling, a game, a browser task); v0.1 keeps only what all of them needed. Do not

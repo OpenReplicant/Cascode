@@ -1,0 +1,9 @@
+{
+  "spec": "0.1",
+  "skill_md_sha256": "4b5c71a7a05fa62db5e23cf3245b9b25468683f790d872ecfe7cf7541fb862eb",
+  "files": {
+    "evals/cases.jsonl": {"derived_from":"4b5c71a7a05fa62db5e23cf3245b9b25468683f790d872ecfe7cf7541fb862eb","sha256":"4c1220767917b54c0fa6f82c7fc89bb02cb20ae8b62c52b31ebcaf06b6e527db"},
+    "fast_path.json": {"derived_from":"4b5c71a7a05fa62db5e23cf3245b9b25468683f790d872ecfe7cf7541fb862eb","sha256":"d7370bbd892f77718a84823448ee4cce00f88ac668e483ceae9b52c64f1ab8b3"},
+    "triggers.json": {"derived_from":"4b5c71a7a05fa62db5e23cf3245b9b25468683f790d872ecfe7cf7541fb862eb","sha256":"10eed9dfc0bc52d9ae8bd25a765b25924ff0b128f34258e131fd70bd3ceff50f"}
+  }
+}

@@ -1,6 +1,6 @@
 defmodule Cascode.RuleMatchTest do
   use ExUnit.Case, async: true
-  import Cascode.Tier.RuleMatch, only: [matches?: 2]
+  import Cascode.Condition, only: [matches?: 2]
 
   @input %{"order" => %{"status" => "late", "days" => 4}, "vip" => true}
 
