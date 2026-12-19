@@ -1,5 +1,7 @@
 # cascode: a dual-process harness and System 1 skills
 
+> **Being rebuilt in place (2026-12-19).** The OpenReplicant re-plan ([the plan](https://claude.ai/artifact/WtSpLfSv3Ma4dTuwksqZ3B), recorded as S-312 in Substrate's [DECISIONS.md](https://github.com/OpenReplicant/Substrate/blob/main/DECISIONS.md)) makes Cascode the one core: a small Elixir cascading harness where System 2 is any LLM agent behind one wrapper and System 1 is the skills and fast-paths it grows. The Python line this README describes is kept at the tag `archive/python-1`.
+
 A fast **System 1** decision model answers each step of a task; a gate on its calibrated confidence hands the
 steps it is unsure of to a **System 2** LLM. Skills are system1-skills v0 skills: an Agent
 Skill (`SKILL.md`) plus `system1.yaml`, with one policy per action and its risk. The harness adds what the standard
