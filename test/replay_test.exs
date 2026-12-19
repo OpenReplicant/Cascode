@@ -1,7 +1,7 @@
 defmodule Cascode.ReplayTest do
   @moduledoc """
   Build step 3's check: replaying a ledger recorded by Python Cascode gives the same decisions from the exact cache
-  and nearest case at the same settings. The fixture comes from scripts/replay/record_python_ledger.py.
+  and nearest case at the same settings. The fixture comes from scripts/replay/record_python_ledger.py, which is at the tag archive/python-2.
   """
   use ExUnit.Case, async: true
 

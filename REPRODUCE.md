@@ -1,5 +1,7 @@
 # Reproducing the results
 
+> The code and commands below are the Python version's: check out the tag `archive/python-1` to run them.
+
 Every reported number has a run in `results/` (its summary, small) and a command below. Traces stay in `runs/`
 (gitignored). Runs from 2026-12-07 on record their commit, command and seeds in `summary.json` under `provenance`.
 After a run: `.venv/bin/python scripts/collect_results.py <run>` copies its summary into `results/`.
