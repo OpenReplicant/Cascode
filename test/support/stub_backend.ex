@@ -20,7 +20,9 @@ defmodule Cascode.StubGateway do
   # a model server that says what it is told to, one reply a request, and keeps the requests
   alias Cascode.{HTTP, JSON}
 
-  def start(replies) do
+  # `cascode_` is what a program puts before the names of our tools; the loop in Elixir has them as they are
+  def start(replies, backend \\ nil) do
+    replies = if backend == Cascode.System2.Loop, do: Enum.map(replies, &plain/1), else: replies
     {:ok, agent} = Agent.start_link(fn -> {replies, []} end)
 
     {_, port} =
@@ -38,6 +40,10 @@ defmodule Cascode.StubGateway do
 
     {"http://127.0.0.1:#{port}/v1", fn -> agent |> Agent.get(&elem(&1, 1)) end}
   end
+
+  defp plain({name, %{} = args}), do: {String.replace_prefix(name, "cascode_", ""), args}
+  defp plain(calls) when is_list(calls), do: Enum.map(calls, &plain/1)
+  defp plain(reply), do: reply
 
   defp answer(:hang, _socket), do: Process.sleep(:infinity)
   defp answer({:status, status}, socket), do: HTTP.respond(socket, status, [], "no")

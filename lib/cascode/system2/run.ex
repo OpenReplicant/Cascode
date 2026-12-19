@@ -1,8 +1,10 @@
 defmodule Cascode.System2.Run do
   @moduledoc """
-  One run of System 2: starts a backend over ACP, gives it one task, and stops it at the first cap it passes.
+  One run of System 2: gives a backend (`Cascode.System2.Backend`) one task, and stops it at the first cap it passes.
 
-  The backend talks to two addresses on 127.0.0.1, both served by the run and both asking for the run's own token: a
+  A backend that is a loop in Elixir works in a process linked to the run's, and reaches the model and the tools through
+  functions of the run. One that is a program is started over ACP and
+  talks to two addresses on 127.0.0.1, both served by the run and both asking for the run's own token: a
   chat completions endpoint, where each request is counted, rewritten (`Cascode.System2.Context`) and passed on to the
   gateway with the gateway's key, which the backend never sees, unless the model is one the task may not use
   (`Cascode.System2.Recipes`); and an MCP server with the tools
@@ -28,7 +30,7 @@ defmodule Cascode.System2.Run do
     ledger_path: nil,
     description: nil,
     actions: nil,
-    backend: {Cascode.System2.OpenCode, []},
+    backend: {Cascode.System2.Loop, []},
     api_key: nil,
     private_key: nil,
     private: true,
@@ -146,28 +148,11 @@ defmodule Cascode.System2.Run do
   end
 
   defp start(task, opts, tools, run, record) do
-    owner = self()
-    token = Base.url_encode64(:crypto.strong_rand_bytes(24), padding: false)
-    {server, port} = HTTP.serve(&serve(&1, &2, token, opts, tools, fn message -> ask(owner, message) end))
-    url = "http://127.0.0.1:#{port}"
     prompt = prompt(opts)
-    {backend, backend_opts} = opts.backend
-
-    about = %{
-      model_url: url <> "/v1",
-      model: opts.model,
-      token: token,
-      prompt: prompt,
-      home: run.home,
-      time: opts.time
-    }
-
-    acp = ACP.open(backend.launch(about, backend_opts), run.cwd)
-    headers = [%{"name" => "Authorization", "value" => "Bearer " <> token}]
-    mcp = %{"type" => "http", "name" => "cascode", "url" => url <> "/mcp", "headers" => headers}
+    {backend, _} = opts.backend
 
     st = %{
-      acp: acp,
+      acp: nil,
       record: fn
         %{"kind" => "run"} = entry -> record.(entry)
         entry -> record.(Map.merge(%{"kind" => "step", "run" => run.id}, entry))
@@ -187,8 +172,89 @@ defmodule Cascode.System2.Run do
       seen: %{}
     }
 
+    if Code.ensure_loaded?(backend) and function_exported?(backend, :run, 2),
+      do: within(st, tools),
+      else: outside(st, tools, run)
+  end
+
+  # the loop in Elixir. The link ends it with the run, and a crash in it is the run's
+  defp within(%{opts: opts} = st, tools) do
+    {owner, ref} = {self(), make_ref()}
+    {backend, backend_opts} = opts.backend
+    ask = fn message -> ask(owner, message) end
+
+    run = %{
+      task: st.task,
+      prompt: st.prompt,
+      model: opts.model,
+      tools: for(t <- Tools.list(tools), do: function(t)),
+      ask: &complete(&1, opts, ask),
+      call: fn name, arguments -> name |> Tools.call(arguments, tools, ask) |> elem(1) end
+    }
+
+    pid = spawn_link(fn -> send(owner, {ref, backend.run(run, backend_opts)}) end)
+
     try do
-      converse(st, run.cwd, [mcp])
+      listen(st, ref)
+    after
+      HTTP.stop(pid)
+      forget(ref)
+    end
+  end
+
+  defp function(%{"name" => name, "description" => description, "inputSchema" => schema}) do
+    function = %{"name" => name, "description" => description, "parameters" => schema}
+    %{"type" => "function", "function" => function}
+  end
+
+  defp listen(st, ref) do
+    receive do
+      {^ref, result} ->
+        {result, st}
+
+      {:ask, from, message} ->
+        case asked(from, message, st) do
+          {:ok, st} -> listen(st, ref)
+          {:stop, reason, st} -> {{:error, reason}, st}
+        end
+    after
+      max(st.deadline - now(), 0) -> {{:error, "out of time (#{st.opts.time} ms)"}, st}
+    end
+  end
+
+  # a sub-agent's run shares its process with the loop that called it, and the next run there must not find these
+  defp forget(ref) do
+    receive do
+      {^ref, _} -> forget(ref)
+      {:ask, _, _} -> forget(ref)
+    after
+      0 -> :ok
+    end
+  end
+
+  # a program, over ACP
+  defp outside(%{opts: opts} = st, tools, run) do
+    owner = self()
+    token = Base.url_encode64(:crypto.strong_rand_bytes(24), padding: false)
+    {server, port} = HTTP.serve(&serve(&1, &2, token, opts, tools, fn message -> ask(owner, message) end))
+    url = "http://127.0.0.1:#{port}"
+    {backend, backend_opts} = opts.backend
+
+    about = %{
+      model_url: url <> "/v1",
+      model: opts.model,
+      token: token,
+      prompt: st.prompt,
+      home: run.home,
+      time: opts.time
+    }
+
+    acp = ACP.open(backend.launch(about, backend_opts), run.cwd)
+    headers = [%{"name" => "Authorization", "value" => "Bearer " <> token}]
+    mcp = %{"type" => "http", "name" => "cascode", "url" => url <> "/mcp", "headers" => headers}
+
+    try do
+      converse(%{st | acp: acp}, run.cwd, [mcp])
     after
       HTTP.stop(server)
       ACP.close(acp)
@@ -269,7 +335,48 @@ defmodule Cascode.System2.Run do
     end
   end
 
-  ## The backend's two addresses, each request in a process of its own
+  ## The model
+
+  # one request from a loop in Elixir
+  defp complete(request, opts, ask) do
+    collect = fn
+      {:head, status, _}, _ -> {status, []}
+      {:data, data}, {status, parts} -> {status, [parts, data]}
+    end
+
+    with {:ok, body} <- ask.({:turn, request}) do
+      case body |> send_on(opts, collect) |> replied(ask) do
+        %{"error" => error} -> {:error, "the model failed: #{error}"}
+        reply -> {:ok, reply}
+      end
+    else
+      {:stop, reason} -> {:error, reason}
+    end
+  end
+
+  defp send_on(body, opts, fun) do
+    # held to local models, it calls with the key the gateway holds to them too
+    key = if Recipes.confined?(opts), do: opts.private_key, else: opts.api_key
+    key = if key, do: [{"authorization", "Bearer " <> key}], else: []
+    headers = [{"content-type", "application/json"}, {"accept", "text/event-stream, application/json"} | key]
+    url = String.trim_trailing(opts.gateway, "/") <> "/chat/completions"
+    HTTP.request("POST", url, headers, JSON.encode!(body), nil, fun)
+  end
+
+  # records what came back, and returns it
+  defp replied(result, ask) do
+    reply =
+      case result do
+        {:ok, {200, parts}} -> Reply.parse(IO.iodata_to_binary(parts))
+        {:ok, {status, parts}} -> %{"error" => "#{status} #{parts |> IO.iodata_to_binary() |> String.slice(0, 500)}"}
+        {:error, reason} -> %{"error" => "no answer from the gateway: #{inspect(reason)}"}
+      end
+
+    ask.({:reply, reply})
+    reply
+  end
+
+  ## A program's two addresses, each request in a process of its own
 
   defp serve(request, socket, token, opts, tools, ask) do
     cond do
@@ -300,12 +407,6 @@ defmodule Cascode.System2.Run do
   defp chat(request, socket, opts, ask) do
     with {:ok, %{"messages" => [_ | _]} = body} <- JSON.decode(request.body),
          {:ok, body} <- ask.({:turn, body}) do
-      # held to local models, it calls with the key the gateway holds to them too
-      key = if Recipes.confined?(opts), do: opts.private_key, else: opts.api_key
-      key = if key, do: [{"authorization", "Bearer " <> key}], else: []
-      headers = [{"content-type", "application/json"}, {"accept", "text/event-stream, application/json"} | key]
-      url = String.trim_trailing(opts.gateway, "/") <> "/chat/completions"
-
       pass = fn
         {:head, status, headers}, _ ->
           HTTP.start(socket, status, [{"content-type", headers["content-type"] || "application/json"}])
@@ -319,22 +420,15 @@ defmodule Cascode.System2.Run do
       # a backend that hangs up ends this process at its next write: its reply still has to be closed
       result =
         try do
-          HTTP.request("POST", url, headers, JSON.encode!(body), nil, pass)
+          send_on(body, opts, pass)
         catch
           :exit, :normal -> {:error, :the_backend_hung_up}
         end
 
-      case result do
-        {:ok, {200, parts}} ->
-          ask.({:reply, Reply.parse(IO.iodata_to_binary(parts))})
+      replied(result, ask)
 
-        {:ok, {status, parts}} ->
-          ask.({:reply, %{"error" => "#{status} #{parts |> IO.iodata_to_binary() |> String.slice(0, 500)}"}})
-
-        {:error, reason} ->
-          ask.({:reply, %{"error" => "no answer from the gateway: #{inspect(reason)}"}})
-          json(socket, 502, %{"error" => %{"message" => "the gateway did not answer"}})
-      end
+      if match?({:error, _}, result),
+        do: json(socket, 502, %{"error" => %{"message" => "the gateway did not answer"}})
     else
       {:stop, reason} -> json(socket, 400, %{"error" => %{"message" => "the run has ended: #{reason}"}})
       _ -> json(socket, 400, %{"error" => %{"message" => "not a chat request"}})
@@ -359,6 +453,18 @@ defmodule Cascode.System2.Run do
   def answer({pid, ref}, answer), do: send(pid, {ref, answer})
 
   ## The run itself
+
+  defp asked(from, message, st) do
+    case answer_ask(message, st) do
+      {:stop, reason, st} ->
+        answer(from, {:stop, reason})
+        {:stop, reason, st}
+
+      {answer, st} ->
+        answer(from, answer)
+        {:ok, st}
+    end
+  end
 
   defp converse(st, cwd, servers) do
     capabilities = %{"fs" => %{"readTextFile" => false, "writeTextFile" => false}, "terminal" => false}
@@ -418,14 +524,9 @@ defmodule Cascode.System2.Run do
         end
 
       {:ask, from, message} when due(message, st) ->
-        case answer_ask(message, st) do
-          {:stop, reason, st} ->
-            answer(from, {:stop, reason})
-            {{:error, reason}, st}
-
-          {answer, st} ->
-            answer(from, answer)
-            wait(st, id)
+        case asked(from, message, st) do
+          {:ok, st} -> wait(st, id)
+          {:stop, reason, st} -> {{:error, reason}, st}
         end
     after
       max(st.deadline - now(), 0) -> {{:error, "out of time (#{st.opts.time} ms)"}, st}
@@ -438,14 +539,9 @@ defmodule Cascode.System2.Run do
   defp settle(st) do
     receive do
       {:ask, from, message} when due(message, st) ->
-        case answer_ask(message, st) do
-          {:stop, reason, st} ->
-            answer(from, {:stop, reason})
-            settle(st)
-
-          {answer, st} ->
-            answer(from, answer)
-            settle(st)
+        case asked(from, message, st) do
+          {:ok, st} -> settle(st)
+          {:stop, _, st} -> settle(st)
         end
     after
       2000 -> st

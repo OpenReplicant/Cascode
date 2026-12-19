@@ -34,9 +34,10 @@ clauses when the loop opens, and leaves out a skill whose files have changed sin
 `priv/skills/` holds System 2's starter skills (`brief`, `recall`, `note`, `plan-then-check`, `report`,
 `propose-capability`). They are plain Agent Skills, written for System 2's tools.
 
-**System 2** is the last tier: an LLM agent behind the [Agent Client Protocol](https://agentclientprotocol.com), asked
-when every tier before it abstained. The backend is OpenCode (`opencode acp`, checked with 1.19.6); another is a module
-with one function.
+**System 2** is the last tier: an LLM agent, asked when every tier before it abstained. Its loop (ask the model, run the
+tools it calls, ask again) is Cascode's own by default, and needs nothing but a gateway. A harness can run it instead,
+over the [Agent Client Protocol](https://agentclientprotocol.com): OpenCode (checked with 1.19.6) and Qwen Code (0.30.6)
+are there, and another is a module with one function (`Cascode.System2.Backend`).
 
 ```elixir
 system2 = {Cascode.Tier.System2,

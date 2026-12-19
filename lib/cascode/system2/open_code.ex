@@ -4,9 +4,6 @@ defmodule Cascode.System2.OpenCode do
 
       backend: {Cascode.System2.OpenCode, cmd: "/path/to/opencode"}
 
-  A backend is a module with `launch(run, opts)`, which returns the program to start: `%{cmd:, args:, env:}`. It is told
-  `:model_url`, `:model`, `:token`, `:prompt`, `:home` and `:time` (ms); the tools reach it through ACP.
-
   The whole configuration goes in one environment variable: one agent whose permissions deny every tool but Cascode's,
   one provider (the run's own address), and no compaction, plugins, language servers, sharing or updates. Its `steps`
   setting is not used: it only asks the model to stop, in a message written as the model's own, and carries on when
@@ -15,7 +12,9 @@ defmodule Cascode.System2.OpenCode do
   Options: `:cmd` (default `opencode`), `:context` (the model's context in tokens, default 65,536) and `:output` (the
   most a reply may be, default 8192).
   """
+  @behaviour Cascode.System2.Backend
 
+  @impl true
   def launch(run, opts) do
     only_ours = %{"*" => "deny", "cascode_*" => "allow"}
 
