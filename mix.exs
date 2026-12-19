@@ -1,13 +1,13 @@
 defmodule Cascode.MixProject do
   use Mix.Project
 
-  # Elixir 1.14 on OTP 25 is the floor: it is what Ubuntu 24.04 ships, and CI runs it beside a current pair.
+  # Developed and tested on one pair, Elixir 1.18.4 on OTP 27.3.4 (.github/workflows/elixir.yml).
   # No dependencies, so the tests build and run with no network.
   def project do
     [
       app: :cascode,
       version: "0.1.0",
-      elixir: "~> 1.14",
+      elixir: "~> 1.18",
       elixirc_paths: elixirc_paths(Mix.env()),
       deps: []
     ]

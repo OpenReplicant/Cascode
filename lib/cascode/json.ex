@@ -1,9 +1,9 @@
 defmodule Cascode.JSON do
   @moduledoc """
-  A small JSON encoder and decoder for the ledger's lines (RFC 8259).
+  JSON with sorted keys and no spaces, which the ledger's hashes and the tiers' input keys are computed over.
 
-  Elixir 1.14, the floor, has no JSON module and the build takes no dependencies yet. Keys come back as strings;
-  atoms other than `true`, `false` and `nil` encode as strings. Swap for Elixir's `JSON` once the floor is 1.18.
+  Elixir's `JSON` does not sort keys, so encoding is done here; decoding is Elixir's. Keys come back as strings;
+  atoms other than `true`, `false` and `nil` encode as strings.
   """
 
   @spec encode!(term) :: String.t()
@@ -43,120 +43,6 @@ defmodule Cascode.JSON do
     end
   end
 
-  @spec decode(String.t()) :: {:ok, term} | {:error, term}
-  def decode(s) when is_binary(s) do
-    {value, rest} = value(ws(s))
-
-    case ws(rest) do
-      "" -> {:ok, value}
-      _ -> {:error, {:trailing, rest}}
-    end
-  catch
-    {:json, reason} -> {:error, reason}
-  end
-
-  @spec decode!(String.t()) :: term
-  def decode!(s) do
-    case decode(s) do
-      {:ok, v} -> v
-      {:error, reason} -> raise ArgumentError, "invalid JSON: #{inspect(reason)}"
-    end
-  end
-
-  defp ws(<<c, rest::binary>>) when c in [?\s, ?\t, ?\r, ?\n], do: ws(rest)
-  defp ws(s), do: s
-
-  defp value("null" <> r), do: {nil, r}
-  defp value("true" <> r), do: {true, r}
-  defp value("false" <> r), do: {false, r}
-  defp value("\"" <> r), do: string(r, [])
-  defp value("[" <> r), do: array(ws(r), [])
-  defp value("{" <> r), do: object(ws(r), %{})
-  defp value(<<c, _::binary>> = s) when c == ?- or c in ?0..?9, do: number(s)
-  defp value(s), do: throw({:json, {:unexpected, String.slice(s, 0, 20)}})
-
-  defp array("]" <> r, []), do: {[], r}
-
-  defp array(s, acc) do
-    {v, r} = value(ws(s))
-
-    case ws(r) do
-      "," <> r -> array(r, [v | acc])
-      "]" <> r -> {Enum.reverse([v | acc]), r}
-      r -> throw({:json, {:expected_comma_or_bracket, String.slice(r, 0, 20)}})
-    end
-  end
-
-  defp object("}" <> r, acc) when acc == %{}, do: {acc, r}
-
-  defp object("\"" <> s, acc) do
-    {k, r} = string(s, [])
-
-    case ws(r) do
-      ":" <> r ->
-        {v, r} = value(ws(r))
-        acc = Map.put(acc, k, v)
-
-        case ws(r) do
-          "," <> r -> object(ws(r), acc)
-          "}" <> r -> {acc, r}
-          r -> throw({:json, {:expected_comma_or_brace, String.slice(r, 0, 20)}})
-        end
-
-      r ->
-        throw({:json, {:expected_colon, String.slice(r, 0, 20)}})
-    end
-  end
-
-  defp object(s, _), do: throw({:json, {:expected_key, String.slice(s, 0, 20)}})
-
-  defp string("\"" <> r, acc), do: {acc |> Enum.reverse() |> IO.iodata_to_binary(), r}
-  defp string("\\\"" <> r, acc), do: string(r, [?" | acc])
-  defp string("\\\\" <> r, acc), do: string(r, [?\\ | acc])
-  defp string("\\/" <> r, acc), do: string(r, [?/ | acc])
-  defp string("\\b" <> r, acc), do: string(r, [?\b | acc])
-  defp string("\\f" <> r, acc), do: string(r, [?\f | acc])
-  defp string("\\n" <> r, acc), do: string(r, [?\n | acc])
-  defp string("\\r" <> r, acc), do: string(r, [?\r | acc])
-  defp string("\\t" <> r, acc), do: string(r, [?\t | acc])
-
-  defp string(<<"\\u", hi::binary-size(4), "\\u", lo::binary-size(4), r::binary>> = s, acc) do
-    h = hex(hi)
-    l = hex(lo)
-
-    if h in 0xD800..0xDBFF and l in 0xDC00..0xDFFF do
-      string(r, [<<0x10000 + (h - 0xD800) * 0x400 + (l - 0xDC00)::utf8>> | acc])
-    else
-      <<_::binary-size(6), r::binary>> = s
-      string(r, [<<h::utf8>> | acc])
-    end
-  end
-
-  defp string(<<"\\u", h::binary-size(4), r::binary>>, acc), do: string(r, [<<hex(h)::utf8>> | acc])
-  defp string(<<c::utf8, r::binary>>, acc) when c >= 0x20 and c != ?\\, do: string(r, [<<c::utf8>> | acc])
-  defp string(s, _), do: throw({:json, {:bad_string, String.slice(s, 0, 20)}})
-
-  defp hex(h) do
-    case Integer.parse(h, 16) do
-      {n, ""} -> n
-      _ -> throw({:json, {:bad_escape, h}})
-    end
-  end
-
-  defp number(s) do
-    [num | _] = Regex.run(~r/^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?/, s) || throw({:json, {:bad_number, s}})
-    rest = binary_part(s, byte_size(num), byte_size(s) - byte_size(num))
-
-    if String.contains?(num, [".", "e", "E"]) do
-      {float!(num), rest}
-    else
-      {String.to_integer(num), rest}
-    end
-  end
-
-  # "1e5" has no fraction, which Float.parse accepts but :erlang.binary_to_float does not
-  defp float!(num) do
-    {f, ""} = Float.parse(num)
-    f
-  end
+  defdelegate decode(s), to: JSON
+  defdelegate decode!(s), to: JSON
 end

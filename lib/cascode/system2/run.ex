@@ -4,21 +4,23 @@ defmodule Cascode.System2.Run do
 
   The backend talks to two addresses on 127.0.0.1, both served by the run and both asking for the run's own token: a
   chat completions endpoint, where each request is counted, rewritten (`Cascode.System2.Context`) and passed on to the
-  gateway with the gateway's key, which the backend never sees; and an MCP server with the tools
+  gateway with the gateway's key, which the backend never sees, unless the model is one the task may not use
+  (`Cascode.System2.Recipes`); and an MCP server with the tools
   (`Cascode.System2.Tools`). It works in an empty folder with a home folder of its own, both removed afterwards, so no
   context file and no memory carries over. A permission it asks for is refused.
 
   `run/4` records through `record.(entry)`, which returns the entry's number in the ledger:
 
-  - `run`: what was asked, of which backend and model, under which caps;
+  - `run`: what was asked, whether it is private, of which class and under which profile, if any, and of which backend
+    and model, with which caps;
   - `step`, each with its `run`: `"step" => "model"` (the reply, its tool calls and its tokens), `"tool"` (the
     arguments and the full result) and `"backend_tool"` (a tool the backend tried that is not ours);
   - `gap`: what `file_gap` filed;
-  - `run_end`: why it ended, with its steps, tokens and milliseconds.
+  - `run_end`: why it ended, with its steps, tokens, milliseconds and, when the model has a price, dollars.
   """
 
   alias Cascode.{ACP, HTTP, JSON, Skill}
-  alias Cascode.System2.{Context, Reply, Tools}
+  alias Cascode.System2.{Context, Recipes, Reply, Tools}
 
   @defaults [
     gateway: nil,
@@ -28,6 +30,15 @@ defmodule Cascode.System2.Run do
     actions: nil,
     backend: {Cascode.System2.OpenCode, []},
     api_key: nil,
+    private_key: nil,
+    private: true,
+    unmarked: :private,
+    local: [],
+    open: [],
+    recipes: nil,
+    profile: nil,
+    class: nil,
+    tools: nil,
     folder: nil,
     request: %{},
     prompt: nil,
@@ -55,13 +66,40 @@ defmodule Cascode.System2.Run do
   @doc "Checks and completes a run's options (see `Cascode.Tier.System2`)."
   def options!(opts) do
     opts = opts |> Keyword.validate!(@defaults) |> Map.new()
-    for k <- [:gateway, :model], !is_binary(opts[k]), do: raise(ArgumentError, "System 2 needs #{inspect(k)}")
+    recipes = Recipes.load!(opts.recipes)
+    is_binary(opts.gateway) || raise ArgumentError, "System 2 needs :gateway"
+    if opts.model == nil and recipes == nil, do: raise(ArgumentError, "System 2 needs :model or :recipes")
+    opts.unmarked in [:private, :open] || raise ArgumentError, ":unmarked is :private or :open"
+    opts.open -- [:workspace, :recall] == [] || raise ArgumentError, ":open takes :workspace and :recall"
+
+    if opts.api_key != nil and opts.private_key == nil do
+      raise ArgumentError, "System 2 needs :private_key beside :api_key: one the gateway holds to local models"
+    end
+
+    for t <- opts.catalog, not match?([_ | _], t[:for]) or t.for -- [:private, :open] != [] do
+      raise ArgumentError, "tool #{t[:name]} must say which tasks it is for: [:private], [:open] or both"
+    end
+
     String.starts_with?(opts.gateway, "http://") || raise ArgumentError, "the gateway must be an http:// URL"
     delegates = Map.new(opts.delegates, fn {name, o} -> {to_string(name), o} end)
-    for {_, o} <- delegates, do: options!(Keyword.merge([gateway: opts.gateway, model: opts.model], o))
+    local = if recipes, do: recipes["local"], else: opts.local
+    profile = opts.profile || (recipes && recipes["profile"]) || "local only"
+    opts = %{opts | delegates: delegates, recipes: recipes, local: local, profile: profile}
+    for {_, o} <- delegates, do: opts |> for_delegate(o) |> options!()
     expand = fn path -> path && Path.expand(path) end
-    %{opts | delegates: delegates, workspace: expand.(opts.workspace), skills: expand.(opts.skills)}
+    %{opts | workspace: expand.(opts.workspace), skills: expand.(opts.skills)}
   end
+
+  # what a delegate has from the run that starts it. The gateway, what is private and what is local are not its to set
+  defp for_delegate(opts, own) do
+    fixed = [:gateway, :api_key, :private_key, :private, :unmarked, :local, :recipes, :profile, :ledger_path, :folder]
+    given = for {k, _} <- own, k in fixed, do: k
+    given == [] || raise ArgumentError, "a delegate may not set #{inspect(given)}"
+    opts |> Map.take([:model, :backend, :outcomes, :open | fixed]) |> Keyword.new() |> Keyword.merge(own)
+  end
+
+  @doc "The options for one task: its label, then the recipe for its class. `{:error, reason}` when there is none."
+  def for_task(opts, private, class), do: Recipes.pick(%{opts | private: private}, class || opts.class)
 
   @doc """
   Runs `task` and returns `{:ok, text, run}` with the backend's last words, or `{:error, reason, run}`; `run` is the
@@ -71,6 +109,8 @@ defmodule Cascode.System2.Run do
     {backend, _} = opts.backend
     caps = %{"steps" => opts.steps, "tokens" => opts.tokens, "ms" => opts.time}
     entry = %{"kind" => "run", "task" => task, "backend" => inspect(backend), "model" => opts.model, "caps" => caps}
+    entry = Map.put(entry, "private", opts.private)
+    entry = if opts.class, do: Map.merge(entry, %{"class" => opts.class, "profile" => opts.profile}), else: entry
     id = record.(Map.merge(entry, about))
     started = now()
 
@@ -98,6 +138,7 @@ defmodule Cascode.System2.Run do
       "reason" => reason,
       "steps" => st.steps,
       "tokens" => st.tokens,
+      "cost" => st.cost,
       "ms" => now() - started
     })
 
@@ -139,6 +180,7 @@ defmodule Cascode.System2.Run do
       deadline: run.deadline,
       steps: 0,
       tokens: 0,
+      cost: Recipes.cost(opts, 0, 0),
       open: 0,
       loaded: %{},
       text: "",
@@ -183,6 +225,9 @@ defmodule Cascode.System2.Run do
   defp tools(opts, id) do
     opts
     |> Map.take([
+      :private,
+      :unmarked,
+      :tools,
       :workspace,
       :skills,
       :recall,
@@ -194,25 +239,33 @@ defmodule Cascode.System2.Run do
       :result_chars,
       :ledger_path
     ])
+    |> Map.merge(sources(opts))
     |> Map.put(:start_delegate, &delegate(opts, id, &1, &2, &3, &4))
+  end
+
+  # A task that is not private may go to a model outside, so it gets nothing that may hold private data: no memory and
+  # no workspace unless they are said to be open, and only the catalog's tools that are for open tasks. A private one
+  # gets only the tools that send nothing outside, which are those for private tasks.
+  defp sources(%{private: true} = opts), do: %{catalog: Enum.filter(opts.catalog, &(:private in &1.for))}
+
+  defp sources(opts) do
+    %{
+      catalog: Enum.filter(opts.catalog, &(:open in &1.for)),
+      recall: if(:recall in opts.open, do: opts.recall),
+      workspace: if(:workspace in opts.open, do: opts.workspace)
+    }
   end
 
   # a sub-agent is a run of its own, recorded through the run that started it; it has no sub-agents unless given some
   defp delegate(opts, id, name, delegate_opts, brief, ask) do
-    shared = [
-      gateway: opts.gateway,
-      model: opts.model,
-      api_key: opts.api_key,
-      backend: opts.backend,
-      folder: opts.folder
-    ]
-
-    opts = options!(shared |> Keyword.merge(ledger_path: opts.ledger_path) |> Keyword.merge(delegate_opts))
     record = fn entry -> elem(ask.({:record, entry}), 1) end
 
-    case run(brief, opts, %{"agent" => name, "parent" => id}, record) do
-      {:ok, text, run} -> {:ok, "Report from #{name} (run #{run}):\n#{text}"}
+    with {:ok, opts} <- opts |> for_delegate(delegate_opts) |> options!() |> for_task(opts.private, nil),
+         {:ok, text, run} <- run(brief, opts, %{"agent" => name, "parent" => id}, record) do
+      {:ok, "Report from #{name} (run #{run}):\n#{text}"}
+    else
       {:error, reason, run} -> {:error, "#{name} did not finish (run #{run}): #{reason}"}
+      {:error, reason} -> {:error, "#{name} did not start: #{reason}"}
     end
   end
 
@@ -247,7 +300,9 @@ defmodule Cascode.System2.Run do
   defp chat(request, socket, opts, ask) do
     with {:ok, %{"messages" => [_ | _]} = body} <- JSON.decode(request.body),
          {:ok, body} <- ask.({:turn, body}) do
-      key = if opts.api_key, do: [{"authorization", "Bearer " <> opts.api_key}], else: []
+      # held to local models, it calls with the key the gateway holds to them too
+      key = if Recipes.confined?(opts), do: opts.private_key, else: opts.api_key
+      key = if key, do: [{"authorization", "Bearer " <> key}], else: []
       headers = [{"content-type", "application/json"}, {"accept", "text/event-stream, application/json"} | key]
       url = String.trim_trailing(opts.gateway, "/") <> "/chat/completions"
 
@@ -401,13 +456,14 @@ defmodule Cascode.System2.Run do
     cond do
       st.steps >= st.opts.steps -> {:stop, "out of steps (#{st.opts.steps})", st}
       st.tokens >= st.opts.tokens -> {:stop, "out of tokens (#{st.opts.tokens})", st}
-      true -> turn(request, %{st | steps: st.steps + 1, open: st.open + 1})
+      true -> turn(request, st)
     end
   end
 
   defp answer_ask({:reply, reply}, st) do
     st.record.(Map.merge(%{"step" => "model", "turn" => st.steps}, reply))
-    {{:ok, nil}, %{st | open: st.open - 1, tokens: st.tokens + tokens(reply)}}
+    cost = st.cost && st.cost + cost(reply, st.opts)
+    {{:ok, nil}, %{st | open: st.open - 1, tokens: st.tokens + tokens(reply), cost: cost}}
   end
 
   # a tool's own entry (a gap, a sub-agent's run) says its kind; any other is a step
@@ -419,7 +475,8 @@ defmodule Cascode.System2.Run do
 
   defp answer_ask({:loaded?, name}, st), do: {{:ok, st.loaded[name] == st.steps}, st}
 
-  defp turn(request, st) do
+  defp turn(request, before) do
+    st = %{before | steps: before.steps + 1, open: before.open + 1}
     left = st.opts.steps - st.steps + 1
     run = %{prompt: st.prompt, goal: st.task, turns_left: left, unknown_tool: st.guard}
     {request, context} = Context.rewrite(st.context, request, run)
@@ -429,8 +486,19 @@ defmodule Cascode.System2.Run do
 
     request = if request["stream"], do: Map.put(request, "stream_options", %{"include_usage" => true}), else: request
 
-    {{:ok, Map.merge(request, st.opts.request)}, %{st | context: context}}
+    request = Map.merge(request, st.opts.request)
+
+    # the one check on the way out, made on the request as it will be sent
+    case Recipes.refuse(request, st.opts) do
+      nil -> {{:ok, request}, %{st | context: context}}
+      reason -> {:stop, reason, before}
+    end
   end
+
+  defp cost(%{"usage" => %{"prompt" => p, "completion" => c}}, opts) when is_integer(p) and is_integer(c),
+    do: Recipes.cost(opts, p, c)
+
+  defp cost(reply, opts), do: Recipes.cost(opts, 0, tokens(reply))
 
   # a server that reports no usage is counted by what it wrote, four characters to a token
   defp tokens(%{"usage" => %{"prompt" => p, "completion" => c}}) when is_integer(p) and is_integer(c), do: p + c
