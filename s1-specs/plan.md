@@ -41,7 +41,7 @@ about a neighbour says where it was read. Re-read the source before relying on a
 | Project | The contract this harness uses | Read from [U, read 2026-12-06] |
 |---|---|---|
 | **system1-skills** (draft v0, moved out of MetaSoar 2026-11-30) | the skill folder and manifest: `SKILL.md` + `system1.yaml`, `observers/`, `scripts/`, `tests/`, `cases/`, `episodes/`; `check`, `test`, `conform` | `../system1-skills/README.md`, `docs/standard.md` sections 1-7 |
-| **Morphogen** | **the judge plus practice scoring** (Substrate S-242, 2026-12-12; was "MAPE-K around a cell", 2026-12-08, and "the judge only", section 5): a cell (`change`, `run`, `better`, `tests`, `in`) in, one verdict and an evidence-log entry out | `../Morphogen/README.md`, `BRIEF.md` (first section); decided by the user 2026-12-06 |
+| **Morphogen** | **the judge plus practice scoring** (Substrate S-242, 2026-12-12; was "MAPE-K around a cell", 2026-12-08, and "the judge only", section 5): a cell (`change`, `run`, `better`, `tests`, `in`) in, one verdict and an evidence-log entry out | `../Morphogen/README.md`, `BRIEF.md` (first section); decided by the user 2026-12-06. *Current direction, 2026-12-17 (Substrate S-308):* two halves, a judge in a forge's CI and a keeper (a watcher on this loop with an Elixir orchestrator) that deploys what the judge signed; it reads the map, catalogs and blueprints as `morphogen-spec` files and writes no code |
 | **MetaSoar** | none at run time; its findings are priors (section 4) and our measurements go back to it | `../MetaSoar/docs/system1-skills.md` (opening, "A cascade, by cost"), `docs/decision-backends.md` |
 | **Substrate** | pins this harness and runs its service and MCP server; home of the manager, the agent the person talks to (S-239, 2026-12-12; not built) | `../Substrate/README.md`, `DECISIONS.md` |
 | **graphboard**, formerly mapkit (renamed 2026-12-07; the map and memory, loaded as skills and tools by Substrate's manager; until the manager exists, `scripts/start.sh` in Substrate starts graphboard's agent) | none yet; candidates below (section 5b) | `../graphboard/README.md`, `HANDOFF.md` (read 2026-12-06, as mapkit) |
@@ -1120,3 +1120,18 @@ skills. The contract belongs in Cascode's spec; the view runtime in Substrate or
 candidate packaging [U].
 The contract is drafted in [environment-views.md](environment-views.md) [P] (2026-12-11); Substrate's desktop has a
 first version (the launcher of environments, a chat view to the main agent and its sub-agents) on its main.
+
+## Proposals 2026-12-17 (from the user; proposals only, nothing built)
+
+**(e) Context squashing for a slow local System 2.** The user, on a voice call: "it's one of those things that works on
+System 2 and can be a learned automation that optimizes." Keep System 2's context append-only under a frozen header,
+squash each turn into a note while it is still at the tail, batch heavier squashes into idle time (while a reply is
+spoken, or while System 1 runs routine steps), reply with thinking off and think in a second cycle after speaking, and
+on a barge-in truncate at the last word played and append an interruption marker. The voice system is measured by speaker
+recognition, word error rate, a personal vocabulary learned from the user's corrections, and a classifier for a real
+interruption versus thinking aloud. End of turn is a decision too: a small decider asks whether
+the turn is complete, waits if not, falls back to answering after a silence, and learns each speaker's pauses from
+the times it cut them off. The layout itself (a StreamingLLM window with a large persistent head,
+how often to squash) is a set of toggles tested on the user's Qwen model for speed and forgetting, the judge deciding. System 2's choices become cases
+System 1 learns; a learned policy is provisional until the judge passes it. Drafted in
+[context-squashing.md](context-squashing.md) [P].

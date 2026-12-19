@@ -31,6 +31,9 @@ I fix the friction it exposes and do not drive it by hand or choose the agent's 
 a cascade is composed in a plain Python profile (trusted host code, never a skill's or System 2's); the outer loop is stages run by any engine (none chosen; Prefect is the first candidate, DBOS the tighter fit); System 1 is a decision model,
 never a chat LLM (the user: chat LLMs "can't compete"; use the local decider when NIM's is unavailable: NIM's `/v1/decisions` rejects every body with 422); the judge is segregated and deterministic and the agent never grades or merges its own change;
 the voice agent and the Mario agent are built by the user and the agent in Substrate, not here; the paper is Cascode with its techniques as parts of one claim (call rate falling as a skill compiles).
+*Current direction, 2026-12-17 (Substrate S-308):* Cascode is the loop every agent runs, Substrate's BDI agent and Morphogen's keeper (its watcher) alike, and neither forks it;
+it gains the window and the Cognee environment from graphboard, a deliberation environment (adopt, drop or switch an intention), System 2 following along between cycles,
+provisional changes (a worker's change takes effect at once and is undone if Morphogen's judge refuses it), log mining as System 1 learning, and voice templates as a System 1 tier.
 
 **What the 2026-12-09/10 loop test showed (a smoke test I drove by hand, so it tested me more than Substrate):** a blank GLM agent grew a skill; Morphogen measured and judged it; the judge passes a real improvement (a swapped control: 33.0% to 8.5% wrong, p~0)
 and refuses non-improvements (two candidates, one mine, one the agent's, neither helped). Friction found and fixed: no CLAUDE.md loads; the double instruction text; Morphogen looked at the wrong folder; probes outran the MCP timeout. Still open (Opus review, 2026-12-10):
@@ -77,6 +80,10 @@ record the user's words in decisions; long runs must be watched while they run (
   specialist or an optimizer proposes; only the Judge grades; what better means is a person's. Nothing here may
   grade its own output. Substrate wires the parts and is home to the manager, the agent a person talks to
   (S-239; architecture §10).
+  *Current direction, 2026-12-17 (Substrate S-308; qualifies the S-242 line above):* Morphogen has two halves, a frozen
+  judge in a forge's CI that decides which changes are kept and a keeper on the machine (a watcher built on Cascode,
+  with an Elixir orchestrator) that deploys what the judge signed and rolls back what fails. It still writes no code:
+  workers of the user's choice do. Generate and judge stay separate, and nothing here grades its own output.
 
 ## Local models
 

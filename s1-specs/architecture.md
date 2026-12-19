@@ -234,6 +234,16 @@ judge (the builder is ordinary Claude Code). The plan places this harness among 
 
 ## 10. Self-expansion: two routes, and who manages (the user, 2026-12-07) [P]
 
+**Corrected 2026-12-17 (Substrate S-308).** Who manages has moved since this section was written. Substrate's agent is a
+belief, desire, intention (BDI) agent on this loop: an intention that no action, skill or observer serves becomes an
+intent for a worker of the user's choice, so System 2 never writes code itself. A worker's change takes effect in the
+running instance at once, **marked provisional**, and Cascode undoes it if Morphogen's judge refuses it; how long a
+provisional change may run without a verdict is open (the owner's to decide). Morphogen's keeper is a second agent on this
+loop (observers over the system, System 1 for routine, System 2 for novelty) that deploys only what the CI judge signed.
+**Log mining** (patterns in the logs turned into procedures) is System 1 learning, which both reuse. Environments as
+declared below stand; the map, catalogs and blueprints they sit in become files in Morphogen's `morphogen-spec`, with
+Backstage one import and export (rule 4 below).
+
 **The split (refined by the user, 2026-12-07).** **Substrate is MAPE-K over any software-controlled system**, a
 collection of agents being one case. What it manages are **environments**. Environments **nest**:
 - **An agent is an actor in one or more environments.** It is bound into each through its skills for that
