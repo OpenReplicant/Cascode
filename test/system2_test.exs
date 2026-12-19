@@ -23,6 +23,8 @@ defmodule Cascode.System2Test do
       gateway: gateway,
       model: "m",
       api_key: "gateway-key",
+      private_key: "local-key",
+      local: ["m"],
       workspace: ctx.files,
       backend: {StubBackend, mode: mode}
     ]
@@ -54,10 +56,10 @@ defmodule Cascode.System2Test do
     assert [%{"answer" => %{"action" => "reply", "text" => "The code is 7421."}}] = entries(lines, "candidate")
 
     # the gateway gets its own key, the loop's prompt and the model's name; the ledger gets no key
-    assert first["key"] == "Bearer gateway-key"
+    assert first["key"] == "Bearer local-key"
     assert first["model"] == "m"
     assert [%{"role" => "system", "content" => "You finish one task" <> _}, %{"role" => "user"}] = first["messages"]
-    refute File.read!(ctx.path) =~ "gateway-key"
+    refute File.read!(ctx.path) =~ "-key"
 
     # the next request starts as the first did, its past reasoning gone and the result pointing to the ledger
     assert Enum.take(second["messages"], 2) == first["messages"]
@@ -151,6 +153,7 @@ defmodule Cascode.System2Test do
       description: "Fetch a web page and return its text",
       parameters: %{"type" => "object"},
       example: %{"url" => "http://example.org"},
+      for: [:private],
       run: fn %{"url" => url} -> {:ok, "page of " <> url} end
     }
 

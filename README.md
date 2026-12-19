@@ -40,8 +40,8 @@ with one function.
 
 ```elixir
 system2 = {Cascode.Tier.System2,
-           gateway: "http://127.0.0.1:8090/v1", api_key: key, model: "local-llm/qwen4-35b-a3b",
-           workspace: "path/to/files", skills: "priv/skills", actions: ["ship", "hold"]}
+           gateway: "http://127.0.0.1:8090/v1", api_key: key, private_key: local_key,
+           recipes: "recipes.json", workspace: "path/to/files", skills: "priv/skills", actions: ["ship", "hold"]}
 
 {:ok, loop} = Cascode.new(ledger_path: "var/ledger.jsonl", tiers: [{Cascode.Tier.ExactCache, []}, system2])
 ```
@@ -55,7 +55,14 @@ model server's prompt cache is reused, and shortens old tool results to a pointe
 recorded as a `candidate`, from which no tier learns until `Cascode.teach/4` is called. The options are in
 `Cascode.Tier.System2`, and the tests run it all against a scripted agent and a scripted model.
 
-Recipes are the next build step (Substrate `docs/replan-2026-12-18.md`). The Python below stays as the reference for
+A **recipe** picks the model, the tools and the caps by the task's class (`"class"` in the input) and the operating
+profile in force; the table is a JSON file (`Cascode.System2.Recipes`), and the ledger records the class, the profile,
+the model, the cost and the time of each run. **Privacy** is above all of that: a task is private unless its input says
+`"private" => false`, and a private task, with its sub-agents, only reaches models of the providers named as local. Each
+request is checked as it leaves, and goes with a second key that the gateway holds to local models too. A task that is
+not private gets no memory, workspace, tool or ledger entry that may hold private data.
+
+The Python below stays as the reference for
 replay checks.
 
 A fast **System 1** decision model answers each step of a task; a gate on its calibrated confidence hands the

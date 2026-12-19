@@ -12,16 +12,17 @@ defmodule Cascode.System2.Tools do
   | `find_tools` | searches every other tool by what it does and loads up to three for the next turn |
   | `use_tool` | calls a tool that `find_tools` loaded |
 
-  `recall`, `note`, `delegate`, `find_tools` and `use_tool` are advertised only when there is something behind them.
+  `read`, `recall`, `note`, `delegate`, `find_tools` and `use_tool` are advertised only when there is something behind them.
   A loaded tool is called through `use_tool` and described in the search's result, so loading one changes neither the
   advertised list nor the cached start of the prompt, and works with a backend that reads the list once.
 
   Every call is a step in the ledger before its result goes back, and the result ends with `[ledger N]`, the entry that
   holds its full text. The `ledger` tool shows outcomes and taught answers only with the option `outcomes: true`: by
-  default no label reaches a decision.
+  default no label reaches a decision. In a task that is not private, it shows nothing that came from a private one.
   """
 
   alias Cascode.{JSON, Ledger}
+  alias Cascode.System2.Recipes
 
   @shown ~w(decision run step candidate gap)
 
@@ -37,9 +38,10 @@ defmodule Cascode.System2.Tools do
     agents = Enum.map_join(cfg.delegates, "; ", fn {name, o} -> "#{name}: #{o[:description]}" end)
 
     [
-      {"read", "Read a file, or list a folder, in the workspace. Read-only.",
-       %{"path" => string("such as notes/plan.md, or . for the workspace"), "start" => integer("first line, from 1")},
-       ["path"]},
+      (cfg.workspace || cfg.skills) &&
+        {"read", "Read a file, or list a folder, in the workspace. Read-only.",
+         %{"path" => string("such as notes/plan.md, or . for the workspace"), "start" => integer("first line, from 1")},
+         ["path"]},
       cfg.recall && {"recall", "Search memory for what is known about something.", %{"query" => string()}, ["query"]},
       cfg.note && {"note", "Write one fact to memory.", %{"text" => string()}, ["text"]},
       cfg.delegates != %{} &&
@@ -62,7 +64,7 @@ defmodule Cascode.System2.Tools do
         {"use_tool", "Call a tool that find_tools just loaded.",
          %{"name" => string(), "arguments" => %{"type" => "object"}}, ["name", "arguments"]}
     ]
-    |> Enum.filter(& &1)
+    |> Enum.filter(&(&1 && (cfg.tools == nil or elem(&1, 0) in cfg.tools)))
   end
 
   defp string(description \\ nil), do: typed("string", description)
@@ -105,7 +107,9 @@ defmodule Cascode.System2.Tools do
   def call(name, args, cfg, ask) do
     {status, text} =
       try do
-        run(name, args, cfg, ask)
+        if Enum.any?(specs(cfg), &(elem(&1, 0) == name)),
+          do: run(name, args, cfg, ask),
+          else: {:error, guard(name, cfg)}
       rescue
         e -> {:error, "#{name} failed: #{Exception.message(e)}"}
       end
@@ -237,7 +241,29 @@ defmodule Cascode.System2.Tools do
 
   defp visible(cfg) do
     shown = if cfg.outcomes, do: ["outcome", "taught" | @shown], else: @shown
-    Enum.filter(Ledger.read(cfg.ledger_path), &(&1["entry"]["kind"] in shown))
+    lines = Ledger.read(cfg.ledger_path)
+    lines = if cfg.private, do: lines, else: open(lines, cfg.unmarked)
+    Enum.filter(lines, &(&1["entry"]["kind"] in shown))
+  end
+
+  # the entries of open runs, and the decisions and what was taught on open inputs
+  defp open(lines, unmarked) do
+    lines
+    |> Enum.reduce({[], MapSet.new()}, fn %{"seq" => seq, "entry" => e} = line, {kept, seqs} ->
+      from = e["run"] || e["decision"] || (is_map(e["by"]) && e["by"]["run"])
+
+      open? =
+        cond do
+          e["kind"] == "run" -> e["private"] == false
+          from -> from in seqs
+          is_map(e["input"]) -> not Recipes.private?(e["input"], unmarked)
+          true -> false
+        end
+
+      if open?, do: {[line | kept], MapSet.put(seqs, seq)}, else: {kept, seqs}
+    end)
+    |> elem(0)
+    |> Enum.reverse()
   end
 
   # A path stays inside its folder: no "..", no absolute path, no symlink on the way, and no denied name.
