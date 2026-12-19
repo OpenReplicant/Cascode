@@ -16,6 +16,9 @@ defmodule Cascode.Placement do
   @callback stop(name) :: :ok | {:error, :not_found}
   @callback whereis(name) :: pid | nil
   @callback names() :: [name]
+  @doc "Optional: called once at application start, before the tree, for state that must outlive any restart."
+  @callback create_book() :: term
+  @optional_callbacks create_book: 0
 
   @doc "The configured backend."
   def backend, do: Application.fetch_env!(:cascode, :placement)

@@ -10,5 +10,8 @@ defmodule Cascode.Tiers do
   def order, do: @order
 
   @impl true
-  def init(_opts), do: Supervisor.init(@order, strategy: :one_for_one)
+  def init(_opts) do
+    {max_restarts, max_seconds} = Application.fetch_env!(:cascode, :restart_intensity)
+    Supervisor.init(@order, strategy: :one_for_one, max_restarts: max_restarts, max_seconds: max_seconds)
+  end
 end

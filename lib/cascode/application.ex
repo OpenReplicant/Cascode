@@ -9,16 +9,24 @@ defmodule Cascode.Application do
       ├── Cascode.Match
       ├── Cascode.Tiers (ExactCache, RuleMatch, NearestCase, Abstain)
       ├── Cascode.System2
-      └── placement (Local: Registry, then the cells' DynamicSupervisor)
+      └── placement (Local: Registry, the cells' DynamicSupervisor, a restorer of booked cells)
   """
   use Application
 
   @impl true
   def start(_type, _args) do
     {max_restarts, max_seconds} = Application.fetch_env!(:cascode, :restart_intensity)
+    backend = Cascode.Placement.backend()
+    if Code.ensure_loaded?(backend) and function_exported?(backend, :create_book, 0), do: backend.create_book()
 
     children =
-      [Cascode.Ledger, Cascode.Observe, Cascode.Match, Cascode.Tiers, Cascode.System2] ++
+      [
+        Cascode.Ledger,
+        Cascode.Observe,
+        Cascode.Match,
+        Cascode.Restart.wrap(Supervisor.child_spec(Cascode.Tiers, []), [Cascode.Tiers | Cascode.Tiers.order()]),
+        Cascode.System2
+      ] ++
         Cascode.Placement.child_specs()
 
     Supervisor.start_link(children,

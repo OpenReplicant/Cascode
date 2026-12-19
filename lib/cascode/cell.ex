@@ -1,6 +1,7 @@
 defmodule Cascode.Cell do
   @moduledoc """
-  The cell behaviour: a part of the system that Cascode starts, watches and can restart, roll back or swap alone.
+  The cell behaviour: a part of the system that Cascode runs, watches and restarts alone. Cascode runs cells and
+  responds to what they report; what cells a system should have, and approving a change to one, are Morphogen's.
 
   A cell module declares its spec (what it is for and how it is measured) and handles requests; Cascode runs it in
   `Cascode.Cell.Server` under the placement backend, so the module holds no process code of its own:
