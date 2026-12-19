@@ -6,7 +6,7 @@ defmodule Cascode.Ledger do
   A line is `{"seq": n, "at": iso8601, "prev": hash of line n-1, "hash": h, "entry": {...}}`, where `h` is the
   SHA-256 (hex) of the canonical JSON (sorted keys, no spaces) of the line without `"hash"`, and the first line's
   `prev` is 64 zeros. Changing, removing or reordering a line breaks the chain from there on, and `verify/1` finds
-  it. Entry kinds: `decision`, `taught` and `outcome` (see `Cascode`).
+  it. Entry kinds are listed in `Cascode`.
 
   An append returns only after its line is written and synced, so a crash of the process holding the ledger loses
   nothing that was acknowledged: opened again, the ledger verifies its file and carries on from the last line. A

@@ -2,10 +2,10 @@
 
 > **Being rebuilt in place (2026-12-19).** The OpenReplicant re-plan (Substrate's [docs/replan-2026-12-18.md](https://github.com/OpenReplicant/Substrate/blob/main/docs/replan-2026-12-18.md), recorded as S-312 in its DECISIONS.md; where the build stands: [docs/replan-handoff.md](https://github.com/OpenReplicant/Substrate/blob/main/docs/replan-handoff.md)) makes Cascode the one core: a small Elixir cascading harness where System 2 is any LLM agent behind one wrapper and System 1 is the skills and fast-paths it grows. The Python line this README describes is kept at the tag `archive/python-1`.
 
-## The Elixir loop (build steps 2 and 3)
+## The Elixir loop (build steps 2 to 4)
 
 Cascode is now the cascading agent loop, as an Elixir library (`lib/`, `test/`, `mix.exs`): it takes one input and
-returns a decision. The input goes down the tiers (exact cache, rule match, nearest case, abstain), each answering
+returns a decision. The input goes down the tiers (exact cache, rule match, nearest case, skills, System 2, abstain), each answering
 with a confidence or abstaining, and every decision, every answer taught to the tiers and every outcome goes into an
 append-only, hash-chained ledger. The loop is a value, not a process: whatever runs it holds and supervises it.
 
@@ -32,10 +32,31 @@ clauses when the loop opens, and leaves out a skill whose files have changed sin
 ```
 
 `priv/skills/` holds System 2's starter skills (`brief`, `recall`, `note`, `plan-then-check`, `report`,
-`propose-capability`). They are plain Agent Skills, written for the tools System 2 gets in the next step.
+`propose-capability`). They are plain Agent Skills, written for System 2's tools.
 
-The System 2 tier and recipes are the next build steps (Substrate `docs/replan-2026-12-18.md`). The Python below
-stays as the reference for replay checks.
+**System 2** is the last tier: an LLM agent behind the [Agent Client Protocol](https://agentclientprotocol.com), asked
+when every tier before it abstained. The backend is OpenCode (`opencode acp`, checked with 1.19.6); another is a module
+with one function.
+
+```elixir
+system2 = {Cascode.Tier.System2,
+           gateway: "http://127.0.0.1:8090/v1", api_key: key, model: "local-llm/qwen4-35b-a3b",
+           workspace: "path/to/files", skills: "priv/skills", actions: ["ship", "hold"]}
+
+{:ok, loop} = Cascode.new(ledger_path: "var/ledger.jsonl", tiers: [{Cascode.Tier.ExactCache, []}, system2])
+```
+
+Each decision is one run, in an empty folder with a home of its own, so nothing carries over from the last. The backend
+reaches the model and the tools only through Cascode, which counts every model call against the run's caps (steps,
+tokens, time), keeps the gateway's key to itself, and writes each reply and tool call to the ledger. The tools are
+`read`, `recall`, `note`, `delegate`, `ledger` and `file_gap`, as far as they are configured; any other tool is found
+with `find_tools` and called with `use_tool`. The context manager keeps the start of each request unchanged, so the
+model server's prompt cache is reused, and shortens old tool results to a pointer into the ledger. An answer is also
+recorded as a `candidate`, from which no tier learns until `Cascode.teach/4` is called. The options are in
+`Cascode.Tier.System2`, and the tests run it all against a scripted agent and a scripted model.
+
+Recipes are the next build step (Substrate `docs/replan-2026-12-18.md`). The Python below stays as the reference for
+replay checks.
 
 A fast **System 1** decision model answers each step of a task; a gate on its calibrated confidence hands the
 steps it is unsure of to a **System 2** LLM. Skills are system1-skills v0 skills: an Agent
