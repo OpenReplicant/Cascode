@@ -53,7 +53,8 @@ tokens, time), keeps the gateway's key to itself, and writes each reply and tool
 with `find_tools` and called with `use_tool`. The context manager keeps the start of each request unchanged, so the
 model server's prompt cache is reused, and shortens old tool results to a pointer into the ledger. An answer is also
 recorded as a `candidate`, from which no tier learns until `Cascode.teach/4` is called. The options are in
-`Cascode.Tier.System2`, and the tests run it all against a scripted agent and a scripted model.
+`Cascode.Tier.System2`; the decision's `by` says what it took (steps, tokens, cost and time, sub-agents included) or, when
+it abstained, why; and the tests run it all against a scripted agent and a scripted model.
 
 A **recipe** picks the model, the tools and the caps by the task's class (`"class"` in the input) and the operating
 profile in force; the table is a JSON file (`Cascode.System2.Recipes`), and the ledger records the class, the profile,
