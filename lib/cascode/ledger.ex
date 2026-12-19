@@ -1,36 +1,40 @@
 defmodule Cascode.Ledger do
   @moduledoc """
-  The ledger: every decision and match, appended to a file, one JSON object per line.
+  The ledger: every decision the loop makes, appended to a file, one JSON object per line.
 
-  An append returns only after its line is written and synced, so a crash of this process (or of any other child)
-  loses nothing that was acknowledged: on restart the ledger reads its file back and carries on from the last
-  sequence number. Lines are `{"seq": n, "at": iso8601, "entry": {...}}`.
+  An append returns only after its line is written and synced, so a crash of this process (or of the whole
+  instance) loses nothing that was acknowledged: on restart the ledger reads its file back and carries on from the
+  last sequence number. Lines are `{"seq": n, "at": iso8601, "entry": {...}}`. Entry kinds: `decision`,
+  `skill_candidate` (what System 2 did, for growing System 1) and `no_decision`.
 
   Build step 3 makes it hash-chained and settles the format against the ledger Python Cascode wrote; this step
   only needs it durable.
   """
   use GenServer
 
-  def start_link(opts \\ []), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
+  def start_link(config), do: GenServer.start_link(__MODULE__, config.ledger_path, name: name(config.name))
+
+  @doc false
+  def name(instance), do: Module.concat(instance, Ledger)
 
   @doc "Appends an entry (a JSON-shaped map) and returns its sequence number once it is on disk."
-  @spec append(map) :: {:ok, pos_integer}
-  def append(entry) when is_map(entry), do: GenServer.call(__MODULE__, {:append, entry})
+  @spec append(atom, map) :: {:ok, pos_integer}
+  def append(instance \\ Cascode, entry) when is_map(entry), do: GenServer.call(name(instance), {:append, entry})
 
   @doc "The number of entries written."
-  @spec count() :: non_neg_integer
-  def count, do: GenServer.call(__MODULE__, :count)
+  @spec count(atom) :: non_neg_integer
+  def count(instance \\ Cascode), do: GenServer.call(name(instance), :count)
 
   @doc "Every line, oldest first, read from the file (keys as strings)."
-  @spec entries() :: [map]
-  def entries, do: GenServer.call(__MODULE__, :entries)
+  @spec entries(atom) :: [map]
+  def entries(instance \\ Cascode), do: GenServer.call(name(instance), :entries)
 
-  @doc "The file the ledger writes."
-  def path, do: Application.fetch_env!(:cascode, :ledger_path)
+  @doc "Every line of a ledger file, without a running instance."
+  @spec read(Path.t()) :: [map]
+  def read(path), do: read_lines(path)
 
   @impl true
-  def init(_opts) do
-    path = path()
+  def init(path) do
     File.mkdir_p!(Path.dirname(path))
     last = path |> read_lines() |> List.last()
     seq = if last, do: last["seq"], else: 0
@@ -68,7 +72,7 @@ defmodule Cascode.Ledger do
     end
   end
 
-  # A torn last line (a crash in the middle of a write, before the reply) is skipped: it was never acknowledged.
+  # a torn last line (a crash in the middle of a write, before the reply) is skipped: it was never acknowledged.
   defp read_lines(path) do
     case File.read(path) do
       {:ok, data} ->

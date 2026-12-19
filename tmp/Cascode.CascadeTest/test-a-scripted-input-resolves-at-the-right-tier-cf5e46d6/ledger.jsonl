@@ -1,0 +1,6 @@
+{"at":"2026-12-19T01:06:19.892158Z","entry":{"action":"say_hello","confidence":0.99,"input":{"intent":"greet"},"kind":"decision","tier":"rule_match"},"seq":1}
+{"at":"2026-12-19T01:06:19.892489Z","entry":{"action":"run:refund","confidence":0.9,"input":{"skill":"refund"},"kind":"decision","tier":"test_tier"},"seq":2}
+{"at":"2026-12-19T01:06:19.892672Z","entry":{"action":"rule_wins","confidence":0.7,"input":{"intent":"both","skill":"refund"},"kind":"decision","tier":"rule_match"},"seq":3}
+{"at":"2026-12-19T01:06:19.892859Z","entry":{"action":"ask","confidence":0.6,"input":{"intent":"new"},"kind":"decision","tier":"system2"},"seq":4}
+{"at":"2026-12-19T01:06:19.892999Z","entry":{"action":"ask","decision":4,"input":{"intent":"new"},"kind":"skill_candidate","steps":[]},"seq":5}
+{"at":"2026-12-19T01:06:19.893132Z","entry":{"action":"ask","confidence":0.85,"input":{"intent":"new"},"kind":"decision","tier":"exact_cache"},"seq":6}

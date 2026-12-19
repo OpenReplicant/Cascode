@@ -2,6 +2,28 @@
 
 > **Being rebuilt in place (2026-12-19).** The OpenReplicant re-plan (Substrate's [docs/replan-2026-12-18.md](https://github.com/OpenReplicant/Substrate/blob/main/docs/replan-2026-12-18.md), recorded as S-312 in its DECISIONS.md; where the build stands: [docs/replan-handoff.md](https://github.com/OpenReplicant/Substrate/blob/main/docs/replan-handoff.md)) makes Cascode the one core: a small Elixir cascading harness where System 2 is any LLM agent behind one wrapper and System 1 is the skills and fast-paths it grows. The Python line this README describes is kept at the tag `archive/python-1`.
 
+## The Elixir loop (build step 2)
+
+Cascode is now the cascading agent loop, as an Elixir library any process can embed (`lib/`, `test/`, `mix.exs`):
+an input goes down the System 1 tiers (exact cache, rule match, nearest case, compiled skills), each answering with
+a confidence or abstaining; on abstain it goes to the System 2 tier, one wrapper in front of a swappable backend
+with a small advertised toolset plus `find_tools` and a context-manager hook. Every decision is appended to the
+ledger, and each System 2 answer is also recorded there as a candidate for a new System 1 skill.
+
+```sh
+mix test          # offline, no dependencies; Elixir 1.14 / OTP 25 or later
+```
+
+```elixir
+children = [{Cascode, name: MyApp.Cascode, ledger_path: "var/ledger.jsonl",
+             system2: {MyBackend, []}, tiers: [{Cascode.Tier.ExactCache, []}, {Cascode.Tier.RuleMatch, rules: rules}]}]
+{:ok, decision} = Cascode.decide(MyApp.Cascode, %{"text" => "refund order 7"})
+```
+
+Nearest case and compiled skills are stubs that abstain (build steps 3 and 4); the ACP backend over OpenCode is
+step 5. Running a system on the loop (cells, placement, proxies for components off the BEAM, telemetry intake) is
+Morphogen's, an implementation on Cascode. The Python below stays as the reference for step 3's replay checks.
+
 A fast **System 1** decision model answers each step of a task; a gate on its calibrated confidence hands the
 steps it is unsure of to a **System 2** LLM. Skills are system1-skills v0 skills: an Agent
 Skill (`SKILL.md`) plus `system1.yaml`, with one policy per action and its risk. The harness adds what the standard

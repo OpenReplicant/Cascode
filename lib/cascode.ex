@@ -1,68 +1,133 @@
 defmodule Cascode do
   @moduledoc """
-  The cascade: ask the System 1 tiers in order, and System 2 when they all abstain; write every decision to the
-  ledger.
+  Cascode is the cascading agent loop, as a library any Elixir process can embed.
 
-  A decision entry is `%{"kind" => "decision", "situation" => s, "tier" => t, "action" => a, "confidence" => c}`,
-  with `"tier" => "system2"` when System 2 answered and `"kind" => "no_decision"` when it could not. Nothing about
-  reward, labels or expected answers goes in: a situation is what the caller saw.
+  An input goes down the System 1 tiers in order (exact cache, rule match, nearest case, compiled skills); each
+  answers with an action and a confidence, or abstains. When every tier abstains, the input goes to the System 2
+  tier: an LLM agent behind one wrapper (`Cascode.System2`). Every decision is appended to the ledger, and each
+  System 2 answer is also recorded as a candidate for a new System 1 skill.
+
+  Start an instance in your own supervision tree:
+
+      children = [{Cascode, name: MyApp.Cascode, ledger_path: "var/ledger.jsonl"}]
+
+      {:ok, decision} = Cascode.decide(MyApp.Cascode, %{"text" => "refund order 7"})
+      decision["tier"]  # "exact_cache", "rule_match", ..., or "system2"
+
+  Options (`Cascode.Config`): `:name` (default `Cascode`), `:ledger_path` (required), `:tiers`
+  (`[{module, opts}]`, in order), `:system2` (`{backend, opts}`), `:system2_timeout_ms`, `:context_manager`,
+  `:tools` (System 2's advertised set), `:catalog` (what `find_tools` searches), `:notify` (a function given
+  every decision, for whoever watches the loop) and `:restart_intensity`.
+
+  What the loop is for, which cells exist and whether a change is approved are not Cascode's: an implementation on
+  it (Morphogen) decides those.
   """
+  use Supervisor
 
-  @doc "Decides a situation (a JSON-shaped map with string keys)."
-  @spec decide(map) :: {:ok, %{String.t() => term}} | {:error, term}
-  def decide(situation) when is_map(situation) do
-    case first_answer(Cascode.Tiers.order(), situation) do
+  alias Cascode.{Config, Ledger, Tier, System2}
+
+  def start_link(opts) do
+    config = Config.new(opts)
+    Supervisor.start_link(__MODULE__, config, name: config.name)
+  end
+
+  def child_spec(opts) do
+    %{id: Keyword.get(opts, :name, __MODULE__), start: {__MODULE__, :start_link, [opts]}, type: :supervisor}
+  end
+
+  @impl true
+  def init(config) do
+    Config.put(config)
+    {max_restarts, max_seconds} = config.restart_intensity
+
+    tiers =
+      for {module, opts} <- config.tiers do
+        Supervisor.child_spec({Tier.Server, {config.name, module, opts}}, id: Tier.server_name(config.name, module))
+      end
+
+    children = [{Ledger, config}] ++ tiers ++ [{System2, config}]
+    Supervisor.init(children, strategy: :one_for_one, max_restarts: max_restarts, max_seconds: max_seconds)
+  end
+
+  @doc """
+  Decides an input (a JSON-shaped map with string keys). Returns `{:ok, decision}`, where the decision is the
+  ledger entry plus its `"seq"`, or `{:error, reason}` when System 2 could not answer (that is recorded too).
+
+  It runs in the caller. A tier that is down (restarting) or crashes counts as abstaining, so one tier's restart
+  never stops decisions.
+  """
+  @spec decide(atom, map) :: {:ok, map} | {:error, term}
+  def decide(instance \\ __MODULE__, input) when is_map(input) do
+    config = Config.get(instance)
+
+    case first_answer(config, input) do
       {tier, action, confidence} ->
-        record(situation, tier_name(tier), action, confidence)
+        record(config, %{"input" => input, "tier" => tier, "action" => action, "confidence" => confidence})
 
       nil ->
-        case Cascode.System2.run(situation) do
-          {:ok, %{"action" => action} = reply} ->
-            for tier <- Cascode.Tiers.order(), function_exported?(tier, :learn, 3) do
-              safely(fn -> tier.learn(situation, action, "system2") end, :ok)
-            end
+        system2(config, input)
+    end
+  end
 
-            record(situation, "system2", action, reply["confidence"])
+  defp first_answer(config, input) do
+    Enum.find_value(config.tiers, fn {module, _} ->
+      case safely(fn -> Tier.Server.decide(config.name, module, input) end, :abstain) do
+        {:answer, action, confidence} -> {Tier.name(module), action, confidence}
+        :abstain -> nil
+      end
+    end)
+  end
 
-          {:error, reason} ->
-            {:ok, _} =
-              Cascode.Ledger.append(%{"kind" => "no_decision", "situation" => situation, "reason" => inspect(reason)})
-
-            {:error, reason}
+  defp system2(config, input) do
+    case System2.run(config.name, input) do
+      {:ok, %{"action" => action} = reply} ->
+        for {module, _} <- config.tiers do
+          safely(fn -> Tier.Server.learn(config.name, module, input, action, "system2") end, :ok)
         end
+
+        {:ok, decision} =
+          record(config, %{
+            "input" => input,
+            "tier" => "system2",
+            "action" => action,
+            "confidence" => reply["confidence"]
+          })
+
+        # what System 2 did here is a candidate for a new System 1 skill; growing one from it is not the loop's job
+        {:ok, _} =
+          Ledger.append(config.name, %{
+            "kind" => "skill_candidate",
+            "decision" => decision["seq"],
+            "input" => input,
+            "action" => action,
+            "steps" => Map.get(reply, "steps", [])
+          })
+
+        {:ok, decision}
+
+      {:error, reason} ->
+        entry = %{"kind" => "no_decision", "input" => input, "reason" => inspect(reason)}
+        {:ok, seq} = Ledger.append(config.name, entry)
+        notify(config, Map.put(entry, "seq", seq))
+        {:error, reason}
     end
   end
 
-  defp first_answer([], _situation), do: nil
-
-  defp first_answer([tier | rest], situation) do
-    case safely(fn -> tier.decide(situation) end, :abstain) do
-      {:answer, action, confidence} -> {tier, action, confidence}
-      :abstain -> first_answer(rest, situation)
-    end
+  defp record(config, fields) do
+    entry = Map.put(fields, "kind", "decision")
+    {:ok, seq} = Ledger.append(config.name, entry)
+    decision = Map.put(entry, "seq", seq)
+    notify(config, decision)
+    {:ok, decision}
   end
 
-  defp record(situation, tier, action, confidence) do
-    entry = %{
-      "kind" => "decision",
-      "situation" => situation,
-      "tier" => tier,
-      "action" => action,
-      "confidence" => confidence
-    }
+  defp notify(%{notify: nil}, _), do: :ok
+  defp notify(%{notify: f}, event), do: safely(fn -> f.(event) end, :ok)
 
-    {:ok, seq} = Cascode.Ledger.append(entry)
-    Cascode.Observe.emit(%{"kind" => "decision", "tier" => tier, "seq" => seq})
-    {:ok, Map.put(entry, "seq", seq)}
-  end
-
-  # a tier that is down (restarting) or crashes counts as abstaining, so one tier's restart never stops decisions
   defp safely(f, fallback) do
     f.()
   catch
     :exit, _ -> fallback
+    :error, _ -> fallback
   end
-
-  @doc false
-  def tier_name(tier), do: tier |> Module.split() |> List.last() |> Macro.underscore()
 end

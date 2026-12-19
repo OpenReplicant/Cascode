@@ -1,85 +1,117 @@
 defmodule Cascode.CascadeTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
   import Cascode.TestHelpers
+  alias Cascode.Ledger
 
-  setup do
-    env = Application.get_env(:cascode, :system2)
-    on_exit(fn -> Application.put_env(:cascode, :system2, env) end)
-    :ok
+  @moduletag :tmp_dir
+
+  @rules [
+    %{"when" => %{"field" => "intent", "eq" => "greet"}, "action" => "say_hello", "confidence" => 0.99},
+    %{"when" => %{"field" => "intent", "eq" => "both"}, "action" => "rule_wins", "confidence" => 0.7}
+  ]
+
+  defp tiers do
+    [
+      {Cascode.Tier.ExactCache, []},
+      {Cascode.Tier.RuleMatch, rules: @rules},
+      {Cascode.Tier.NearestCase, []},
+      {Cascode.TestTier, []},
+      {Cascode.Tier.Skills, []}
+    ]
   end
 
-  defp situation, do: %{"case" => "cascade-#{System.unique_integer([:positive])}", "text" => "refund order 7"}
+  defp s2(reply), do: {Cascode.System2.Scripted, reply: reply}
 
-  test "System 2 answers what the tiers abstain on, and the exact cache answers it the next time" do
-    s = situation()
-    assert {:ok, %{"tier" => "system2", "action" => "ask", "seq" => seq}} = Cascode.decide(s)
-    assert {:ok, %{"tier" => "exact_cache", "action" => "ask", "confidence" => 0.85}} = Cascode.decide(s)
+  test "a scripted input resolves at the right tier", %{tmp_dir: dir} do
+    c = start_cascode(dir, tiers: tiers(), system2: s2(%{"action" => "ask", "confidence" => 0.6}))
 
-    entry = Enum.find(Cascode.Ledger.entries(), &(&1["seq"] == seq))["entry"]
+    assert {:ok, %{"tier" => "rule_match", "action" => "say_hello", "confidence" => 0.99}} =
+             Cascode.decide(c, %{"intent" => "greet"})
 
-    assert entry == %{
-             "kind" => "decision",
-             "situation" => s,
-             "tier" => "system2",
-             "action" => "ask",
-             "confidence" => nil
-           }
+    assert {:ok, %{"tier" => "test_tier", "action" => "run:refund"}} = Cascode.decide(c, %{"skill" => "refund"})
+    # the earlier tier wins when two would answer
+    assert {:ok, %{"tier" => "rule_match"}} = Cascode.decide(c, %{"intent" => "both", "skill" => "refund"})
+    # nothing answers: System 2 does, and the exact cache answers it the next time, capped at 0.85
+    assert {:ok, %{"tier" => "system2", "action" => "ask", "confidence" => 0.6}} =
+             Cascode.decide(c, %{"intent" => "new"})
+
+    assert {:ok, %{"tier" => "exact_cache", "action" => "ask", "confidence" => 0.85}} =
+             Cascode.decide(c, %{"intent" => "new"})
   end
 
-  test "a System 2 failure is recorded and returned, not raised" do
-    Application.put_env(:cascode, :system2, {Cascode.System2.Unconfigured, []})
-    s = situation()
-    before = Cascode.Ledger.count()
-    assert {:error, :no_backend} = Cascode.decide(s)
-    assert [%{"entry" => %{"kind" => "no_decision", "situation" => ^s}}] = Enum.drop(Cascode.Ledger.entries(), before)
-  end
+  test "an abstain reaches the System 2 stub with the tools and the prepared context", %{tmp_dir: dir} do
+    test = self()
 
-  test "a backend that crashes, hangs or answers badly returns an error and leaves the wrapper running" do
-    pid = Process.whereis(Cascode.System2)
-
-    Application.put_env(:cascode, :system2, {Cascode.System2.Scripted, reply: fn _ -> raise "boom" end})
-    assert {:error, {:crashed, _}} = Cascode.System2.run(situation())
-
-    Application.put_env(:cascode, :system2, {Cascode.System2.Scripted, reply: fn _ -> Process.sleep(:infinity) end})
-    assert {:error, :timeout} = Cascode.System2.run(situation())
-
-    Application.put_env(:cascode, :system2, {Cascode.System2.Scripted, reply: %{"no_action" => 1}})
-    assert {:error, {:bad_reply, _}} = Cascode.System2.run(situation())
-
-    assert Process.whereis(Cascode.System2) == pid
-  end
-
-  test "a tier that is down counts as abstaining" do
-    s = situation()
-    {:ok, _} = Cascode.decide(s)
-    :ok = Supervisor.terminate_child(Cascode.Tiers, Cascode.Tier.ExactCache)
-
-    try do
-      assert {:ok, %{"tier" => "system2"}} = Cascode.decide(s)
-    after
-      {:ok, _} = Supervisor.restart_child(Cascode.Tiers, Cascode.Tier.ExactCache)
+    reply = fn request ->
+      send(test, {:request, request})
+      %{"action" => "look_it_up", "steps" => [%{"tool" => "recall", "args" => %{"query" => "order 7"}}]}
     end
 
-    assert {:ok, %{"tier" => "exact_cache"}} = Cascode.decide(s)
+    c = start_cascode(dir, system2: s2(reply), context_manager: Cascode.TestContext)
+    input = %{"text" => "where is order 7"}
+    assert {:ok, %{"tier" => "system2", "seq" => seq}} = Cascode.decide(c, input)
+
+    assert_received {:request, %{input: ^input, tools: tools, context: [%{"role" => "scratchpad"}]}}
+    assert Enum.map(tools, & &1.name) == ~w(recall note read delegate ledger file_gap find_tools)
+
+    # the decision, then the skill candidate pointing to it
+    assert [
+             %{"seq" => ^seq, "entry" => %{"kind" => "decision", "input" => ^input, "action" => "look_it_up"}},
+             %{"entry" => %{"kind" => "skill_candidate", "decision" => ^seq, "steps" => [%{"tool" => "recall"}]}}
+           ] = Ledger.entries(c)
   end
 
-  test "matches on observed events are written to the ledger" do
-    env = Application.get_env(:cascode, :triggers, [])
-    Application.put_env(:cascode, :triggers, [%{"id" => "slow-cell", "when" => %{"kind" => "test.slow"}}])
-    :ok = Cascode.Match.reload()
+  test "System 1 answers are not skill candidates", %{tmp_dir: dir} do
+    c = start_cascode(dir, tiers: tiers())
+    {:ok, _} = Cascode.decide(c, %{"intent" => "greet"})
+    assert [%{"entry" => %{"kind" => "decision"}}] = Ledger.entries(c)
+  end
 
-    try do
-      Cascode.Observe.emit(%{"kind" => "test.slow", "cell" => "x"})
-      Cascode.Observe.emit(%{"kind" => "test.fast", "cell" => "x"})
+  @tag :capture_log
+  test "when System 2 cannot answer, that is recorded and returned, and the wrapper keeps running", %{tmp_dir: dir} do
+    c = start_cascode(dir, system2_timeout_ms: 200)
+    wrapper = Process.whereis(Cascode.System2.name(c))
+    assert {:error, :no_backend} = Cascode.decide(c, %{"n" => 1})
 
-      eventually(fn ->
-        Enum.any?(Cascode.Ledger.entries(), &(&1["entry"]["trigger"] == "slow-cell"))
-      end)
-
-      refute Enum.any?(Cascode.Ledger.entries(), &(&1["entry"]["event"]["kind"] == "test.fast"))
-    after
-      Application.put_env(:cascode, :triggers, env)
-      :ok = Cascode.Match.reload()
+    for {reply, error} <- [
+          {fn _ -> raise "boom" end, :crashed},
+          {fn _ -> Process.sleep(:infinity) end, :timeout},
+          {%{"no_action" => 1}, :bad_reply}
+        ] do
+      :persistent_term.put({Cascode.Config, c}, %{Cascode.Config.get(c) | system2: s2(reply)})
+      assert {:error, got} = Cascode.decide(c, %{"n" => 2})
+      assert got == error or elem(got, 0) == error
     end
+
+    assert Process.whereis(Cascode.System2.name(c)) == wrapper
+    assert Ledger.entries(c) |> Enum.map(& &1["entry"]["kind"]) |> Enum.uniq() == ["no_decision"]
+  end
+
+  test "a tier that is down counts as abstaining", %{tmp_dir: dir} do
+    c = start_cascode(dir, tiers: tiers(), system2: s2(%{"action" => "ask"}))
+    :ok = Supervisor.terminate_child(c, Cascode.Tier.server_name(c, Cascode.Tier.RuleMatch))
+    assert {:ok, %{"tier" => "system2"}} = Cascode.decide(c, %{"intent" => "greet"})
+    {:ok, _} = Supervisor.restart_child(c, Cascode.Tier.server_name(c, Cascode.Tier.RuleMatch))
+    # the exact cache learnt the answer meanwhile, and comes first
+    assert {:ok, %{"tier" => "exact_cache"}} = Cascode.decide(c, %{"intent" => "greet"})
+  end
+
+  test "whoever watches the loop is told every decision", %{tmp_dir: dir} do
+    test = self()
+    c = start_cascode(dir, system2: s2(%{"action" => "ask"}), notify: &send(test, {:decided, &1}))
+    {:ok, _} = Cascode.decide(c, %{"x" => 1})
+    assert_received {:decided, %{"kind" => "decision", "tier" => "system2", "seq" => 1}}
+  end
+
+  test "instances are separate", %{tmp_dir: dir} do
+    a = start_cascode(Path.join(dir, "a"), system2: s2(%{"action" => "from_a"}))
+    b = start_cascode(Path.join(dir, "b"), system2: s2(%{"action" => "from_b"}))
+    assert {:ok, %{"action" => "from_a"}} = Cascode.decide(a, %{"x" => 1})
+    assert {:ok, %{"action" => "from_b"}} = Cascode.decide(b, %{"x" => 1})
+    assert Ledger.count(a) == 2 and Ledger.count(b) == 2
+  end
+
+  test "a tier that is not a tier is refused at start" do
+    assert_raise ArgumentError, fn -> Cascode.Config.new(ledger_path: "x", tiers: [{String, []}]) end
   end
 end

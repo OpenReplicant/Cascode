@@ -1,35 +1,46 @@
 defmodule Cascode.System2 do
   @moduledoc """
-  The System 2 wrapper: one process in front of whichever LLM agent is configured, so the cascade never talks to a
+  The System 2 tier: one wrapper in front of whichever LLM agent is configured, so the loop never talks to a
   harness directly.
 
-  The backend is `config :cascode, :system2, {module, opts}`, a `Cascode.System2.Backend`. Each run is capped by
+  A run sends the backend a request: the input, the advertised tools (the small starter set plus `find_tools`,
+  `Cascode.System2.Tools`) and the context, after the instance's context manager has prepared it
+  (`Cascode.System2.ContextManager`). The backend (`Cascode.System2.Backend`, configured as `{module, opts}`)
+  answers `{:ok, %{"action" => ..., "confidence" => ..., "steps" => [...]}}` or an error. Each run is capped by
   `:system2_timeout_ms` and runs in its own process, so a backend that hangs or crashes returns an error rather
-  than taking the wrapper down. Build step 5 adds the ACP backend over OpenCode, with its memory off, a tool
-  allowlist and per-run caps.
+  than taking the wrapper down. The ACP backend over OpenCode comes in build step 5.
   """
   use GenServer
 
-  def start_link(opts \\ []), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
+  alias Cascode.Config
 
-  @doc "Asks System 2 to decide a situation: `{:ok, %{\"action\" => action, ...}}` or `{:error, reason}`."
-  def run(situation) do
-    GenServer.call(__MODULE__, {:run, situation}, timeout() + 5_000)
+  def start_link(config), do: GenServer.start_link(__MODULE__, config.name, name: name(config.name))
+
+  @doc false
+  def name(instance), do: Module.concat(instance, System2)
+
+  @doc "Asks System 2 to decide an input."
+  def run(instance \\ Cascode, input) do
+    GenServer.call(name(instance), {:run, input}, Config.get(instance).system2_timeout_ms + 5_000)
   end
 
-  @doc "How many runs this process has made since it started."
-  def runs, do: GenServer.call(__MODULE__, :runs)
+  @doc "How many runs this wrapper has made since it started."
+  def runs(instance \\ Cascode), do: GenServer.call(name(instance), :runs)
 
-  defp timeout, do: Application.fetch_env!(:cascode, :system2_timeout_ms)
+  @doc "The request a backend gets for `input`, after the context manager: `%{input, tools, context}`."
+  def request(%Config{} = config, input) do
+    request = %{input: input, tools: config.tools, context: []}
+    config.context_manager.prepare(request, config)
+  end
 
   @impl true
-  def init(_opts), do: {:ok, %{runs: 0}}
+  def init(instance), do: {:ok, %{instance: instance, runs: 0}}
 
   @impl true
-  def handle_call({:run, situation}, _from, s) do
-    {backend, opts} = Application.fetch_env!(:cascode, :system2)
-    {pid, ref} = spawn_monitor(fn -> exit({:result, backend.run(situation, opts)}) end)
-    t = timeout()
+  def handle_call({:run, input}, _from, s) do
+    config = Config.get(s.instance)
+    {backend, opts} = config.system2
+    {pid, ref} = spawn_monitor(fn -> exit({:result, backend.run(request(config, input), opts)}) end)
 
     result =
       receive do
@@ -38,7 +49,7 @@ defmodule Cascode.System2 do
         {:DOWN, ^ref, :process, ^pid, {:result, other}} -> {:error, {:bad_reply, other}}
         {:DOWN, ^ref, :process, ^pid, reason} -> {:error, {:crashed, reason}}
       after
-        t ->
+        config.system2_timeout_ms ->
           Process.exit(pid, :kill)
           receive do: ({:DOWN, ^ref, :process, ^pid, _} -> :ok)
           {:error, :timeout}

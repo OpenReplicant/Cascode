@@ -1,0 +1,2 @@
+{"at":"2026-12-19T01:06:19.896477Z","entry":{"action":"from_b","confidence":null,"input":{"x":1},"kind":"decision","tier":"system2"},"seq":1}
+{"at":"2026-12-19T01:06:19.896673Z","entry":{"action":"from_b","decision":1,"input":{"x":1},"kind":"skill_candidate","steps":[]},"seq":2}

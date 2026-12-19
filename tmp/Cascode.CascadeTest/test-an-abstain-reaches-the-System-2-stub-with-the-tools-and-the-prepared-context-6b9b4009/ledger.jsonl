@@ -1,0 +1,2 @@
+{"at":"2026-12-19T01:06:19.676758Z","entry":{"action":"look_it_up","confidence":null,"input":{"text":"where is order 7"},"kind":"decision","tier":"system2"},"seq":1}
+{"at":"2026-12-19T01:06:19.677177Z","entry":{"action":"look_it_up","decision":1,"input":{"text":"where is order 7"},"kind":"skill_candidate","steps":[{"args":{"query":"order 7"},"tool":"recall"}]},"seq":2}

@@ -1,28 +1,31 @@
 defmodule Cascode.TestHelpers do
   @moduledoc false
+  import ExUnit.Callbacks, only: [start_supervised!: 1]
 
-  @doc "Waits until `f` returns a truthy value (or fails after `ms`), returning it."
-  def eventually(f, ms \\ 2_000) do
-    deadline = System.monotonic_time(:millisecond) + ms
-    loop(f, deadline)
+  @doc "Starts a Cascode instance with a fresh name and a ledger in `dir`; returns its name."
+  def start_cascode(dir, opts \\ []) do
+    name = Module.concat(Cascode.Test, "I#{System.unique_integer([:positive])}")
+    opts = Keyword.merge([name: name, ledger_path: Path.join(dir, "ledger.jsonl")], opts)
+    start_supervised!({Cascode, opts})
+    name
   end
+
+  @doc "Waits until `f` returns a truthy value (or raises after `ms`), returning it."
+  def eventually(f, ms \\ 2_000), do: loop(f, System.monotonic_time(:millisecond) + ms)
 
   defp loop(f, deadline) do
-    case safe(f) do
-      v when v not in [nil, false] ->
-        v
+    v =
+      try do
+        f.()
+      catch
+        :exit, _ -> nil
+      end
 
-      _ ->
-        if System.monotonic_time(:millisecond) > deadline, do: raise("condition not met in time")
-        Process.sleep(10)
-        loop(f, deadline)
+    cond do
+      v not in [nil, false] -> v
+      System.monotonic_time(:millisecond) > deadline -> raise "condition not met in time"
+      true -> Process.sleep(10) && loop(f, deadline)
     end
-  end
-
-  defp safe(f) do
-    f.()
-  catch
-    :exit, _ -> nil
   end
 
   @doc "Kills a registered process and waits for its supervisor to start a new one; returns the new pid."
@@ -31,39 +34,24 @@ defmodule Cascode.TestHelpers do
     ref = Process.monitor(old)
     Process.exit(old, :kill)
     receive do: ({:DOWN, ^ref, :process, ^old, _} -> :ok)
-    eventually(fn -> (pid = Process.whereis(name)) && pid != old && Process.alive?(pid) && pid end)
+    eventually(fn -> (pid = Process.whereis(name)) && pid != old && pid end)
   end
 end
 
-defmodule Cascode.TestCell do
+defmodule Cascode.TestTier do
   @moduledoc false
-  @behaviour Cascode.Cell
-  def spec, do: %{intent: "echo a request back, counting them", kpis: %{"p95_ms" => 5}}
-  def init(start), do: {:ok, start}
-  def handle_request(:count, n), do: {:reply, n, n}
-  def handle_request(req, n), do: {:reply, {:echo, req}, n + 1}
+  # answers inputs that carry "skill" with that skill's name, the way a compiled skill would
+  @behaviour Cascode.Tier
+  @impl true
+  def init(opts, _instance), do: {:ok, Keyword.get(opts, :confidence, 0.9)}
+  @impl true
+  def decide(%{"skill" => s}, c), do: {:answer, "run:" <> s, c}
+  def decide(_, _), do: :abstain
 end
 
-defmodule Cascode.TestRemote do
+defmodule Cascode.TestContext do
   @moduledoc false
-  # a stand-in for a component off the BEAM: it counts connects and answers probes as told; nothing can restart it
-  use Agent
-  def start(healthy \\ true), do: Agent.start(fn -> %{healthy: healthy, connects: 0} end)
-  def set_healthy(r, h), do: Agent.update(r, &%{&1 | healthy: h})
-  def connects(r), do: Agent.get(r, & &1.connects)
-end
-
-defmodule Cascode.TestTemplate do
-  @moduledoc false
-  @behaviour Cascode.Proxy.Template
+  @behaviour Cascode.System2.ContextManager
   @impl true
-  def connect(%{remote: r}) do
-    Agent.update(r, &%{&1 | connects: &1.connects + 1})
-    {:ok, r}
-  end
-
-  @impl true
-  def probe(r), do: if(Agent.get(r, & &1.healthy), do: :ok, else: {:error, :unhealthy})
-  @impl true
-  def forward(_r, req), do: {:ok, {:forwarded, req}}
+  def prepare(request, _config), do: %{request | context: [%{"role" => "scratchpad", "text" => "goal: answer"}]}
 end
