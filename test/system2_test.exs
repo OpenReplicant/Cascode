@@ -219,21 +219,24 @@ defmodule Cascode.System2Test do
       ask.("docs/a.md", "PORT"),
       ask.("many.txt", "same"),
       ask.(".", "zebra"),
-      ask.("no", "x")
+      ask.("no", "x"),
+      {"cascode_read", %{"find" => "8090"}}
     ]
 
     {_, lines, _} = decide(ctx, replies ++ ["Done."], [])
-    [folder, file, many, none, missing] = steps(lines, "tool")
+    [folder, file, many, none, missing, anywhere] = steps(lines, "tool")
 
-    assert ["docs/port.txt", "docs/a.md:2: The Port is 8090", "docs/deep/b.md:1: port x" <> long] =
+    assert ["docs/port.txt (by its name)", "docs/a.md-1- one", "docs/a.md:2: The Port is 8090" | long] =
              String.split(folder["result"], "\n")
 
-    assert String.ends_with?(long, " [cut]") and String.length(long) < 1010
-    assert file["result"] == "docs/a.md:2: The Port is 8090"
-    assert many["result"] =~ "many.txt:40: same\n[more lines hold it"
-    refute many["result"] =~ "many.txt:41"
+    assert ["docs/deep/b.md:1: port" <> _ | _] = long
+    assert Enum.all?(long, &(String.length(&1) < 720))
+    assert file["result"] == "docs/a.md-1- one\ndocs/a.md:2: The Port is 8090"
+    assert many["result"] =~ ~r/many\.txt:1: same.*more lines hold some of it/s
+    assert length(String.split(many["result"], "\n")) < 45
     assert none["result"] == "Nothing in . holds it."
     assert %{"ok" => false, "result" => "There is no file no."} = missing
+    assert anywhere["result"] =~ "docs/a.md:2: The Port is 8090"
   end
 
   test "a long file comes in pages of whole lines", ctx do
@@ -381,6 +384,30 @@ defmodule Cascode.System2Test do
     assert [_, %{"agent" => "reader", "in_place" => true, "task" => "Find the code."}] = entries(lines, "run")
     # a sub-agent has only its own tools
     assert [%{"tool" => "read", "ok" => true}, %{"tool" => "delegate", "ok" => false} | _] = steps(lines, "tool")
+  end
+
+  test "a sub-agent that only calls what is not its own is ended, and what called it hears why", ctx do
+    ctx = %{ctx | backend: Loop}
+    again = {"delegate", %{"agent" => "reader", "brief" => "Find the code."}}
+    reader = [description: "reads files", in_place: true, prompt: "You read.", workspace: ctx.files, tools: ["read"]]
+    opts = [delegates: %{"reader" => reader}, workspace: nil, tools: ["delegate"]]
+
+    {decision, lines, requests} =
+      decide(ctx, [again, again, again, again, "I could not look it up."], opts, %{"text" => "?"})
+
+    assert decision["by"]["text"] == "I could not look it up."
+    assert length(requests) == 5
+    assert Enum.map(steps(lines, "tool"), & &1["ok"]) == [false, false, false, false]
+    assert result(List.last(requests)) =~ "reader did not finish"
+    assert result(List.last(requests)) =~ "not its own, 3 times in a row"
+
+    # one in between that is its own starts the count again
+    own = {"use_tool", %{"name" => "read", "arguments" => %{"path" => "a.txt"}}}
+
+    {_, _, requests} =
+      decide(ctx, [again, again, again, own, again, again, "It is 7421.", "7421."], opts, %{"text" => "?"})
+
+    assert result(List.last(requests)) =~ "It is 7421."
   end
 
   test "a message goes on from what the model did for the one before it, not only from what it said", ctx do
