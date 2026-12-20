@@ -114,16 +114,38 @@ defmodule Cascode.System2.Run do
       raise ArgumentError, "#{who} needs tools with nothing behind them: #{Enum.join(gone, ", ")}"
     end
 
+    for {who, names} <- beside(opts, classes) do
+      raise ArgumentError, "#{who} can send what a private task holds outside, so it may not have #{names}"
+    end
+
     expand = fn path -> path && Path.expand(path) end
     %{opts | workspace: expand.(opts.workspace), skills: expand.(opts.skills)}
   end
 
+  # A tool that sends what it is given outside is safe in a private run only when there is nothing there to send but the
+  # task itself: what else could bring something private into a run that could send it, for each way a run may be set up
+  defp beside(opts, classes) do
+    sending = for t <- opts.catalog, t[:sends], :private in t.for, do: t.name
+    own = if opts.model && (opts.recipes == nil or opts.class == nil), do: [{"the run", opts.tools}], else: []
+    named = for {class, recipe} <- recipes(opts, classes), do: {"recipe #{class}", Map.get(recipe, "tools", opts.tools)}
+
+    for {who, tools} <- own ++ named,
+        names = Tools.names(%{opts | tools: tools}),
+        Enum.any?(sending, &(&1 in names)) or (sending != [] and "use_tool" in names),
+        others = (names -- ["file_gap" | sending]) ++ if(opts.remind, do: ["remind"], else: []),
+        others != [],
+        do: {who, Enum.join(others, ", ")}
+  end
+
   # the tools named for the run itself and for each class it may be given
   defp wanted(opts, classes) do
-    recipes = if opts.recipes, do: opts.recipes["classes"], else: %{}
-    recipes = if classes == :all, do: recipes, else: Map.take(recipes, classes)
-    [{"the run", opts.tools || []} | for({class, recipe} <- recipes, do: {"recipe #{class}", recipe["tools"] || []})]
+    named = for {class, recipe} <- recipes(opts, classes), do: {"recipe #{class}", recipe["tools"] || []}
+    [{"the run", opts.tools || []} | named]
   end
+
+  defp recipes(%{recipes: nil}, _classes), do: %{}
+  defp recipes(opts, :all), do: opts.recipes["classes"]
+  defp recipes(opts, classes), do: Map.take(opts.recipes["classes"], classes)
 
   # what a delegate has from the run that starts it. The gateway, what is private and what is local are not its to set
   defp for_delegate(opts, own) do
@@ -460,7 +482,7 @@ defmodule Cascode.System2.Run do
 
   # A task that is not private may go to a model outside, so it gets nothing that may hold private data: no memory and
   # no workspace unless they are said to be open, and only the catalog's tools that are for open tasks. A private one
-  # gets only the tools that send nothing outside, which are those for private tasks.
+  # gets only the tools that are for private tasks; `beside/2` has seen to it that none there can send what it should not.
   defp sources(%{private: true} = opts), do: %{catalog: Enum.filter(opts.catalog, &(:private in &1.for))}
 
   defp sources(opts) do
