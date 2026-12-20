@@ -48,6 +48,7 @@ defmodule Cascode.System2.Run do
     workspace: nil,
     skills: nil,
     recall: nil,
+    remind: nil,
     note: nil,
     delegates: %{},
     catalog: [],
@@ -60,6 +61,8 @@ defmodule Cascode.System2.Run do
     tokens: 200_000,
     time: 900_000
   ]
+
+  @reminder_chars 4000
 
   @prompt """
   You finish one task with a few tools, then say how it came out. Work in small steps and call one tool at a time. \
@@ -79,6 +82,9 @@ defmodule Cascode.System2.Run do
     if opts.api_key != nil and opts.private_key == nil do
       raise ArgumentError, "System 2 needs :private_key beside :api_key: one the gateway holds to local models"
     end
+
+    if opts.remind && not loop?(opts.backend),
+      do: raise(ArgumentError, ":remind needs a backend that is a loop in Elixir")
 
     for t <- opts.catalog, not match?([_ | _], t[:for]) or t.for -- [:private, :open] != [] do
       raise ArgumentError, "tool #{t[:name]} must say which tasks it is for: [:private], [:open] or both"
@@ -155,10 +161,12 @@ defmodule Cascode.System2.Run do
     for d <- [home, cwd], do: File.mkdir_p!(d)
     File.chmod!(folder, 0o700)
 
+    run = %{id: id, home: home, cwd: cwd, deadline: started + opts.time, query: asked(about["input"], task)}
+
     {result, st} =
       try do
         with {:block, reason} <- refused, do: record.(Map.put(Hooks.blocked(starts, reason), "run", id))
-        start(refused, task, opts, tools, %{id: id, home: home, cwd: cwd, deadline: started + opts.time}, record)
+        start(refused, task, opts, tools, run, record)
       after
         File.rm_rf(folder)
       end
@@ -183,7 +191,6 @@ defmodule Cascode.System2.Run do
 
   defp start(refused, task, opts, tools, run, record) do
     prompt = prompt(opts)
-    {backend, _} = opts.backend
 
     st = %{
       acp: nil,
@@ -208,13 +215,18 @@ defmodule Cascode.System2.Run do
 
     cond do
       refused != :ok -> {{:error, "blocked: " <> elem(refused, 1)}, st}
-      Code.ensure_loaded?(backend) and function_exported?(backend, :run, 2) -> within(st, tools, run.id)
+      loop?(opts.backend) -> within(st, tools, run)
       true -> outside(st, tools, run)
     end
   end
 
+  defp asked(%{"text" => text}, _task) when is_binary(text), do: text
+  defp asked(_input, task), do: task
+
+  defp loop?({backend, _}), do: Code.ensure_loaded?(backend) and function_exported?(backend, :run, 2)
+
   # the loop in Elixir. The link ends it with the run, and a crash in it is the run's
-  defp within(%{opts: opts} = st, tools, id) do
+  defp within(%{opts: opts} = st, tools, %{id: id, query: query}) do
     {owner, ref} = {self(), make_ref()}
     {backend, backend_opts} = opts.backend
     ask = fn message -> ask(owner, message) end
@@ -228,7 +240,11 @@ defmodule Cascode.System2.Run do
       call: fn name, arguments -> name |> Tools.call(arguments, tools, ask) |> elem(1) end
     }
 
-    pid = spawn_link(fn -> send(owner, {ref, backend.run(run, backend_opts)}) end)
+    pid =
+      spawn_link(fn ->
+        task = st.task <> remind(query, tools, ask)
+        send(owner, {ref, backend.run(%{run | task: task}, backend_opts)})
+      end)
 
     try do
       listen(st, ref)
@@ -237,6 +253,20 @@ defmodule Cascode.System2.Run do
       forget(ref)
     end
   end
+
+  # what memory holds on the message, before the first turn: a call of `recall` like any other, only not the model's. It
+  # goes after the task, so the cached start of the prompt stays as it is
+  defp remind(query, %{remind: f} = tools, ask) when is_function(f) do
+    tools = %{tools | recall: f, tools: ["recall"], result_chars: min(tools.result_chars, @reminder_chars)}
+
+    case Tools.call("recall", %{"query" => String.slice(query, 0, 1000)}, tools, ask) do
+      {true, "\n[ledger" <> _} -> ""
+      {true, found} -> "\n\n[From memory, looked up for you; it may be old, or about something else]\n" <> found
+      {false, _} -> ""
+    end
+  end
+
+  defp remind(_query, _tools, _ask), do: ""
 
   defp function(%{"name" => name, "description" => description, "inputSchema" => schema}) do
     function = %{"name" => name, "description" => description, "parameters" => schema}
@@ -336,6 +366,7 @@ defmodule Cascode.System2.Run do
       :workspace,
       :skills,
       :recall,
+      :remind,
       :note,
       :delegates,
       :catalog,
@@ -359,6 +390,7 @@ defmodule Cascode.System2.Run do
     %{
       catalog: Enum.filter(opts.catalog, &(:open in &1.for)),
       recall: if(:recall in opts.open, do: opts.recall),
+      remind: if(:recall in opts.open, do: opts.remind),
       workspace: if(:workspace in opts.open, do: opts.workspace)
     }
   end

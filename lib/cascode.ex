@@ -165,7 +165,9 @@ defmodule Cascode do
   @doc "Records what came of decision `seq`. Outcomes are for whoever measures the loop; a tier sees them only by System 2's option `:outcomes`."
   @spec outcome(t, pos_integer, map) :: {:ok, t}
   def outcome(%__MODULE__{} = loop, seq, outcome) when is_integer(seq) and is_map(outcome) do
-    {:ok, _, ledger} = Ledger.append(loop.ledger, %{"kind" => "outcome", "decision" => seq, "outcome" => outcome})
+    about = %{"decision" => seq, "outcome" => outcome}
+    {:ok, _, ledger} = Ledger.append(loop.ledger, Map.put(about, "kind", "outcome"))
+    Hooks.tell(loop.hooks, "PostOutcome", about)
     {:ok, %{loop | ledger: ledger}}
   end
 
