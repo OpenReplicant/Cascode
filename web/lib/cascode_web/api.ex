@@ -1,0 +1,150 @@
+defmodule CascodeWeb.API do
+  @moduledoc """
+  The session for scripts: JSON in, JSON out, after the same sign-in as the pages. A request must say
+  `content-type: application/json`, or it is 415: a page of another site cannot send that without being let.
+
+  - `POST /api/say` `{"text", "wait"}`: the turn, once it has ended with `wait: true`; else `{"id"}`;
+  - `POST /api/interrupt`, `POST /api/new`: `{}`;
+  - `POST /api/rate` `{"id", "good", "note"}` and `POST /api/answer` `{"id", "yes", "note"}`;
+  - `GET /api/view`: `{"turns", "asking"}`.
+
+  A bad request is 400, an unknown number 404, a session that is not there 503, each with `{"message"}`.
+  """
+  use Plug.Router
+  alias Cascode.Session
+
+  plug :match
+  plug :dispatch
+
+  get "/view" do
+    up(conn, fn s -> send_json(conn, 200, Session.view(s)) end)
+  end
+
+  post "/say" do
+    with {:ok, body} <- body(conn), {:ok, text} <- text(body["text"]), {:ok, wait} <- flag(body, "wait", false) do
+      up(conn, fn s ->
+        {:ok, id} = Session.say(s, text)
+
+        if wait do
+          case Session.await(s, id) do
+            nil -> error(conn, 404, "the turn was forgotten")
+            turn -> send_json(conn, 200, turn)
+          end
+        else
+          send_json(conn, 200, %{id: id})
+        end
+      end)
+    else
+      {:error, conn} -> conn
+      {:bad, why} -> error(conn, 400, why)
+    end
+  end
+
+  post "/interrupt" do
+    with_body(conn, fn _ -> up(conn, fn s -> Session.interrupt(s) && send_json(conn, 200, %{}) end) end)
+  end
+
+  post "/new" do
+    with_body(conn, fn _ -> up(conn, fn s -> Session.new(s) && send_json(conn, 200, %{}) end) end)
+  end
+
+  post "/rate" do
+    with_body(conn, fn body ->
+      with {:ok, id} <- id(body), {:ok, good} <- flag(body, "good", nil), {:ok, note} <- note(body) do
+        up(conn, fn s -> result(conn, Session.rate(s, id, good, note)) end)
+      else
+        {:bad, why} -> error(conn, 400, why)
+      end
+    end)
+  end
+
+  post "/answer" do
+    with_body(conn, fn body ->
+      with {:ok, id} <- id(body), {:ok, yes} <- flag(body, "yes", nil), {:ok, note} <- note(body) do
+        up(conn, fn s -> result(conn, Session.answer(s, id, yes, note)) end)
+      else
+        {:bad, why} -> error(conn, 400, why)
+      end
+    end)
+  end
+
+  match _ do
+    error(conn, 404, "no such path")
+  end
+
+  defp with_body(conn, fun) do
+    case body(conn) do
+      {:ok, body} -> fun.(body)
+      {:error, conn} -> conn
+    end
+  end
+
+  # a body that is an object; an empty one is `{}`
+  defp body(conn) do
+    case Plug.Conn.get_req_header(conn, "content-type") do
+      ["application/json" <> rest] when rest == "" or binary_part(rest, 0, 1) in [";", " "] ->
+        case Plug.Conn.read_body(conn, length: 100_000) do
+          {:ok, "", _} -> {:ok, %{}}
+          {:ok, raw, _} -> decode(conn, raw)
+          _ -> {:error, error(conn, 400, "the body is too long or was not read")}
+        end
+
+      _ ->
+        {:error, error(conn, 415, "send content-type: application/json")}
+    end
+  end
+
+  defp decode(conn, raw) do
+    case JSON.decode(raw) do
+      {:ok, %{} = body} -> {:ok, body}
+      _ -> {:error, error(conn, 400, "the body is not a JSON object")}
+    end
+  end
+
+  defp text(text) when is_binary(text),
+    do: if(String.trim(text) == "", do: {:bad, "text is empty"}, else: {:ok, String.trim(text)})
+
+  defp text(_), do: {:bad, "text is missing"}
+
+  defp flag(body, key, default) do
+    case Map.fetch(body, key) do
+      {:ok, value} when is_boolean(value) -> {:ok, value}
+      :error when default != nil -> {:ok, default}
+      _ -> {:bad, "#{key} must be true or false"}
+    end
+  end
+
+  defp id(%{"id" => id}) when is_integer(id), do: {:ok, id}
+  defp id(_), do: {:bad, "id must be a number"}
+
+  defp note(%{"note" => note}) when is_binary(note), do: {:ok, note}
+  defp note(%{"note" => nil}), do: {:ok, nil}
+  defp note(%{"note" => _}), do: {:bad, "note must be text"}
+  defp note(_), do: {:ok, nil}
+
+  defp result(conn, :ok), do: send_json(conn, 200, %{})
+  defp result(conn, {:error, _}), do: error(conn, 404, "no such decision, or nothing waits under that number")
+
+  defp up(conn, fun) do
+    case GenServer.whereis(Application.fetch_env!(:cascode_web, :session)) do
+      nil -> error(conn, 503, "the session is not answering")
+      _ -> fun.(Application.fetch_env!(:cascode_web, :session))
+    end
+  catch
+    :exit, _ -> error(conn, 503, "the session is not answering")
+  end
+
+  defp error(conn, status, message), do: send_json(conn, status, %{message: message})
+
+  defp send_json(conn, status, term) do
+    conn
+    |> Plug.Conn.put_resp_content_type("application/json")
+    |> Plug.Conn.send_resp(status, term |> clean() |> JSON.encode!())
+  end
+
+  # `:mark` is for the session's own use
+  defp clean(%{mark: _} = turn), do: turn |> Map.delete(:mark) |> clean()
+  defp clean(%{} = map) when not is_struct(map), do: Map.new(map, fn {k, v} -> {k, clean(v)} end)
+  defp clean(list) when is_list(list), do: Enum.map(list, &clean/1)
+  defp clean(other), do: other
+end

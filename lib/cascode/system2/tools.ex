@@ -10,7 +10,7 @@ defmodule Cascode.System2.Tools do
   | `ledger` | past decisions, and the full text of any step |
   | `file_gap` | files a missing capability |
   | `find_tools` | searches every other tool by what it does and loads up to three for the next turn |
-  | `use_tool` | calls a tool that `find_tools` loaded |
+  | `use_tool` | calls a tool that `find_tools` loaded, or one of a sub-agent's that works in place |
   | one of the catalog | advertised like these when the run's or the recipe's `tools` names it |
 
   `read`, `recall`, `note`, `delegate`, `find_tools` and `use_tool` are advertised only when there is something behind them.
@@ -43,6 +43,14 @@ defmodule Cascode.System2.Tools do
 
   defp specs(cfg) do
     agents = Enum.map_join(cfg.delegates, "; ", fn {name, o} -> "#{name}: #{o[:description]}" end)
+    in_place? = Enum.any?(cfg.delegates, fn {_, o} -> o[:in_place] end)
+
+    sees =
+      cond do
+        not in_place? -> "It sees only the brief."
+        Enum.all?(cfg.delegates, fn {_, o} -> o[:in_place] end) -> "It sees this conversation."
+        true -> "It sees only the brief, except where it says otherwise."
+      end
 
     [
       (cfg.workspace || cfg.skills) &&
@@ -58,7 +66,7 @@ defmodule Cascode.System2.Tools do
       cfg.recall && {"recall", "Search memory for what is known about something.", %{"query" => string()}, ["query"]},
       cfg.note && {"note", "Write one fact to memory.", %{"text" => string()}, ["text"]},
       cfg.delegates != %{} &&
-        {"delegate", "Give a sub-agent a task and get its report. It sees only the brief. Agents: #{agents}",
+        {"delegate", "Give a sub-agent a task and get its report. #{sees} Agents: #{agents}",
          %{"agent" => %{"type" => "string", "enum" => cfg.delegates |> Map.keys() |> Enum.sort()}, "brief" => string()},
          ["agent", "brief"]},
       {"ledger",
@@ -75,6 +83,9 @@ defmodule Cascode.System2.Tools do
          %{"query" => string("what the tool should do")}, ["query"]},
       cfg.catalog != [] &&
         {"use_tool", "Call a tool that find_tools just loaded.",
+         %{"name" => string(), "arguments" => %{"type" => "object"}}, ["name", "arguments"]},
+      cfg.catalog == [] && in_place? &&
+        {"use_tool", "Only for a sub-agent at work in this conversation: calls a tool that its instructions name.",
          %{"name" => string(), "arguments" => %{"type" => "object"}}, ["name", "arguments"]}
       | for(
           t <- cfg.catalog,
@@ -82,8 +93,14 @@ defmodule Cascode.System2.Tools do
           do: {t.name, t.description, t.parameters["properties"] || %{}, t.parameters["required"] || []}
         )
     ]
-    |> Enum.filter(&(&1 && (cfg.tools == nil or elem(&1, 0) in cfg.tools)))
+    |> Enum.filter(
+      &(&1 && (cfg.tools == nil or elem(&1, 0) in cfg.tools or with_delegate?(elem(&1, 0), in_place?, cfg)))
+    )
   end
+
+  # what works in place calls its own tools through this one, so it is in the list wherever `delegate` is
+  defp with_delegate?("use_tool", true, cfg), do: "delegate" in cfg.tools
+  defp with_delegate?(_name, _in_place?, _cfg), do: false
 
   defp string(description \\ nil), do: typed("string", description)
   defp integer(description), do: typed("integer", description)
@@ -121,12 +138,15 @@ defmodule Cascode.System2.Tools do
 
   defp ok(id, result), do: %{"jsonrpc" => "2.0", "id" => id, "result" => result}
 
-  @doc "Runs one call, records it as a step and returns `{ok?, text}` as the model sees it."
-  def call(name, args, cfg, ask) do
+  @doc """
+  Runs one call, records it as a step and returns `{ok?, text}` as the model sees it. `as` is what the step and the hooks
+  after it call it, when that is not the tool's name.
+  """
+  def call(name, args, cfg, ask, as \\ nil) do
     {status, text} =
       try do
         if Enum.any?(specs(cfg), &(elem(&1, 0) == name)),
-          do: allowed(name, args, cfg, ask),
+          do: allowed(name, args, cfg, ask, as || name),
           else: {:error, guard(name, cfg)}
       rescue
         e -> {:error, "#{name} failed: #{Exception.message(e)}"}
@@ -136,21 +156,21 @@ defmodule Cascode.System2.Tools do
     ok? = status == :ok
 
     {:ok, seq} =
-      ask.({:record, %{"step" => "tool", "tool" => name, "arguments" => args, "ok" => ok?, "result" => text}})
+      ask.({:record, %{"step" => "tool", "tool" => as || name, "arguments" => args, "ok" => ok?, "result" => text}})
 
-    about = %{"run" => cfg.run, "tool" => name, "arguments" => args, "result" => text, "ledger" => seq}
+    about = %{"run" => cfg.run, "tool" => as || name, "arguments" => args, "result" => text, "ledger" => seq}
     Hooks.tell(cfg.hooks, if(ok?, do: "PostToolUse", else: "PostToolUseFailure"), about)
     {ok?, cut(text, 0, cfg.result_chars) <> "\n[ledger #{seq}]"}
   end
 
-  defp allowed(name, args, cfg, ask) do
-    case Hooks.guard(cfg.hooks, "PreToolUse", %{"run" => cfg.run, "tool" => name, "arguments" => args}) do
+  defp allowed(name, args, cfg, ask, as) do
+    case Hooks.guard(cfg.hooks, "PreToolUse", %{"run" => cfg.run, "tool" => as, "arguments" => args}) do
       :ok ->
         run(name, args, cfg, ask)
 
       {:block, reason} ->
-        ask.({:record, Map.put(Hooks.blocked("PreToolUse", reason), "tool", name)})
-        {:error, "#{name} was refused: #{reason}"}
+        ask.({:record, Map.put(Hooks.blocked("PreToolUse", reason), "tool", as)})
+        {:error, "#{as} was refused: #{reason}"}
     end
   end
 
@@ -227,6 +247,10 @@ defmodule Cascode.System2.Tools do
       else: {:error, guard(name, cfg)}
   end
 
+  defp run("use_tool", _args, _cfg, _ask),
+    do:
+      {:error, "No sub-agent is at work, so there is nothing for use_tool to call. Give the work to one with delegate."}
+
   defp run(name, args, cfg, _ask) do
     case Enum.find(cfg.catalog, &(&1.name == name)) || Enum.find(list(cfg), &(&1["name"] == name)) do
       nil ->
@@ -241,6 +265,12 @@ defmodule Cascode.System2.Tools do
   end
 
   @doc "What a call to a tool that is not loaded gets: the step that would load it."
+  def guard(name, %{in_place: true} = cfg) do
+    names = Enum.map_join(list(cfg), ", ", & &1["name"])
+
+    ~s(You are the sub-agent now, and #{name} is not yours. Call use_tool with "name" one of #{names}, or end with your report.)
+  end
+
   def guard(name, %{catalog: []} = cfg) do
     "#{name} is not a tool here. Tools: #{Enum.map_join(list(cfg), ", ", & &1["name"])}."
   end
@@ -371,10 +401,12 @@ defmodule Cascode.System2.Tools do
   @line 1000
   defp find(file, path, text, cfg) do
     with {:ok, _} <- File.stat(file) do
+      # over a whole file first, so that only the few that hold it are taken line by line
+      like = Regex.compile!(Regex.escape(text), "iu")
       text = String.downcase(text)
       files = file |> under(path, cfg) |> Enum.to_list()
       named = for {_, p} <- files, p != path, String.contains?(String.downcase(Path.basename(p)), text), do: p
-      found = files |> Stream.flat_map(&matches(&1, text)) |> Enum.take(@found + 1)
+      found = files |> Stream.flat_map(&matches(&1, text, like)) |> Enum.take(@found + 1)
       more = if length(found) > @found, do: ["[more lines hold it; look for something rarer]"], else: []
       all = Enum.take(named, @named) ++ Enum.take(found, @found) ++ more
       {:ok, if(all == [], do: "Nothing in #{path} holds it.", else: Enum.join(all, "\n"))}
@@ -401,8 +433,8 @@ defmodule Cascode.System2.Tools do
     end
   end
 
-  defp matches({file, path}, text) do
-    with {:ok, all} <- File.read(file), true <- String.valid?(all) do
+  defp matches({file, path}, text, like) do
+    with {:ok, all} <- File.read(file), true <- String.valid?(all), true <- Regex.match?(like, all) do
       for {line, n} <- all |> String.split("\n") |> Enum.with_index(1), String.contains?(String.downcase(line), text) do
         line = if String.length(line) > @line, do: String.slice(line, 0, @line) <> " [cut]", else: line
         "#{path}:#{n}: #{line}"

@@ -1,0 +1,316 @@
+defmodule CascodeWeb.WebTest do
+  use ExUnit.Case, async: false
+  import Phoenix.ConnTest
+  import Phoenix.LiveViewTest
+  alias Cascode.Session
+  alias CascodeWeb.Test.{Says, Steps}
+
+  @endpoint CascodeWeb.Endpoint
+  @password "a-test-password"
+  @moduletag :tmp_dir
+
+  setup ctx do
+    start_supervised!({Registry, keys: :unique, name: Reg})
+    name = {:via, Registry, {Reg, :session}}
+    path = Path.join(ctx.tmp_dir, "ledger.jsonl")
+    %{name: name, path: path}
+  end
+
+  defp start_session(ctx, tier) do
+    loop = [ledger_path: ctx.path, tiers: [tier]]
+    start_supervised!({Session, [loop: loop, name: ctx.name]}, id: :session)
+  end
+
+  defp start_web(ctx), do: start_supervised!({CascodeWeb, session: ctx.name, password: fn -> @password end, port: 0})
+
+  defp says(does), do: {Says, does: does}
+
+  defp answer(%{"text" => text}), do: {:answer, text, 0.8, %{"model" => "m", "ms" => 1200, "tokens" => 7}}
+
+  defp auth(conn \\ build_conn(), password \\ @password),
+    do: Plug.Conn.put_req_header(conn, "authorization", Plug.BasicAuth.encode_basic_auth("me", password))
+
+  defp open(path \\ "/") do
+    {:ok, view, _} = live(auth(), path)
+    view
+  end
+
+  defp say(view, text), do: view |> form("#say", text: text) |> render_submit()
+
+  defp shows(view, text, tries \\ 400) do
+    cond do
+      render(view) =~ text -> :ok
+      tries == 0 -> flunk("never showed #{inspect(text)} in #{render(view)}")
+      true -> Process.sleep(10) && shows(view, text, tries - 1)
+    end
+  end
+
+  defp api(path, body, conn \\ auth()) do
+    conn = Plug.Conn.put_req_header(conn, "content-type", "application/json")
+    post(conn, path, if(is_binary(body), do: body, else: JSON.encode!(body)))
+  end
+
+  defp json(conn), do: JSON.decode!(conn.resp_body)
+
+  test "no page, socket or API call without the password", ctx do
+    start_session(ctx, says(&answer/1))
+    start_web(ctx)
+
+    for conn <- [build_conn(), auth(build_conn(), "wrong-password")],
+        path <- ["/", "/decisions", "/runs/1", "/api/view"] do
+      conn = get(conn, path)
+      assert conn.status == 401
+      refute conn.resp_body =~ "csrf-token"
+    end
+
+    assert api("/api/say", %{text: "x"}, build_conn()).status == 401
+    assert_raise FunctionClauseError, fn -> live(build_conn(), "/") end
+    assert get(build_conn(), "/assets/app.js").status == 401
+
+    # a socket for a page that was not signed in is turned away
+    socket = %Phoenix.LiveView.Socket{}
+    assert {:halt, _} = CascodeWeb.Standalone.SignedIn.on_mount(:default, %{}, %{}, socket)
+    assert {:cont, _} = CascodeWeb.Standalone.SignedIn.on_mount(:default, %{}, %{"signed_in" => true}, socket)
+
+    assert get(build_conn(), "/health").resp_body == "ok"
+  end
+
+  test "the password is at least 12 bytes, and is not shown by the supervisor", ctx do
+    assert_raise ArgumentError, ~r/12 bytes/, fn -> CascodeWeb.init(session: ctx.name, password: "short") end
+    assert_raise ArgumentError, fn -> CascodeWeb.init(session: ctx.name, password: fn -> "short" end) end
+    spec = Supervisor.child_spec({CascodeWeb, session: ctx.name, password: fn -> @password end}, [])
+    refute inspect(spec) =~ @password
+  end
+
+  test "the page runs no script or style but its own, and all it names is served", ctx do
+    start_session(ctx, says(&answer/1))
+    start_web(ctx)
+    conn = get(auth(), "/")
+    page = html_response(conn, 200)
+    assert page =~ "connecting"
+    [csp] = Plug.Conn.get_resp_header(conn, "content-security-policy")
+    assert csp =~ "script-src 'self'" and not (csp =~ "unsafe")
+    refute page =~ ~r/<script[^>]*>\s*[^\s<]/
+    refute page =~ ~r/ style=| on[a-z]+=/
+
+    # as a browser asks for them: Phoenix.ConnTest turns off the check that could refuse a script
+    {:ok, {_, port}} = CascodeWeb.Endpoint.server_info(:http)
+    {:ok, _} = Application.ensure_all_started(:inets)
+    sign_in = {~c"authorization", String.to_charlist(Plug.BasicAuth.encode_basic_auth("me", @password))}
+
+    for [_, path] <- Regex.scan(~r/(?:src|href)="([^"]+)"/, page) do
+      url = String.to_charlist("http://127.0.0.1:#{port}#{path}")
+      assert {:ok, {{_, 200, _}, _, _}} = :httpc.request(:get, {url, [sign_in]}, [], [])
+    end
+  end
+
+  test "a message is answered live, its text escaped, and rated", ctx do
+    start_session(ctx, says(fn _ -> {:answer, "<b>x</b> **bold** `c`", 0.8, %{"model" => "m", "ms" => 1200}} end))
+    start_web(ctx)
+    view = open()
+    assert render(view) =~ "connected"
+    say(view, "hello <i>")
+    shows(view, "<strong>bold</strong>")
+    html = render(view)
+    assert html =~ "&lt;b&gt;x&lt;/b&gt;" and html =~ "<code>c</code>"
+    assert html =~ "hello &lt;i&gt;"
+    refute html =~ "<b>x" or html =~ "<i>"
+    assert html =~ "1.2 s · m"
+    refute html =~ "· system2"
+    assert html =~ ~s(aria-pressed="false")
+
+    view |> element("button", "Good") |> render_click()
+    shows(view, ~s(aria-pressed="true"))
+    assert [%{rating: "good"}] = Session.view(ctx.name).turns
+
+    # another window shows the same conversation; a new one empties both
+    other = open()
+    assert render(other) =~ "hello"
+    view |> element("button", "New conversation") |> render_click()
+    shows(other, "Ask something")
+  end
+
+  test "a message that has no answer, and a stop", ctx do
+    test = self()
+
+    start_session(
+      ctx,
+      says(fn
+        %{"text" => "nothing"} ->
+          :abstain
+
+        %{"text" => "wait"} ->
+          send(test, {:waiting, self()})
+          receive(do: ({:cascode, :interrupt} -> {:abstain, %{"reason" => "interrupted"}}))
+      end)
+    )
+
+    start_web(ctx)
+    view = open()
+    say(view, "nothing")
+    shows(view, "No answer:")
+    say(view, "wait")
+    assert_receive {:waiting, _}
+    shows(view, "Sending cuts in")
+    view |> element("#stop") |> render_click()
+    shows(view, "Interrupted.")
+  end
+
+  test "a call that waits is shown, and the person's word is sent", ctx do
+    start_session(ctx, says(&answer/1))
+    start_web(ctx)
+    view = open()
+    pid = GenServer.whereis(ctx.name)
+    call = %{id: 5, run: 1, tool: "note", arguments: "<tea>"}
+    send(view.pid, {Session, pid, {:asking, [call]}})
+    shows(view, "It wants to use")
+    assert render(view) =~ "&lt;tea&gt;"
+    view |> element("button", "Refuse") |> render_click()
+    send(view.pid, {Session, pid, {:asking, []}})
+    shows(view, "Ask something")
+    refute render(view) =~ "It wants to use"
+    html = render_component(&CascodeWeb.ChatLive.asking/1, call: call)
+    assert html =~ "Allow" and html =~ "Refuse" and html =~ ~s(phx-value-asked="5")
+  end
+
+  test "a run as a tree with a sub-agent, the share of the time, and whole entries", ctx do
+    start_session(ctx, {Steps, []})
+    start_web(ctx)
+    {:ok, id} = Session.say(ctx.name, "go")
+    turn = Session.await(ctx.name, id, 5_000)
+    assert turn.run
+
+    chat = open()
+    assert render(chat) =~ ~s(href="/runs/#{turn.run}")
+
+    view = open("/runs/#{turn.run}")
+    assert has_element?(view, "h2", "go")
+    assert has_element?(view, "ol.tree > li", "read")
+    assert has_element?(view, "ol.tree > li ol.tree li", "search")
+    refute has_element?(view, "ol.tree > li > ol.tree > li ol.tree li", "read")
+    assert has_element?(view, "progress[max='20']")
+    assert render(view) =~ "&lt;b&gt;a&lt;/b&gt;"
+
+    read = Enum.find(turn.steps, &(&1.name == "read"))
+    view |> element("button[phx-value-seq='#{read.id}']") |> render_click()
+    shows(view, "&quot;tool&quot;: &quot;read&quot;")
+    view |> element("button[phx-value-seq='#{read.id}']") |> render_click()
+    refute render(view) =~ "&quot;tool&quot;"
+
+    for run <- ["999999", "abc", "1x", "-", "99999999999999999999999"] do
+      html = render(open("/runs/#{run}"))
+      assert html =~ "There is no run" and html =~ "Back to the chat"
+    end
+  end
+
+  test "decisions, newest first", ctx do
+    start_session(
+      ctx,
+      says(fn
+        %{"text" => "none"} -> :abstain
+        input -> answer(input)
+      end)
+    )
+
+    start_web(ctx)
+    view = open("/decisions")
+    assert render(view) =~ "Nothing has been said"
+    {:ok, a} = Session.say(ctx.name, "first")
+    Session.await(ctx.name, a, 5_000)
+    {:ok, b} = Session.say(ctx.name, "none")
+    Session.await(ctx.name, b, 5_000)
+    shows(view, "none given")
+    html = render(view)
+    assert html =~ "80%" and html =~ "1.2 s"
+    {first, _} = :binary.match(html, "decision-#{b}")
+    {second, _} = :binary.match(html, "decision-#{a}")
+    assert first < second
+    view |> element("#decision-#{a} button", "Bad") |> render_click()
+    shows(view, ~s(aria-pressed="true"))
+    assert %{rating: "bad"} = Enum.find(Session.view(ctx.name).turns, &(&1.id == a))
+    assert has_element?(view, "[aria-current=page]", "Decisions")
+  end
+
+  test "the page waits for a session that is not there yet, and finds it again after a restart", ctx do
+    start_web(ctx)
+    view = open()
+    assert render(view) =~ "not answering"
+    assert get(build_conn(), "/health").status == 503
+    assert api("/api/say", %{text: "x"}).status == 503
+    assert get(auth(), "/api/view").status == 503
+
+    start_session(ctx, says(&answer/1))
+    shows(view, "connected")
+    assert get(build_conn(), "/health").status == 200
+    say(view, "one")
+    shows(view, "one")
+
+    pid = GenServer.whereis(ctx.name)
+    ExUnit.CaptureLog.capture_log(fn -> Process.exit(pid, :kill) end)
+    shows(view, "not answering")
+    shows(view, "connected")
+    refute GenServer.whereis(ctx.name) == pid
+    say(view, "two")
+    shows(view, "two")
+  end
+
+  test "the API", ctx do
+    test = self()
+
+    start_session(
+      ctx,
+      says(fn
+        %{"text" => "hold"} -> send(test, {:holding, self()}) && receive(do: (:go -> answer(%{"text" => "held"})))
+        input -> answer(input)
+      end)
+    )
+
+    start_web(ctx)
+    assert %{"id" => id} = json(api("/api/say", %{text: "a"}))
+    assert %{"state" => "answered", "reply" => "b", "tier" => _} = json(api("/api/say", %{text: "b", wait: true}))
+    refute api("/api/say", %{text: "c", wait: true}).resp_body =~ "mark"
+    assert %{"turns" => turns, "asking" => []} = json(get(auth(), "/api/view"))
+    assert id in Enum.map(turns, & &1["id"])
+    assert api("/api/rate", %{id: id, good: true, note: "n"}).status == 200
+    assert Enum.find(Session.view(ctx.name).turns, &(&1.id == id)).rating == "good"
+    assert api("/api/interrupt", %{}).status == 200
+    assert api("/api/interrupt", "").status == 200
+
+    for {path, body, status} <- [
+          {"/api/say", %{}, 400},
+          {"/api/say", %{text: "  "}, 400},
+          {"/api/say", %{text: 1}, 400},
+          {"/api/say", %{text: "x", wait: "yes"}, 400},
+          {"/api/say", "{not json", 400},
+          {"/api/say", "[1]", 400},
+          {"/api/rate", %{id: "1", good: true}, 400},
+          {"/api/rate", %{id: 1}, 400},
+          {"/api/rate", %{id: 1, good: true, note: 3}, 400},
+          {"/api/rate", %{id: 12345, good: true}, 404},
+          {"/api/answer", %{id: 12345, yes: true}, 404},
+          {"/api/nothing", %{}, 404}
+        ] do
+      conn = api(path, body)
+      assert {conn.status, path, body} == {status, path, body}
+      assert %{"message" => message} = json(conn)
+      assert is_binary(message)
+    end
+
+    wrong = auth() |> Plug.Conn.put_req_header("content-type", "text/plain") |> post("/api/say", ~s({"text":"x"}))
+    assert wrong.status == 415
+
+    form =
+      auth() |> Plug.Conn.put_req_header("content-type", "application/x-www-form-urlencoded") |> post("/api/new", "")
+
+    assert form.status == 415
+
+    # a client that hangs up during a wait does no harm
+    waiter = Task.async(fn -> api("/api/say", %{text: "hold", wait: true}) end)
+    assert_receive {:holding, holder}, 5_000
+    Task.shutdown(waiter, :brutal_kill)
+    send(holder, :go)
+    assert %{"state" => "answered", "reply" => "after"} = json(api("/api/say", %{text: "after", wait: true}))
+    assert api("/api/new", %{}).status == 200
+    assert %{"turns" => []} = json(get(auth(), "/api/view"))
+  end
+end

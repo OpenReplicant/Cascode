@@ -7,7 +7,8 @@
 Cascode is now the cascading agent loop, as an Elixir library (`lib/`, `test/`, `mix.exs`): it takes one input and
 returns a decision. The input goes down the tiers (exact cache, rule match, nearest case, skills, System 2, abstain), each answering
 with a confidence or abstaining, and every decision, every answer taught to the tiers and every outcome goes into an
-append-only, hash-chained ledger. The loop is a value, not a process: whatever runs it holds and supervises it.
+append-only, hash-chained ledger. The loop is a value, which whatever runs it holds; its ledger is a process, the file's one
+writer, which several may append to and follow.
 
 ```sh
 mix test          # offline, no dependencies; Elixir 1.18 / OTP 27
@@ -56,9 +57,12 @@ tokens, time), keeps the gateway's key to itself, and writes each reply and tool
 they are configured; any other tool is found with `find_tools` and called with `use_tool`. Other tools come from the
 `catalog`, where `Cascode.System2.MCP` puts a tool of an MCP server; one marked `sends` (a web search) gets a private task
 only in a run that holds nothing else, so that all it can give away is what it was asked. With `remind`, what memory holds
-on a message is looked up as it arrives, without the model's asking; `Cascode.System2.Cognee` has it, and the hooks that
-remember each answer once the loop is idle, less those said to be bad. The context manager keeps the start of each request unchanged, so the
-model server's prompt cache is reused, and shortens old tool results to a pointer into the ledger. An answer is also
+on a message is looked up as it arrives, without the model's asking (the step is `remind`); `Cascode.System2.Cognee` has it, and the hooks that
+remember each answer once the loop is idle, less those said to be bad. A message may come with the exchanges before it (`earlier`); with Cascode's own loop the model gets them as it had them,
+its calls and what came back included, so it does not take what it looked up for what it knew. A sub-agent may work **in
+place** (`in_place: true`): its prompt and tools are added to the end of the same conversation and taken away again when it
+has reported, so a model server with one slot reads nothing twice. The context manager keeps the start of each request
+unchanged, so the model server's prompt cache is reused, and shortens old tool results to a pointer into the ledger. An answer is also
 recorded as a `candidate`, from which no tier learns until `Cascode.teach/4` is called. The options are in
 `Cascode.Tier.System2`; the decision's `by` says what it took (steps, tokens, cost and time, sub-agents included) or, when
 it abstained, why; and the tests run it all against a scripted agent and a scripted model.
@@ -72,7 +76,7 @@ not private gets no memory, workspace, tool or ledger entry that may hold privat
 
 **Hooks** (`Cascode.Hooks`) are the places where something else can watch the loop or say no: an input arriving, each
 tier, each run and sub-agent, each call to the model and to a tool, the decision. They have Claude Code's names where it
-has the same one, and fire whichever backend runs. A process that watches gets messages and can stop nothing; a function
+has the same one, and fire whichever backend runs. `ModelText` has a reply's text while it is being written. A process that watches gets messages and can stop nothing; a function
 can block, and every block is in the ledger. Neither can change what it sees. `Cascode.interrupt/1` ends the decision a
 process is making at once, in the middle of a reply, a tool or a sub-agent.
 
@@ -80,6 +84,22 @@ process is making at once, in the middle of a reply, a tool or a sub-agent.
 Cascode.new(ledger_path: path, tiers: tiers,
             hooks: [{:all, watcher}, {"PreToolUse", fn e -> if e["tool"] == "note", do: {:block, "read-only"}, else: :ok end}])
 ```
+
+**A conversation** is a process, `Cascode.Session`, and any interface is a subscriber to it. It stays free to answer while
+the loop decides, sends the exchanges before a message along with it, lets a new message cut in on the one being worked
+on, and holds the calls that wait for a person's yes. What it shows of a message and its steps (`Cascode.Session.Turn`)
+is made from the ledger's lines, so it reads the same live and after a restart.
+
+```elixir
+{:ok, session} = Cascode.Session.start_link(loop: [ledger_path: path, tiers: [system2]], ask: ["note"])
+%{turns: [], asking: []} = Cascode.Session.subscribe(session)     # then {Cascode.Session, session, change}
+{:ok, id} = Cascode.Session.say(session, "Which port does the desktop use?")
+%{state: :answered, reply: reply, steps: steps} = Cascode.Session.await(session, id)
+:ok = Cascode.Session.rate(session, id, true)
+```
+
+**Its pages** are the package in [`web/`](web/README.md), `cascode_web`: the conversation as it happens, each run as a tree
+of its steps, and the decisions, with a person's word on each. They mount in a Phoenix app or run alone.
 
 ## The earlier Python version
 

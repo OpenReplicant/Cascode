@@ -72,7 +72,7 @@ defmodule Cascode.System2Test do
     assert second["tools"] == first["tools"]
     refute JSON.encode!(second["messages"]) =~ "let me think"
     assert result(second) == "the code is 7421\n\n[ledger 3]"
-    assert last(second) =~ "Goal: What is the code in a.txt?"
+    refute JSON.encode!(second["messages"]) =~ "Scratchpad"
   end
 
   test "a tool's step comes after the reply that called it, even when the reply is still open", ctx do
@@ -336,6 +336,102 @@ defmodule Cascode.System2Test do
     assert [_, %{"content" => "Read a.txt and report the code."}] = Enum.at(requests, 1)["messages"]
   end
 
+  test "a sub-agent in place goes on from the conversation, and only its report stays", ctx do
+    ctx = %{ctx | backend: Loop}
+
+    replies = [
+      {"delegate", %{"agent" => "reader", "brief" => "Find the code."}},
+      {"use_tool", %{"name" => "read", "arguments" => %{"path" => "a.txt"}}},
+      {"delegate", %{"agent" => "reader", "brief" => "again"}},
+      "It is 7421.",
+      "The code is 7421."
+    ]
+
+    reader = [description: "reads files", in_place: true, prompt: "You read.", workspace: ctx.files, tools: ["read"]]
+    input = %{"text" => "And the code?", "earlier" => [%{"text" => "hi", "reply" => "Hello."}]}
+    opts = [delegates: %{"reader" => reader}, workspace: nil, tools: ["delegate"], request: %{"temperature" => 0}]
+    {decision, lines, requests} = decide(ctx, replies, opts, input)
+    assert decision["by"]["text"] == "The code is 7421."
+
+    [first, second, third, _, last] = requests
+    # the conversation is one, and the tools of the sub-agent are not in the list
+    assert [%{"role" => "system"}, %{"content" => "hi"}, %{"content" => "Hello."}, %{"content" => "And the code?"}] =
+             first["messages"]
+
+    assert ["delegate", "use_tool"] = for(t <- first["tools"], do: t["function"]["name"])
+    same = &Map.take(&1, ["tools", "model", "temperature"])
+    assert Enum.all?(requests, &(same.(&1) == same.(first)))
+
+    # each request starts as the one before it ended, so the server has read it
+    assert List.starts_with?(second["messages"], first["messages"])
+    assert [%{"role" => "assistant"}, %{"role" => "tool", "content" => told}] = Enum.drop(second["messages"], 4)
+    assert told =~ ~r/sub-agent.*You read\..*- read: .*"path".*Your brief: Find the code\.\n\nBegin now/s
+    assert List.starts_with?(third["messages"], second["messages"])
+    assert result(third) =~ "the code is 7421"
+
+    # afterwards only the call and the report are there
+    # (an id is not in the text that a model reads)
+    calls = &for(%{"tool_calls" => [c]} <- &1["messages"], do: c["function"])
+    assert Enum.take(last["messages"], 4) == first["messages"]
+    assert calls.(last) == Enum.take(calls.(second), 1)
+    assert [%{"role" => "tool", "content" => "Report from reader (run" <> report}] = Enum.drop(last["messages"], 5)
+    assert report =~ "It is 7421."
+    refute JSON.encode!(last["messages"]) =~ "the code is 7421\\n"
+
+    assert [_, %{"agent" => "reader", "in_place" => true, "task" => "Find the code."}] = entries(lines, "run")
+    # a sub-agent has only its own tools
+    assert [%{"tool" => "read", "ok" => true}, %{"tool" => "delegate", "ok" => false} | _] = steps(lines, "tool")
+  end
+
+  test "a message goes on from what the model did for the one before it, not only from what it said", ctx do
+    ctx = %{ctx | backend: Loop}
+    opts = [remind: fn _ -> {:ok, "tea at four"} end]
+    call = {"read", %{"path" => "a.txt"}}
+    {one, lines, [_, before]} = decide(ctx, [call, "It is 7421."], opts, %{"text" => "The code?", "private" => true})
+    assert [%{"messages" => [_, _, _, _]}] = entries(lines, "run_end")
+
+    next = %{"text" => "Sure?", "earlier" => [one["seq"]], "private" => true}
+    {_, _, [request]} = decide(ctx, ["Yes."], opts, next)
+    assert List.starts_with?(request["messages"], before["messages"])
+
+    assert [%{"role" => "assistant", "content" => "It is 7421."}, %{"role" => "user", "content" => "Sure?" <> _}] =
+             Enum.drop(request["messages"], length(before["messages"]))
+
+    # a number that is not a decision's is nothing, and what was private goes no further than a private run
+    said = %{"text" => "The code?", "reply" => "It is 7421."}
+
+    for {e, private, n} <- [{said, true, 2}, {said, false, 2}, {999, true, 0}, {1, true, 0}, {one["seq"], false, 0}] do
+      {_, _, [request]} = decide(ctx, ["Yes."], [], %{"text" => "Sure?", "earlier" => [e], "private" => private})
+      assert [_ | rest] = request["messages"]
+      assert length(rest) == n + 1
+    end
+  end
+
+  test "a sub-agent in place has the run's model, and nothing that sends", ctx do
+    start = fn own, opts ->
+      decide(%{ctx | backend: Loop}, ["x"], [delegates: %{"d" => [in_place: true] ++ own}] ++ opts)
+    end
+
+    for own <- [[model: "m2"], [class: "c"], [request: %{}]],
+        do: assert_raise(ArgumentError, ~r/has the model and :request/, fn -> start.(own, []) end)
+
+    tool = %{name: "t", description: "", parameters: %{}, example: %{}, for: [:private], run: & &1, sends: true}
+    assert_raise ArgumentError, ~r/may have no/, fn -> start.([catalog: [tool]], []) end
+    assert_raise ArgumentError, ~r/own loop/, fn -> start.([], backend: {OpenCode, []}) end
+
+    # called outside one, its tool says what to do
+    {_, lines, _} =
+      decide(%{ctx | backend: Loop}, [{"use_tool", %{"name" => "read"}}, "x"], delegates: %{"d" => [in_place: true]})
+
+    assert [%{"ok" => false, "result" => "No sub-agent is at work" <> _}] = steps(lines, "tool")
+  end
+
+  test "an input to decide on stays one message, with what came before it", ctx do
+    input = %{"text" => "yes", "earlier" => [%{"text" => "ship it?", "reply" => "Shall I?"}]}
+    {_, _, [first]} = decide(ctx, [~s({"action": "go", "confidence": 1})], [actions: ["go"]], input)
+    assert [%{"role" => "system"}, %{"role" => "user", "content" => "{" <> _}] = first["messages"]
+  end
+
   test "skills are listed by description and read like files", ctx do
     replies = [{"cascode_read", %{"path" => "skills/brief/SKILL.md"}}, "Done."]
     {_, _, [first, second]} = decide(ctx, replies, skills: "priv/skills")
@@ -376,7 +472,7 @@ defmodule Cascode.System2Test do
     assert task =~ ~r/hello.*From memory.*\nThe port is 8110\.\n\[ledger \d+\]\z/s
     # the model has no tool of that name from it
     refute "recall" in for(t <- first["tools"], do: t["function"]["name"])
-    assert [%{"tool" => "recall", "result" => "The port is 8110."}, %{"step" => "model"}] = entries(lines, "step")
+    assert [%{"tool" => "remind", "result" => "The port is 8110."}, %{"step" => "model"}] = entries(lines, "step")
 
     for said <- [{:ok, ""}, {:error, "Memory did not answer"}] do
       File.rm!(ctx.path)
@@ -505,6 +601,7 @@ defmodule Cascode.System2Test do
 
     run = %{
       task: "t",
+      messages: [%{"role" => "user", "content" => "t"}],
       prompt: "p",
       model: "m",
       tools: [],

@@ -21,11 +21,18 @@ defmodule Cascode.System2.Run do
     tool of the backend's own, and its result) and `"changes"` (what an agent elsewhere changed, as patches);
   - `gap`: what `file_gap` filed;
   - `blocked`: what a hook refused, and why (`Cascode.Hooks`);
-  - `run_end`: why it ended, with its steps, tokens, milliseconds and, when the model has a price, dollars.
+  - `run_end`: why it ended, with its steps, tokens, milliseconds and, when the model has a price, dollars; from the loop
+    in Elixir also the `messages` of the exchange, as the model had them.
   """
 
   alias Cascode.{ACP, Hooks, HTTP, JSON, Skill}
-  alias Cascode.System2.{Context, Recipes, Reply, Tools}
+  alias Cascode.System2.{Context, Loop, Recipes, Reply, Tools}
+
+  # ms between two looks at a reply that is still being written
+  @show_every 150
+
+  # characters of a tool's result that later messages still see
+  @exchange_chars 3_000
 
   @defaults [
     gateway: nil,
@@ -56,6 +63,7 @@ defmodule Cascode.System2.Run do
     catalog: [],
     denied: [".env", ".git", ".ssh"],
     outcomes: false,
+    in_place: false,
     result_chars: 8000,
     context: [],
     hooks: [],
@@ -95,6 +103,13 @@ defmodule Cascode.System2.Run do
 
     if opts.remind && not loop?(opts.backend),
       do: raise(ArgumentError, ":remind needs a backend that is a loop in Elixir")
+
+    if opts.in_place do
+      opts.backend == {Loop, []} || raise ArgumentError, "a sub-agent works in place only in Cascode's own loop"
+
+      (opts.remind || opts.catalog != [] || opts.delegates != %{}) &&
+        raise ArgumentError, "a sub-agent that works in place may have no :remind, :catalog or :delegates"
+    end
 
     if connects?(opts.backend), do: elem(opts.backend, 0).connect(elem(opts.backend, 1))
 
@@ -165,6 +180,14 @@ defmodule Cascode.System2.Run do
 
     given = for {k, _} <- own, k in fixed, do: k
     given == [] || raise ArgumentError, "a delegate may not set #{inspect(given)}"
+
+    # it goes on from the same conversation, so its model is the one that has read it, asked the same way: with Qwen4's
+    # template, thinking or not is said at the start of the prompt
+    if own[:in_place] && (own[:model] || own[:class] || own[:request]),
+      do: raise(ArgumentError, "a sub-agent that works in place has the model and :request of the run that starts it")
+
+    own = if own[:in_place], do: Keyword.put(own, :request, opts.request), else: own
+
     opts |> Map.take([:model, :backend, :outcomes, :open | fixed]) |> Keyword.new() |> Keyword.merge(own)
   end
 
@@ -173,9 +196,11 @@ defmodule Cascode.System2.Run do
 
   @doc """
   Runs `task` and returns `{:ok, text, run}` with the backend's last words, or `{:error, reason, run}`; `run` is the
-  ledger entry the steps name. `about` is merged into the `run` entry.
+  ledger entry the steps name. `about` is merged into the `run` entry. `before` is what a loop in Elixir goes on from:
+  `:messages`, the conversation so far, and for a sub-agent that works in place `:prompt` and `:tools`, the ones that the
+  conversation began with, and `:call`, the call that its task answers.
   """
-  def run(task, opts, about, record) do
+  def run(task, opts, about, record, before \\ %{messages: []}) do
     {backend, _} = opts.backend
     caps = %{"steps" => opts.steps, "tokens" => opts.tokens, "ms" => opts.time}
     entry = %{"kind" => "run", "task" => task, "backend" => inspect(backend), "model" => opts.model, "caps" => caps}
@@ -200,7 +225,7 @@ defmodule Cascode.System2.Run do
     {result, st} =
       try do
         with {:block, reason} <- refused, do: record.(Map.put(Hooks.blocked(starts, reason), "run", id))
-        start(refused, task, opts, tools, run, record)
+        start(refused, task, opts, tools, Map.put(run, :before, before), record)
       after
         File.rm_rf(folder)
       end
@@ -218,13 +243,30 @@ defmodule Cascode.System2.Run do
       "ms" => now() - started
     }
 
-    record.(ended)
+    record.(if(status == :ok and entry["parent"] == nil, do: Map.merge(ended, exchange(st, said)), else: ended))
     Hooks.tell(opts.hooks, ends, Map.put(ended, "private", opts.private))
     {status, said, id}
   end
 
+  # the exchange as the model had it, for the next message to go on from: with only what was said, it would seem to have
+  # known what it looked up, and the next time it would not look
+  defp exchange(%{start: start} = st, said) when is_integer(start) do
+    cut = fn
+      %{"role" => "tool", "content" => text} = m when byte_size(text) > @exchange_chars ->
+        %{m | "content" => String.slice(text, 0, @exchange_chars) <> " [cut]"}
+
+      m ->
+        m
+    end
+
+    sent = st.context.sent |> Enum.drop(start - 1) |> Enum.map(cut)
+    %{"messages" => sent ++ [%{"role" => "assistant", "content" => said}]}
+  end
+
+  defp exchange(_st, _said), do: %{}
+
   defp start(refused, task, opts, tools, run, record) do
-    prompt = prompt(opts)
+    prompt = run.before[:prompt] || prompt(opts)
 
     st = %{
       acp: nil,
@@ -238,6 +280,9 @@ defmodule Cascode.System2.Run do
       prompt: prompt,
       guard: &Tools.guard(&1, tools),
       context: Context.new(opts.context),
+      start: nil,
+      said: nil,
+      tools: nil,
       deadline: run.deadline,
       steps: 0,
       tokens: 0,
@@ -264,25 +309,27 @@ defmodule Cascode.System2.Run do
   defp connects?({backend, _}), do: Code.ensure_loaded?(backend) and function_exported?(backend, :connect, 1)
 
   # the loop in Elixir. The link ends it with the run, and a crash in it is the run's
-  defp within(%{opts: opts} = st, tools, %{id: id, query: query}) do
+  defp within(%{opts: opts} = st, tools, %{id: id, query: query, before: before}) do
     {owner, ref} = {self(), make_ref()}
     {backend, backend_opts} = opts.backend
     ask = fn message -> ask(owner, message) end
 
     run = %{
-      task: st.task,
       prompt: st.prompt,
       model: opts.model,
-      tools: for(t <- Tools.list(tools), do: function(t)),
+      tools: before[:tools] || functions(tools),
       ask: &complete(&1, id, opts, ask),
-      call: fn name, arguments -> name |> Tools.call(arguments, tools, ask) |> elem(1) end
+      call: fn name, arguments -> call(name, arguments, tools, ask, before[:call]) end
     }
 
     pid =
       spawn_link(fn ->
         task = st.task <> remind(query, tools, ask)
-        send(owner, {ref, backend.run(%{run | task: task}, backend_opts)})
+        messages = before.messages ++ [message(task, opts, tools, before[:call])]
+        send(owner, {ref, backend.run(Map.merge(run, %{task: task, messages: messages}), backend_opts)})
       end)
+
+    st = %{st | start: length(before.messages) + 1}
 
     try do
       listen(st, ref)
@@ -292,12 +339,48 @@ defmodule Cascode.System2.Run do
     end
   end
 
-  # what memory holds on the message, before the first turn: a call of `recall` like any other, only not the model's. It
-  # goes after the task, so the cached start of the prompt stays as it is
+  defp functions(tools), do: for(t <- Tools.list(tools), do: function(t))
+
+  # the task, as a person's message, or as what the call that started a sub-agent in place gets back for now: who it is,
+  # what it may call, and its brief. The tools are in this text and not in the request's list, which comes before the
+  # conversation, so that another list would have the server read all of it again
+  defp message(task, _opts, _tools, nil), do: %{"role" => "user", "content" => task}
+
+  defp message(task, opts, tools, call) do
+    each =
+      for t <- Tools.list(tools),
+          do: "- #{t["name"]}: #{t["description"]} Arguments: #{JSON.encode!(t["inputSchema"]["properties"])}"
+
+    text = """
+    [From here on you are the sub-agent that was called, in the same conversation. Nobody sees what you do here but the \
+    assistant that called you, and it sees only your report: your last message, the one without a tool call.]
+
+    #{prompt(opts)}
+
+    Your tools. Call one with use_tool, its name in "name" and what it takes in "arguments"; the others are not yours now:
+    #{Enum.join(each, "\n")}
+
+    Your brief: #{task}
+
+    Begin now, with a call of use_tool.\
+    """
+
+    %{"role" => "tool", "tool_call_id" => call, "content" => text}
+  end
+
+  # a sub-agent in place calls its tools through `use_tool`; one it calls by its own name is run as well
+  defp call("use_tool", %{"name" => name} = args, tools, ask, at) when at != nil and is_binary(name),
+    do: name |> Tools.call(args["arguments"] || %{}, tools, ask) |> elem(1)
+
+  defp call(name, args, tools, ask, at),
+    do: name |> Tools.call(args, Map.put(tools, :in_place, at != nil), ask) |> elem(1)
+
+  # what memory holds on the message, before the first turn: `recall`, only not the model's, so the step has a name of its
+  # own. It goes after the task, so the cached start of the prompt stays as it is
   defp remind(query, %{remind: f} = tools, ask) when is_function(f) do
     tools = %{tools | recall: f, tools: ["recall"], result_chars: min(tools.result_chars, @reminder_chars)}
 
-    case Tools.call("recall", %{"query" => String.slice(query, 0, 1000)}, tools, ask) do
+    case Tools.call("recall", %{"query" => String.slice(query, 0, 1000)}, tools, ask, "remind") do
       {true, "\n[ledger" <> _} -> ""
       {true, found} -> "\n\n[From memory, looked up for you; it may be old, or about something else]\n" <> found
       {false, _} -> ""
@@ -497,10 +580,13 @@ defmodule Cascode.System2.Run do
   # a sub-agent is a run of its own, recorded through the run that started it; it has no sub-agents unless given some
   defp delegate(opts, id, name, delegate_opts, brief, ask) do
     record = fn entry -> elem(ask.({:record, entry}), 1) end
+    before = if delegate_opts[:in_place], do: ask.({:conversation, name, brief}), else: %{messages: []}
+    about = %{"agent" => name, "parent" => id}
+    about = if delegate_opts[:in_place], do: Map.put(about, "in_place", true), else: about
 
     with {:ok, opts} <-
            opts |> for_delegate(delegate_opts) |> options!([delegate_opts[:class]]) |> for_task(opts.private, nil),
-         {:ok, text, run} <- run(brief, opts, %{"agent" => name, "parent" => id}, record) do
+         {:ok, text, run} <- run(brief, opts, about, record, before) do
       {:ok, "Report from #{name} (run #{run}):\n#{text}"}
     else
       {:error, reason, run} -> {:error, "#{name} did not finish (run #{run}): #{reason}"}
@@ -513,18 +599,35 @@ defmodule Cascode.System2.Run do
   # one request from a loop in Elixir
   defp complete(request, id, opts, ask) do
     collect = fn
-      {:head, status, _}, _ -> {status, []}
-      {:data, data}, {status, parts} -> {status, [parts, data]}
+      {:head, status, _}, _ -> {status, [], %{said: {"", ""}, told: "", at: now()}}
+      {:data, data}, {status, parts, live} -> {status, [parts, data], live(live, data, id, opts)}
     end
 
     with {:ok, body} <- ask.({:turn, request}) do
-      case body |> send_on(id, opts, collect) |> replied(id, opts, ask) do
+      result =
+        with {:ok, {status, parts, live}} <- send_on(body, id, opts, collect) do
+          show(live, id, opts)
+          {:ok, {status, parts}}
+        end
+
+      case replied(result, id, opts, ask) do
         %{"error" => error} -> {:error, "the model failed: #{error}"}
         reply -> {:ok, reply}
       end
     else
       {:stop, reason} -> {:error, reason}
     end
+  end
+
+  # whoever watches gets the text while it is written, not at every token
+  defp live(live, data, id, opts) do
+    live = %{live | said: Reply.more(live.said, data)}
+    if now() - live.at >= @show_every, do: show(live, id, opts), else: live
+  end
+
+  defp show(%{said: {text, _}} = live, id, opts) do
+    if text != live.told, do: Hooks.tell(opts.hooks, "ModelText", %{"run" => id, "text" => text})
+    %{live | told: text, at: now()}
   end
 
   # the hooks see the request as it will be sent. The turn is counted by now, so a refusal is this turn's reply
@@ -763,7 +866,18 @@ defmodule Cascode.System2.Run do
   defp answer_ask({:reply, reply}, st) do
     st.record.(Map.merge(%{"step" => "model", "turn" => st.steps}, reply))
     cost = st.cost && st.cost + cost(reply, st.opts)
-    {{:ok, nil}, %{st | open: st.open - 1, tokens: st.tokens + tokens(reply), cost: cost}}
+    {{:ok, nil}, %{st | said: reply, open: st.open - 1, tokens: st.tokens + tokens(reply), cost: cost}}
+  end
+
+  # what a sub-agent in place goes on from: the conversation as the model last saw it, and the call that started it
+  defp answer_ask({:conversation, agent, brief}, st) do
+    call =
+      Enum.find(st.said["tool_calls"], fn c ->
+        match?({:ok, %{"agent" => ^agent, "brief" => ^brief}}, JSON.decode(c["arguments"]))
+      end)
+
+    said = Reply.message(st.said["text"], [Map.put(call, "id", "call")])
+    {%{messages: st.context.sent ++ [said], prompt: st.prompt, tools: st.tools, call: "call"}, st}
   end
 
   # a tool's own entry (a gap, a sub-agent's run) says its kind; any other is a step
@@ -778,7 +892,7 @@ defmodule Cascode.System2.Run do
   defp turn(request, before) do
     st = %{before | steps: before.steps + 1, open: before.open + 1}
     left = st.opts.steps - st.steps + 1
-    run = %{prompt: st.prompt, goal: st.task, turns_left: left, unknown_tool: st.guard}
+    run = %{prompt: st.prompt, goal: st.task, turns_left: left, unknown_tool: st.guard, start: st.start}
     {request, context} = Context.rewrite(st.context, request, run)
     max = st.opts.tokens - st.tokens
     request = Map.merge(request, %{"model" => st.opts.model, "max_tokens" => min(request["max_tokens"] || max, max)})
@@ -790,7 +904,7 @@ defmodule Cascode.System2.Run do
 
     # the one check on the way out, made on the request as it will be sent
     case Recipes.refuse(request, st.opts) do
-      nil -> {{:ok, request}, %{st | context: context}}
+      nil -> {{:ok, request}, %{st | context: context, tools: request["tools"]}}
       reason -> {:stop, reason, before}
     end
   end

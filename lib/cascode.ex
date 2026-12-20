@@ -7,7 +7,8 @@ defmodule Cascode do
   decision is `"tier" => "abstain"` with no action. `Cascode.Tier.System2`, given last, asks an LLM agent instead. Every
   decision, every answer taught to the tiers and every outcome is appended to the ledger (`Cascode.Ledger`).
 
-  The loop is a value, not a process, so whatever runs it (a cell, a test, a script) holds it and supervises it:
+  The loop is a value, so whatever runs it (a cell, a test, a script) holds it and supervises it; `Cascode.Session` runs
+  one for a conversation. Only its ledger is a process, so that several may write to it:
 
       {:ok, loop} = Cascode.new(ledger_path: "var/ledger.jsonl",
                                 tiers: [{Cascode.Tier.ExactCache, []}, {Cascode.Tier.RuleMatch, rules: rules}])
@@ -25,6 +26,7 @@ defmodule Cascode do
   - `taught`: `input`, `answer` (`action`, `confidence`) and `source` (`"system2"` or `"person"`), which tiers that
     learn take in, now and whenever a loop opens the ledger again;
   - `blocked`: the `event` at which a hook said no, and the `reason` (`Cascode.Hooks`);
+  - `conversation` and `permission`: a conversation begins, and a person's word on a call (`Cascode.Session`);
   - `outcome`: `decision` (its seq) and `outcome`, what came of a decision. No tier reads outcomes: reward, labels
     and expectations never reach a decision.
   """
@@ -53,20 +55,19 @@ defmodule Cascode do
     taught =
       for %{"entry" => %{"kind" => "taught"} = e} <- Ledger.read(path), do: {e["input"], e["answer"], e["source"]}
 
-    with {:ok, ledger} <- Ledger.open(path) do
-      tiers =
-        for {module, tier_opts} <- Keyword.get(opts, :tiers, @default_tiers) do
-          Code.ensure_loaded!(module)
+    # before the ledger is opened: options that a tier refuses leave nothing open
+    tiers =
+      for {module, tier_opts} <- Keyword.get(opts, :tiers, @default_tiers) do
+        Code.ensure_loaded!(module)
 
-          Enum.any?([2, 3], &function_exported?(module, :decide, &1)) ||
-            raise ArgumentError, "#{inspect(module)} is not a Cascode.Tier"
+        Enum.any?([2, 3], &function_exported?(module, :decide, &1)) ||
+          raise ArgumentError, "#{inspect(module)} is not a Cascode.Tier"
 
-          {:ok, state} = module.init(with_hooks(tier_opts, hooks), taught)
-          {module, state}
-        end
+        {:ok, state} = module.init(with_hooks(tier_opts, hooks), taught)
+        {module, state}
+      end
 
-      {:ok, %__MODULE__{ledger: ledger, tiers: tiers, hooks: hooks}}
-    end
+    with {:ok, ledger} <- Ledger.open(path), do: {:ok, %__MODULE__{ledger: ledger, tiers: tiers, hooks: hooks}}
   end
 
   # a tier's options are its own affair; one that takes a keyword list is told of the hooks

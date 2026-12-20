@@ -1,0 +1,92 @@
+defmodule CascodeWeb.Feed do
+  @moduledoc """
+  What the pages share: the session's turns kept in a socket's assigns (`session`, `turns`, `asking`, `up`). When the
+  session is down, or goes down, it says so (`up` is false; nil until the page is connected) and looks again every 2 s; when it is back it subscribes again.
+  """
+  import Phoenix.Component, only: [assign: 2]
+  alias Cascode.Session
+
+  @retry 2_000
+
+  @doc "Starts from the session in the page's `session`; subscribes once the socket is connected."
+  def join(socket, %{"cascode" => %{"server" => server, "base" => base, "title" => title}}) do
+    socket = assign(socket, session: server, base: base, title: title, turns: [], asking: [], up: nil)
+    socket = assign(socket, pid: nil, ref: nil, retrying: false)
+
+    if Phoenix.LiveView.connected?(socket) do
+      subscribe(socket)
+    else
+      try do
+        # nothing is heard of until the socket is open
+        socket |> assign(view(Session.view(server))) |> assign(up: nil)
+      catch
+        :exit, _ -> socket
+      end
+    end
+  end
+
+  def join(_socket, _session), do: :none
+
+  defp subscribe(socket) do
+    case GenServer.whereis(socket.assigns.session) do
+      pid when is_pid(pid) ->
+        ref = Process.monitor(pid)
+
+        try do
+          assign(socket, view(Session.subscribe(pid)) ++ [pid: pid, ref: ref])
+        catch
+          :exit, _ ->
+            Process.demonitor(ref, [:flush])
+            down(socket)
+        end
+
+      _ ->
+        down(socket)
+    end
+  end
+
+  defp view(%{turns: turns, asking: asking}), do: [turns: turns, asking: asking, up: true]
+
+  defp down(socket) do
+    if socket.assigns.retrying, do: assign(socket, up: false), else: wait(assign(socket, up: false))
+  end
+
+  defp wait(socket) do
+    Process.send_after(self(), :cascode_retry, @retry)
+    assign(socket, retrying: true)
+  end
+
+  @doc "Handles what a page's `handle_info/2` is sent: the session's changes, its going down and the retry."
+  def info({Session, pid, change}, %{assigns: %{pid: pid}} = socket), do: {:noreply, change(socket, change)}
+
+  def info({:DOWN, ref, _, _, _}, %{assigns: %{ref: ref}} = socket), do: {:noreply, down(assign(socket, ref: nil))}
+  def info(:cascode_retry, socket), do: {:noreply, subscribe(assign(socket, retrying: false))}
+  def info(_other, socket), do: {:noreply, socket}
+
+  defp change(socket, {:turn, turn}) do
+    turns = socket.assigns.turns
+
+    if Enum.any?(turns, &(&1.id == turn.id)),
+      do: assign(socket, turns: Enum.map(turns, &if(&1.id == turn.id, do: turn, else: &1))),
+      else: assign(socket, turns: turns ++ [turn])
+  end
+
+  defp change(socket, {:asking, calls}), do: assign(socket, asking: calls)
+  defp change(socket, :new), do: assign(socket, turns: [], asking: [])
+
+  @doc "Calls the session with `fun`; a session that is not there is said so and looked for again."
+  def call(socket, fun) do
+    fun.(socket.assigns.session)
+    {:noreply, socket}
+  catch
+    :exit, _ -> {:noreply, down(assign(socket, up: false))}
+  end
+
+  @doc "A person's word on a turn, from the buttons."
+  def rate(socket, %{"turn" => id, "good" => good}) do
+    case Integer.parse(id) do
+      {id, ""} -> call(socket, &Session.rate(&1, id, good == "true"))
+      _ -> {:noreply, socket}
+    end
+  end
+end
