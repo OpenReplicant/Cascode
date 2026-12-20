@@ -3,7 +3,8 @@ defmodule Cascode.Session.Turn do
   One message of a conversation and what was done about it, as `Cascode.Session` shows it: a map made from the ledger's
   lines, so it is the same while it happens and when it is read again after a restart.
 
-  - `id`, `text`, `state` (`:waiting`, `:working`, `:answered`, `:interrupted` or `:failed`);
+  - `id`, `text`, `state` (`:waiting`, `:working`, `:answered`, `:interrupted` or `:failed`); `source` and `type`, `nil` for a
+    person's message, else its event's, and `text` a few words that name the event (`Cascode.Event.label/1`);
   - `reply`, or `why` there is none; `said`, the reply as far as it is written, and `doing`, what it is at, while it works;
   - `decision`, its number in the ledger, with the `tier` that answered and its `confidence`; `run`, System 2's run, if any;
     and `took`, what the decision's `by` says of the model, steps, tokens, cost and time;
@@ -16,9 +17,10 @@ defmodule Cascode.Session.Turn do
   @chars 600
   @working [:waiting, :working]
 
-  def new(id, text) do
+  def new(id, text, event \\ %{}) do
     none = Map.from_keys(~w(reply said why doing decision tier confidence run rating mark)a, nil)
-    Map.merge(none, %{id: id, text: text, state: :waiting, steps: [], took: %{}})
+    about = %{source: event["source"], type: event["type"]}
+    Map.merge(none, Map.merge(about, %{id: id, text: text, state: :waiting, steps: [], took: %{}}))
   end
 
   def ended?(turn), do: turn.state not in @working
@@ -51,16 +53,22 @@ defmodule Cascode.Session.Turn do
       {%{"kind" => "decision", "by" => %{"run" => _}}, _} when not open ->
         turns
 
-      {%{"kind" => kind, "input" => %{"text" => text}}, _} when kind in ~w(run decision) and is_binary(text) ->
-        turns =
-          case turns do
-            [last | before] when open and kind == "run" -> [fail(last, "stopped before it was answered") | before]
-            _ -> turns
-          end
+      {%{"kind" => kind, "input" => input}, _} when kind in ~w(run decision) and is_map(input) ->
+        case said(input) do
+          {text, event} ->
+            turns =
+              case turns do
+                [last | before] when open and kind == "run" -> [fail(last, "stopped before it was answered") | before]
+                _ -> turns
+              end
 
-        if open and kind == "decision",
-          do: first_seen(turns, line),
-          else: [see(%{new(first + length(turns), text) | state: :working}, line) | turns]
+            if open and kind == "decision",
+              do: first_seen(turns, line),
+              else: [see(%{new(first + length(turns), text, event) | state: :working}, line) | turns]
+
+          nil ->
+            if open, do: first_seen(turns, line), else: turns
+        end
 
       {%{"kind" => "outcome", "decision" => seq}, _} ->
         Enum.map(turns, &if(&1.decision == seq, do: see(&1, line), else: &1))
@@ -74,6 +82,14 @@ defmodule Cascode.Session.Turn do
   end
 
   defp first_seen([last | before], line), do: [see(last, line) | before]
+
+  # what a turn began with: a person's message, or an event without what told it apart
+  defp said(%{"text" => text}) when is_binary(text), do: {text, %{}}
+
+  defp said(%{"type" => type, "source" => source} = input) when is_binary(type) and is_binary(source),
+    do: {Cascode.Event.label(input), input}
+
+  defp said(_), do: nil
 
   @doc "The turn after one more line of the ledger that is about it."
   def see(turn, %{"seq" => seq, "at" => at, "entry" => entry}) do

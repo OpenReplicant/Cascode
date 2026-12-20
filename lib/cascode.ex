@@ -20,7 +20,10 @@ defmodule Cascode do
   Ledger entries:
 
   - `decision`: `input`, `tier`, `action`, `confidence`, and `by` when the tier says what in it answered (a skill and
-    its version; a run and what it took) or, when every tier abstained, why one did;
+    its version; a run and what it took) or, when every tier abstained, why one did; `tried`, what every level asked
+    said, in order (its `tier`, and its `action` and `confidence` if it answered, or `blocked`); the loop's `version`;
+    and `event`, what tells apart the event it was about (`Cascode.Event`). `tried` and `version` are there so that what
+    another policy would have done can be worked out later; no level reads them;
   - `run`, `step`, `gap`, `run_end` and `candidate`: what the System 2 tier did before its decision
     (`Cascode.System2.Run`, `Cascode.Tier.System2`);
   - `taught`: `input`, `answer` (`action`, `confidence`) and `source` (`"system2"` or `"person"`), which tiers that
@@ -34,9 +37,9 @@ defmodule Cascode do
   alias Cascode.{Hooks, Ledger, Tier}
 
   @enforce_keys [:ledger, :tiers]
-  defstruct [:ledger, :tiers, hooks: []]
+  defstruct [:ledger, :tiers, :version, hooks: []]
 
-  @type t :: %__MODULE__{ledger: Ledger.t(), tiers: [{module, term}], hooks: Hooks.t()}
+  @type t :: %__MODULE__{ledger: Ledger.t(), tiers: [{module, term}], hooks: Hooks.t(), version: String.t() | nil}
 
   @default_tiers [{Cascode.Tier.ExactCache, []}, {Cascode.Tier.RuleMatch, rules: []}, {Cascode.Tier.Abstain, []}]
 
@@ -45,7 +48,8 @@ defmodule Cascode do
   default exact cache, rule match, abstain; `Cascode.Tier.NearestCase` joins when given an embedder,
   `Cascode.Tier.Skills` when given skill folders and `Cascode.Tier.System2` when given a gateway and a model). Each tier starts from what the ledger says was taught, so a loop
   opened again after a crash carries on where it was. `:hooks` (`Cascode.Hooks`) watch the loop or say no; every tier is
-  given them among its options.
+  given them among its options. `:version` names the policy (the configuration, prompt, thresholds and models in force,
+  such as a hash of them); every decision records it, so that a slow change can be laid against when each came in.
   """
   @spec new(keyword) :: {:ok, t} | {:error, term}
   def new(opts) do
@@ -67,32 +71,37 @@ defmodule Cascode do
         {module, state}
       end
 
-    with {:ok, ledger} <- Ledger.open(path), do: {:ok, %__MODULE__{ledger: ledger, tiers: tiers, hooks: hooks}}
+    with {:ok, ledger} <- Ledger.open(path),
+         do: {:ok, %__MODULE__{ledger: ledger, tiers: tiers, hooks: hooks, version: opts[:version]}}
   end
 
   # a tier's options are its own affair; one that takes a keyword list is told of the hooks
   defp with_hooks(opts, hooks), do: if(Keyword.keyword?(opts), do: Keyword.put(opts, :hooks, hooks), else: opts)
 
-  @doc "Decides one input (a JSON-shaped map with string keys) and records the decision; returns it with its `\"seq\"`."
-  @spec decide(t, map) :: {map, t}
-  def decide(%__MODULE__{} = loop, input) when is_map(input) do
+  @doc """
+  Decides one input (a JSON-shaped map with string keys) and records the decision; returns it with its `"seq"`. `event`,
+  what tells the event decided on apart (`Cascode.Event.about/1`), goes into the ledger with it and to no level.
+  """
+  @spec decide(t, map, map | nil) :: {map, t}
+  def decide(%__MODULE__{} = loop, input, event \\ nil) when is_map(input) do
     none = {"abstain", nil, nil, nil}
 
-    {{tier, action, confidence, by}, ledger} =
+    {{tier, action, confidence, by}, ledger, tried} =
       case guard(loop.hooks, "UserPromptSubmit", %{"input" => input}, loop.ledger) do
-        {:ok, ledger} -> Enum.reduce_while(loop.tiers, {none, ledger}, &next(&1, &2, input, loop.hooks))
-        {{:block, reason}, ledger} -> {put_elem(none, 3, %{"reason" => "blocked: " <> reason}), ledger}
+        {:ok, ledger} -> Enum.reduce_while(loop.tiers, {none, ledger, []}, &next(&1, &2, input, loop.hooks))
+        {{:block, reason}, ledger} -> {put_elem(none, 3, %{"reason" => "blocked: " <> reason}), ledger, []}
       end
 
     entry = %{"kind" => "decision", "input" => input, "tier" => tier, "action" => action, "confidence" => confidence}
-    entry = if by, do: Map.put(entry, "by", by), else: entry
+    more = %{"by" => by, "event" => event, "version" => loop.version, "tried" => Enum.reverse(tried)}
+    entry = Map.merge(entry, for({k, v} when v not in [nil, []] <- more, into: %{}, do: {k, v}))
     {:ok, seq, ledger} = Ledger.append(ledger, entry)
     decision = Map.put(entry, "seq", seq)
     Hooks.tell(loop.hooks, "PostDecision", decision)
     {decision, %{loop | ledger: ledger}}
   end
 
-  defp next({module, state}, {none, ledger}, input, hooks) do
+  defp next({module, state}, {none, ledger, tried}, input, hooks) do
     name = Tier.name(module)
     about = %{"input" => input, "tier" => name}
 
@@ -113,13 +122,18 @@ defmodule Cascode do
         Map.merge(about, %{"action" => action, "confidence" => confidence, "by" => by})
       )
 
+      offered =
+        if action, do: %{"tier" => name, "action" => action, "confidence" => confidence}, else: %{"tier" => name}
+
+      tried = [offered | tried]
+
       cond do
-        action != nil -> {:halt, {{name, action, confidence, by}, ledger}}
-        by != nil -> {:cont, {put_elem(none, 3, by), ledger}}
-        true -> {:cont, {none, ledger}}
+        action != nil -> {:halt, {{name, action, confidence, by}, ledger, tried}}
+        by != nil -> {:cont, {put_elem(none, 3, by), ledger, tried}}
+        true -> {:cont, {none, ledger, tried}}
       end
     else
-      {{:block, _}, ledger} -> {:cont, {none, ledger}}
+      {{:block, _}, ledger} -> {:cont, {none, ledger, [%{"tier" => name, "blocked" => true} | tried]}}
     end
   end
 

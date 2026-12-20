@@ -1,8 +1,13 @@
 defmodule Cascode.Session do
   @moduledoc """
-  A conversation with a loop, as a process: what a person says goes to the loop one message at a time, with the exchanges
-  before it, and whoever subscribes sees what is done about it as it is done. Any interface (a web page, a terminal, a
-  voice) is a subscriber, and several may look at one conversation.
+  A loop in its environment, as a process: events come in from any source, the loop decides on each in turn, and whoever
+  subscribes sees what is done about it as it is done. A person's message is one kind of event; it goes to the loop with
+  the exchanges before it. Any interface (a web page, a terminal, a voice) is a subscriber, and several may look at one
+  session. What is decided goes back as a turn, with the `source` of its event, so a source that acts on its events'
+  answers subscribes and takes those that are its own.
+
+  A source is any process that calls `event/3`: `Cascode.Source.Timer` is one; another is started beside the session,
+  under the same supervisor, and finds it by name.
 
       {:ok, session} = Cascode.Session.start_link(loop: [ledger_path: path, tiers: [{Cascode.Tier.System2, opts}]])
       view = Cascode.Session.subscribe(session)
@@ -11,9 +16,14 @@ defmodule Cascode.Session do
         {Cascode.Session, ^session, {:turn, %{id: ^id, state: :answered, reply: reply}}} -> reply
       end
 
-  It answers while the loop decides, since that is done in a process of its own. What is said meanwhile cuts in: the
-  message being worked on is interrupted, and the new one goes next. A decision that crashes is a turn without an answer,
-  and the session goes on.
+  It answers while the loop decides, since that is done in a process of its own. What is said meanwhile cuts in: what is
+  being worked on is interrupted, and the new message goes next. Other events wait their turn, in order, after the
+  person's messages; one sent with `replace: true` takes the place of one from the same source, of the same type and
+  subject, that still waits. A decision that crashes is a turn without an answer, and the session goes on.
+
+  The levels decide on an event without its `id` and `time` (`Cascode.Event.input/1`), merged into `:input`; the ledger
+  has the rest with the decision. Every decision records the event it was about, a message as type `"message"` from
+  `"person"`.
 
   The ledger holds the conversation, so a session started again on the same file shows it as it was, less what waited to be
   sent; a message it stopped in the middle of is there without an answer. `new/1` begins another, as an entry
@@ -35,7 +45,7 @@ defmodule Cascode.Session do
   - `:new`: another conversation has begun, with no turns.
   """
   use GenServer
-  alias Cascode.Ledger
+  alias Cascode.{Event, Ledger}
   alias Cascode.Session.Turn
 
   @wait 300_000
@@ -53,6 +63,16 @@ defmodule Cascode.Session do
   @doc "Says something, and returns the number of its turn."
   @spec say(GenServer.server(), String.t()) :: {:ok, integer}
   def say(session, text) when is_binary(text), do: GenServer.call(session, {:say, text})
+
+  @doc """
+  An event from a source (`Cascode.Event`: `"type"` and `"source"` at least; what it lacks is filled in), and the number
+  of its turn. With `replace: true` it takes the place of a waiting one from the same source, of the same type and
+  subject, which ends as interrupted.
+  """
+  @spec event(GenServer.server(), map, keyword) :: {:ok, integer} | {:error, String.t()}
+  def event(session, event, opts \\ []) do
+    with {:ok, event} <- Event.check(event), do: GenServer.call(session, {:event, event, opts[:replace] == true})
+  end
 
   @doc "Waits until turn `id` has ended, and returns it; `nil` when there is none, or it was forgotten meanwhile."
   def await(session, id, timeout \\ :infinity), do: GenServer.call(session, {:await, id}, timeout)
@@ -93,7 +113,7 @@ defmodule Cascode.Session do
       # numbers that a page from before a restart does not hold
       first = System.os_time(:millisecond)
       turns = loop.ledger.path |> Ledger.read() |> Turn.restore(first)
-      s = %{loop: loop, input: opts[:input] || %{}, turns: turns, next: first + length(turns)}
+      s = %{loop: loop, input: opts[:input] || %{}, turns: turns, next: first + length(turns), events: %{}}
       {:ok, Map.merge(s, %{work: nil, asking: %{}, subscribers: %{}, waiting: []})}
     else
       {:error, reason} -> {:stop, reason}
@@ -119,6 +139,14 @@ defmodule Cascode.Session do
     {:reply, {:ok, s.next - 1}, next(s)}
   end
 
+  def handle_call({:event, event, replace?}, _from, s) do
+    s = if replace?, do: replace(s, event), else: s
+    id = s.next
+    turn = Turn.new(id, Event.label(event), event)
+    s = put(%{s | next: id + 1, turns: s.turns ++ [turn], events: Map.put(s.events, id, event)}, id, & &1)
+    {:reply, {:ok, id}, next(s)}
+  end
+
   def handle_call({:await, id}, from, s) do
     case find(s, id) do
       %{} = turn ->
@@ -134,7 +162,7 @@ defmodule Cascode.Session do
   def handle_call(:new, _from, s) do
     {:ok, _, _} = Ledger.append(s.loop.ledger, %{"kind" => "conversation"})
     for {_, from} <- s.waiting, do: GenServer.reply(from, nil)
-    s = %{stop_work(s) | turns: [], waiting: []}
+    s = %{stop_work(s) | turns: [], waiting: [], events: %{}}
     {:reply, :ok, tell(s, :new)}
   end
 
@@ -223,27 +251,50 @@ defmodule Cascode.Session do
   def format_status(status),
     do: Map.new(status, fn {k, v} -> {k, if(k in [:state, :message, :log], do: :left_out, else: v)} end)
 
-  # the last thing said is what is wanted; what was said before it and never sent goes along as said
+  # a person's messages go first. The last thing said is what is wanted; what was said before it and never sent goes along
+  # as said. Other events go one by one, in order
   defp next(%{work: nil} = s) do
-    case for(%{state: :waiting} = t <- s.turns, do: t.id) do
-      [] ->
+    waiting = for %{state: :waiting} = t <- s.turns, do: t
+    {said, events} = Enum.split_with(waiting, &(&1.source == nil))
+
+    case {Enum.map(said, & &1.id), events} do
+      {[], []} ->
         s
 
-      waiting ->
-        {missed, [id]} = Enum.split(waiting, -1)
+      {[], [%{id: id} | _]} ->
+        {event, events} = Map.pop!(s.events, id)
+        s = put(%{s | events: events}, id, &%{&1 | state: :working, doing: "looking at it"})
+        work(s, id, Map.merge(s.input, Event.input(event)), Event.about(event))
+
+      {said, _} ->
+        {missed, [id]} = Enum.split(said, -1)
         s = Enum.reduce(missed, s, fn id, s -> put(s, id, &%{&1 | state: :interrupted}) end)
         s = put(s, id, &%{&1 | state: :working, doing: "reading your message"})
         {before, [turn | _]} = Enum.split_while(s.turns, &(&1.id != id))
         input = Map.put(s.input, "text", turn.text)
         input = if before == [], do: input, else: Map.put(input, "earlier", before |> recent() |> Enum.map(&exchange/1))
-        loop = s.loop
-        # it has only the decision to give back: what it taught nobody is in the ledger
-        task = Task.async(fn -> loop |> Cascode.decide(input) |> elem(0) end)
-        %{s | work: %{id: id, ref: task.ref, pid: task.pid}}
+        work(s, id, input, "message" |> Event.new("person") |> Event.about())
     end
   end
 
   defp next(s), do: s
+
+  defp work(s, id, input, about) do
+    loop = s.loop
+    # it has only the decision to give back: what it taught nobody is in the ledger
+    task = Task.async(fn -> loop |> Cascode.decide(input, about) |> elem(0) end)
+    %{s | work: %{id: id, ref: task.ref, pid: task.pid}}
+  end
+
+  # a newer event takes the place of one like it that still waits
+  defp replace(s, event) do
+    same = &(&1["source"] == event["source"] and &1["type"] == event["type"] and &1["subject"] == event["subject"])
+
+    case Enum.find(s.events, fn {_, e} -> same.(e) end) do
+      {id, _} -> put(%{s | events: Map.delete(s.events, id)}, id, &%{&1 | state: :interrupted, why: "replaced"})
+      nil -> s
+    end
+  end
 
   defp recent(turns), do: Enum.drop(turns, max(div(length(turns), @exchanges) - 1, 0) * @exchanges)
 

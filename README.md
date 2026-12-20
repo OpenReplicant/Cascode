@@ -98,6 +98,23 @@ is made from the ledger's lines, so it reads the same live and after a restart.
 :ok = Cascode.Session.rate(session, id, true)
 ```
 
+**The environment.** A message is one kind of event. Any source can send the session an event (`Cascode.Session.event/3`,
+or `POST /api/event` from another process), in the form of a [CloudEvent](https://github.com/cloudevents/spec) (`type`
+and `source` at least). The loop decides on it with the same tiers, and the turn goes back to every subscriber with the
+event's `source`, so the source that cares can act on the answer. A person's messages go first and cut in; other events
+wait their turn, in order, and a newer one may take the place of one like it that still waits. `Cascode.Source.Timer` is
+the first source besides a person. The tiers see an event without its `id` and `time`, so a repeat is decided alike; the
+decision in the ledger has the event, what every tier said (`tried`) and the loop's `version`, so that how well a policy
+did, and what another would have done, can be worked out later.
+
+```elixir
+children = [
+  {Cascode.Session, name: :assistant, loop: [ledger_path: path, tiers: tiers, version: "prompt-3"]},
+  {Cascode.Source.Timer, session: :assistant, every: :timer.minutes(10), type: "look back"}
+]
+{:ok, id} = Cascode.Session.event(:assistant, %{"type" => "alert", "source" => "monitor", "data" => %{"disk" => 0.97}})
+```
+
 **Its pages** are the package in [`web/`](web/README.md), `cascode_web`: the conversation as it happens, each run as a tree
 of its steps, and the decisions, with a person's word on each. They mount in a Phoenix app or run alone.
 
