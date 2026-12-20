@@ -37,7 +37,8 @@ defmodule Cascode.Hooks do
   has no `SessionEnd`; the tier's `PostTier` says why it abstained.
 
   Events hold what the loop works on, private or not (a run's say which, under `private`), so whoever sets a hook answers
-  for where it goes. A harness's own tools are not Cascode's, and are only seen afterwards (`backend_tool` in the ledger).
+  for where it goes. A harness's own tools are not Cascode's, and are only seen afterwards
+  (`PostToolUse`, with the title it gives the call; `backend_tool` in the ledger).
   """
 
   @guarded ~w(UserPromptSubmit PreTier SessionStart SubagentStart PreModelCall PreToolUse)

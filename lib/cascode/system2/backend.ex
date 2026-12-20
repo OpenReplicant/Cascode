@@ -1,13 +1,15 @@
 defmodule Cascode.System2.Backend do
   @moduledoc """
   What runs System 2's loop (ask the model, run the tools it calls, ask again): Cascode itself, or a harness it passes the
-  task to. A backend is a module with one of two functions; the caps, the privacy check, the context manager, the tools
-  and the ledger are the run's (`Cascode.System2.Run`), and are the same for both.
+  task to. A backend is a module with one of three functions. The caps, the privacy check, the context manager, the tools
+  and the ledger are the run's (`Cascode.System2.Run`), and are the same for the first two.
 
   - `run/2` is the loop in Elixir, in a process of its own: `Cascode.System2.Loop`, or one built on an agent library. It
     returns the answer, and reaches the model and the tools only through the two functions it is given.
   - `launch/2` names a program that speaks the Agent Client Protocol on its standard input and output, such as
     `Cascode.System2.OpenCode`. It is told where the model is and gets the tools as an MCP server.
+  - `connect/1` names the Unix socket of an agent that runs elsewhere with tools and a model of its own:
+    `Cascode.System2.Remote`, which says what the run still holds.
   """
 
   @typedoc """
@@ -38,5 +40,6 @@ defmodule Cascode.System2.Backend do
 
   @callback run(run, opts :: keyword) :: {:ok, String.t()} | {:error, String.t()}
   @callback launch(about, opts :: keyword) :: %{cmd: String.t(), args: [String.t()], env: %{String.t() => String.t()}}
-  @optional_callbacks run: 2, launch: 2
+  @callback connect(opts :: keyword) :: %{socket: String.t(), cwd: String.t(), for: [:private | :open]}
+  @optional_callbacks run: 2, launch: 2, connect: 1
 end

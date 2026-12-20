@@ -6,11 +6,14 @@ defmodule Cascode.ACP do
   A value, like the loop: the process that opens it owns the port and passes each message from it to `handle/2`,
   which returns what the agent said. An agent whose owner dies without closing it is killed. The agent starts with only the environment it is given, plus `PATH` and `LANG`,
   so nothing secret in this process's environment reaches it.
+
+  An agent that something else runs, at a Unix socket, is reached with `connect/1` instead. It is told that nothing more is
+  coming with `finish/1`, and is left when the socket closes, which it also does when its owner dies.
   """
 
   @version 1
   @enforce_keys [:port]
-  defstruct [:port, :guard, next: 1, partial: []]
+  defstruct [:port, :guard, socket: false, next: 1, partial: []]
 
   def version, do: @version
 
@@ -32,6 +35,17 @@ defmodule Cascode.ACP do
 
     %__MODULE__{port: port, guard: guard(self(), Port.info(port, :os_pid))}
   end
+
+  @doc "Reaches an agent at a Unix socket."
+  def connect(path) do
+    opts = [:binary, packet: :line, buffer: 1_048_576, active: true]
+
+    with {:ok, socket} <- :gen_tcp.connect({:local, path}, 0, opts, 5000),
+         do: {:ok, %__MODULE__{port: socket, socket: true}}
+  end
+
+  @doc "Tells an agent at a socket that nothing more is coming; what it still says arrives."
+  def finish(%__MODULE__{socket: true, port: socket}), do: :gen_tcp.shutdown(socket, :write)
 
   # closing the port only closes the agent's stdin, which an agent that hangs does not notice
   defp guard(owner, {:os_pid, pid}) do
@@ -57,8 +71,9 @@ defmodule Cascode.ACP do
   def reply(acp, id, result), do: tx(acp, %{"id" => id, "result" => result})
   def refuse(acp, id, code, message), do: tx(acp, %{"id" => id, "error" => %{"code" => code, "message" => message}})
 
-  defp tx(%{port: port}, message) do
-    Port.command(port, [Cascode.JSON.encode!(Map.put(message, "jsonrpc", "2.0")), ?\n])
+  defp tx(%{port: port, socket: socket}, message) do
+    line = [Cascode.JSON.encode!(Map.put(message, "jsonrpc", "2.0")), ?\n]
+    if socket, do: :gen_tcp.send(port, line), else: Port.command(port, line)
     :ok
   rescue
     # the agent has exited; its exit status is on its way to the owner
@@ -66,8 +81,24 @@ defmodule Cascode.ACP do
   end
 
   @doc """
+  The agent's next message to its owner, as `handle/2` takes it, when `message` is one of the agent's; else `nil`.
+  """
+  def from(%{port: port}, {port, message}), do: message
+
+  def from(%{port: port}, {:tcp, port, line}) do
+    case String.split_at(line, -1) do
+      {line, "\n"} -> {:data, {:eol, line}}
+      _ -> {:data, {:noeol, line}}
+    end
+  end
+
+  def from(%{port: port}, {:tcp_closed, port}), do: {:exit_status, :closed}
+  def from(%{port: port}, {:tcp_error, port, _}), do: {:exit_status, :closed}
+  def from(_, _), do: nil
+
+  @doc """
   Reads one message from the port: `{:response, id, {:ok, result} | {:error, error}}`, `{:request, id, method,
-  params}`, `{:notification, method, params}`, `{:exit, status}`, or `nil` for part of a line or a line that is not
+  params}`, `{:notification, method, params}`, `{:exit, status}` (`:closed` when a socket closed), or `nil` for part of a line or a line that is not
   JSON-RPC.
   """
   def handle(acp, {:exit_status, status}), do: {{:exit, status}, acp}
@@ -87,7 +118,14 @@ defmodule Cascode.ACP do
   end
 
   @doc "Stops the agent: TERM, then KILL when it has not exited in `grace` ms."
-  def close(%__MODULE__{port: port, guard: guard}, grace \\ 2000) do
+  def close(acp, grace \\ 2000)
+
+  def close(%__MODULE__{port: socket, socket: true}, _grace) do
+    :gen_tcp.close(socket)
+    flush(socket)
+  end
+
+  def close(%__MODULE__{port: port, guard: guard}, grace) do
     if guard, do: send(guard, :closed)
 
     with {:os_pid, pid} <- Port.info(port, :os_pid) do
@@ -115,6 +153,8 @@ defmodule Cascode.ACP do
   defp flush(port) do
     receive do
       {^port, _} -> flush(port)
+      {:tcp, ^port, _} -> flush(port)
+      {:tcp_closed, ^port} -> flush(port)
     after
       0 -> :ok
     end
