@@ -53,7 +53,9 @@ Each decision is one run, in an empty folder with a home of its own, so nothing 
 reaches the model and the tools only through Cascode, which counts every model call against the run's caps (steps,
 tokens, time), keeps the gateway's key to itself, and writes each reply and tool call to the ledger. The tools are
 `read` (a file, a folder, or the lines that hold a text), `recall`, `note`, `delegate`, `ledger` and `file_gap`, as far as
-they are configured; any other tool is found with `find_tools` and called with `use_tool`. With `remind`, what memory holds
+they are configured; any other tool is found with `find_tools` and called with `use_tool`. Other tools come from the
+`catalog`, where `Cascode.System2.MCP` puts a tool of an MCP server; one marked `sends` (a web search) gets a private task
+only in a run that holds nothing else, so that all it can give away is what it was asked. With `remind`, what memory holds
 on a message is looked up as it arrives, without the model's asking; `Cascode.System2.Cognee` has it, and the hooks that
 remember each answer once the loop is idle, less those said to be bad. The context manager keeps the start of each request unchanged, so the
 model server's prompt cache is reused, and shortens old tool results to a pointer into the ledger. An answer is also

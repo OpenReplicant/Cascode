@@ -50,7 +50,11 @@ defmodule Cascode.Tier.System2 do
     part; the model, the backend, `:open` and `:outcomes` are this tier's unless given;
   - `:catalog`, the tools behind `find_tools`: `%{name:, description:, parameters:, example:, for:, run:}`, where `run`
     takes the arguments and returns `{:ok, text}` or `{:error, text}`. `for` lists the tasks that may use it:
-    `:private` when it sends nothing outside this machine, `:open` when it returns nothing private;
+    `:private` when it sends nothing outside this machine, `:open` when it returns nothing private. With
+    `sends: true`, a tool for private tasks does send what it is given outside, such as a web search; a run that has one
+    may have no other tool but `file_gap`, and no `:remind`, or the tier does not start. So all that can leave is the
+    task it was given: make it a delegate, whose task is its brief. A tool that `:tools` or the recipe names is
+    advertised by itself, and needs no `find_tools`. `Cascode.System2.MCP` makes an entry from a tool of an MCP server;
   - the caps of a run: `:steps` (model calls, default 20; the last is told to answer), `:tokens` (read and written, all
     calls together, default 200,000) and `:time` (ms, default 900,000). A delegate has caps of its own, within the time
     of the run that started it;

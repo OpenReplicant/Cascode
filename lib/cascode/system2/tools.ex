@@ -11,6 +11,7 @@ defmodule Cascode.System2.Tools do
   | `file_gap` | files a missing capability |
   | `find_tools` | searches every other tool by what it does and loads up to three for the next turn |
   | `use_tool` | calls a tool that `find_tools` loaded |
+  | one of the catalog | advertised like these when the run's or the recipe's `tools` names it |
 
   `read`, `recall`, `note`, `delegate`, `find_tools` and `use_tool` are advertised only when there is something behind them.
   A loaded tool is called through `use_tool` and described in the search's result, so loading one changes neither the
@@ -27,7 +28,10 @@ defmodule Cascode.System2.Tools do
   @shown ~w(decision run step candidate gap)
 
   @doc "The names among `wanted` that nothing is behind in a run's options."
-  def missing(wanted, opts), do: wanted -- for({name, _, _, _} <- specs(%{opts | tools: nil}), do: name)
+  def missing(wanted, opts), do: wanted -- names(%{opts | tools: wanted})
+
+  @doc "The names of the advertised tools."
+  def names(cfg), do: for({name, _, _, _} <- specs(cfg), do: name)
 
   @doc "The advertised tools, as MCP lists them."
   def list(cfg) do
@@ -72,6 +76,11 @@ defmodule Cascode.System2.Tools do
       cfg.catalog != [] &&
         {"use_tool", "Call a tool that find_tools just loaded.",
          %{"name" => string(), "arguments" => %{"type" => "object"}}, ["name", "arguments"]}
+      | for(
+          t <- cfg.catalog,
+          cfg.tools != nil and t.name in cfg.tools,
+          do: {t.name, t.description, t.parameters["properties"] || %{}, t.parameters["required"] || []}
+        )
     ]
     |> Enum.filter(&(&1 && (cfg.tools == nil or elem(&1, 0) in cfg.tools)))
   end
@@ -219,9 +228,12 @@ defmodule Cascode.System2.Tools do
   end
 
   defp run(name, args, cfg, _ask) do
-    case Enum.find(list(cfg), &(&1["name"] == name)) do
+    case Enum.find(cfg.catalog, &(&1.name == name)) || Enum.find(list(cfg), &(&1["name"] == name)) do
       nil ->
         {:error, guard(name, cfg)}
+
+      %{run: run} ->
+        run.(args)
 
       tool ->
         {:error, "#{name} cannot take #{JSON.encode!(args)}. Parameters: #{JSON.encode!(tool["inputSchema"])}"}
