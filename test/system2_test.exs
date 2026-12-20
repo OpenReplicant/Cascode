@@ -447,7 +447,7 @@ defmodule Cascode.System2Test do
     {:ok, loop} = Cascode.outcome(loop, 2, %{"result" => "bad"})
     assert_receive {:sent, true, _}, 2000
     assert_receive {:sent, false, form}, 2000
-    assert form =~ "On #{Date.utc_today()} Pat wrote: Port?\nThe assistant answered: 8110."
+    assert form =~ ~r/On [-0-9]{10} [0-9:]{5} UTC Pat wrote: Port\?\nThe assistant answered: 8110\./
     for no <- ["Green", "Hm", "good", "interrupted"], do: refute(form =~ no)
     Cascode.close(loop)
     refute_receive {:sent, _, _}, 300

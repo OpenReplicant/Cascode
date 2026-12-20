@@ -86,9 +86,11 @@ defmodule Cascode.System2.Cognee do
 
   defp exchange(%{"seq" => seq, "input" => %{"text" => asked}, "by" => %{"text" => answer}, "action" => action}, person)
        when is_binary(action) and is_binary(asked),
-       do: %{seq => "On #{Date.utc_today()} #{person} wrote: #{cut(asked)}\nThe assistant answered: #{cut(answer)}"}
+       do: %{seq => "On #{now()} #{person} wrote: #{cut(asked)}\nThe assistant answered: #{cut(answer)}"}
 
   defp exchange(_, _person), do: %{}
+
+  defp now, do: Calendar.strftime(DateTime.utc_now(), "%Y-%m-%d %H:%M UTC")
 
   defp cut(text),
     do: if(String.length(text) > @said_chars, do: String.slice(text, 0, @said_chars) <> " [cut]", else: text)
