@@ -14,6 +14,10 @@ defmodule Cascode.Tier.System2 do
   tier learns from a candidate; `Cascode.teach/4` is how an answer reaches them. A run that fails, passes a cap or ends
   without a listed action abstains; `by` holds the same, with the `reason`.
 
+  An input of `"text"` and `"earlier"`, the exchanges before it (`[%{"text" => ..., "reply" => ...}]`, oldest first), goes to
+  the model as the conversation it is, when there are no `:actions` and the loop is Cascode's own. Any other input is one
+  message: its `"text"` when it has nothing else, or the whole of it as JSON.
+
   **Private tasks.** A task is private unless its input says `"private" => false`. A private task, and every sub-agent
   it starts, is held to the models of local providers: each call to a model is checked as it leaves, and goes with a
   key of its own that the gateway should hold to them too. No profile, recipe or delegate can change that. A task that
@@ -44,10 +48,15 @@ defmodule Cascode.Tier.System2 do
     System 2 can learn from them, and can copy a graded answer, so leave it off in anything that measures it;
   - `:recall` and `:note`, functions of one string returning `{:ok, text}` or `{:error, text}`;
   - `:remind`, a function like `:recall`, asked with the input's `"text"` (a sub-agent's: its brief) before the model's
-    first turn. What it returns goes with the task, as a `recall` step in the ledger; `{:ok, ""}` adds nothing. It needs a
+    first turn. What it returns goes with the task, as a step `remind` in the ledger; `{:ok, ""}` adds nothing. It needs a
     backend that is a loop in Elixir, and `:recall` in `:open` covers it too;
   - `:delegates`, `%{"researcher" => [description: "...", ...]}`, each with any option of this
-    part; the model, the backend, `:open` and `:outcomes` are this tier's unless given;
+    part; the model, the backend, `:open` and `:outcomes` are this tier's unless given. One sees only its brief, in a
+    context of its own. With `in_place: true` it goes on from the conversation instead: its prompt, its tools and its brief
+    are put after the call that started it, and when it has reported all of that is taken away again and only the report
+    stays. A model server with one slot then reads nothing twice, but what it reads fills the same context. Its tools are
+    named in that text and called through `use_tool`, so that the list at the start of the prompt stays as it is. It has
+    this tier's model and `:request`, and Cascode's own loop, and no `:remind`, `:catalog` or `:delegates`;
   - `:catalog`, the tools behind `find_tools`: `%{name:, description:, parameters:, example:, for:, run:}`, where `run`
     takes the arguments and returns `{:ok, text}` or `{:error, text}`. `for` lists the tasks that may use it:
     `:private` when it sends nothing outside this machine, `:open` when it returns nothing private. With
@@ -64,7 +73,7 @@ defmodule Cascode.Tier.System2 do
   @behaviour Cascode.Tier
 
   alias Cascode.Ledger
-  alias Cascode.System2.{Recipes, Run}
+  alias Cascode.System2.{Loop, Recipes, Run}
 
   @impl true
   def init(opts, _taught), do: {:ok, Run.options!(opts)}
@@ -84,10 +93,13 @@ defmodule Cascode.Tier.System2 do
   end
 
   defp run(input, opts, ledger) do
-    task = task(Map.drop(input, if(opts.recipes, do: ["private", "class"], else: ["private"])))
+    {task, before} = task(Map.drop(input, if(opts.recipes, do: ["private", "class"], else: ["private"])), opts, ledger)
     owner = self()
     record = fn entry -> Run.ask(owner, {:record, entry}) end
-    {pid, ref} = spawn_monitor(fn -> exit({:ran, Run.run(task, opts, %{"input" => input}, record)}) end)
+
+    {pid, ref} =
+      spawn_monitor(fn -> exit({:ran, Run.run(task, opts, %{"input" => input}, record, %{messages: before})}) end)
+
     {result, ends, ledger} = serve(pid, ref, ledger, [])
     by = %{"model" => opts.model} |> Map.merge(took(ends)) |> put("class", opts.class)
     by = if opts.class, do: Map.put(by, "profile", opts.profile), else: by
@@ -142,8 +154,49 @@ defmodule Cascode.Tier.System2 do
     end
   end
 
-  defp task(%{"text" => text} = input) when map_size(input) == 1 and is_binary(text), do: text
-  defp task(input), do: Cascode.JSON.encode!(input)
+  defp task(%{"text" => text} = input, _opts, _ledger) when map_size(input) == 1 and is_binary(text), do: {text, []}
+
+  # a conversation goes to the model as one. With `:actions` the input is something to decide on, not to go on with, and a
+  # backend that is a program takes one text
+  defp task(
+         %{"text" => text, "earlier" => [_ | _] = earlier} = input,
+         %{actions: nil, backend: {Loop, _}} = opts,
+         ledger
+       )
+       when map_size(input) == 2 and is_binary(text) do
+    if Enum.all?(earlier, &match?(%{"text" => t, "reply" => r} when is_binary(t) and is_binary(r), &1)),
+      do: {text, exchanges(earlier, opts, ledger)},
+      else: {Cascode.JSON.encode!(input), []}
+  end
+
+  defp task(input, _opts, _ledger), do: {Cascode.JSON.encode!(input), []}
+
+  # one whose decision is in this ledger goes as the model had it, with what it looked up; the server has read that already.
+  # What a private run held stays out of one that is not
+  defp exchanges(earlier, opts, ledger) do
+    numbers = for %{"message" => seq} <- earlier, do: seq
+
+    entries = if numbers == [], do: [], else: Ledger.read(ledger.path)
+
+    runs =
+      for %{"seq" => n, "entry" => %{"kind" => "decision", "by" => %{"run" => run}}} <- entries,
+          n in numbers,
+          do: {run, n}
+
+    runs = Map.new(runs)
+    private = for %{"seq" => run, "entry" => %{"kind" => "run", "private" => true}} <- entries, do: run
+
+    had =
+      for %{"entry" => %{"kind" => "run_end", "run" => run, "messages" => messages}} <- entries,
+          is_map_key(runs, run),
+          opts.private or run not in private,
+          into: %{},
+          do: {runs[run], messages}
+
+    Enum.flat_map(earlier, &(had[&1["message"]] || [said("user", &1["text"]), said("assistant", &1["reply"])]))
+  end
+
+  defp said(role, text), do: %{"role" => role, "content" => text}
 
   defp answer(_text, nil, _by), do: {:answer, "reply", nil}
 

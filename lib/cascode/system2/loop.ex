@@ -9,22 +9,24 @@ defmodule Cascode.System2.Loop do
   @behaviour Cascode.System2.Backend
 
   alias Cascode.JSON
+  alias Cascode.System2.Reply
 
   @impl true
   def run(run, opts) do
     request = %{"model" => run.model, "stream" => true, "max_tokens" => opts[:output] || 8192}
     request = if run.tools == [], do: request, else: Map.put(request, "tools", run.tools)
-    turn(run, request, [%{"role" => "user", "content" => run.task}], 1)
+    turn(run, request, run.messages)
   end
 
-  defp turn(run, request, messages, n) do
+  defp turn(run, request, messages) do
     with {:ok, reply} <- run.ask.(Map.put(request, "messages", messages)) do
       case reply do
         %{"tool_calls" => [_ | _] = calls} ->
           # ids of our own: the same conversation is then the same text, and the model server's cache holds
+          n = length(messages)
           calls = for {c, i} <- Enum.with_index(calls, 1), do: Map.put(c, "id", "call_#{n}_#{i}")
           results = for c <- calls, do: result(c["id"], run.call.(c["name"], arguments(c["arguments"])))
-          turn(run, request, messages ++ [said(reply["text"], calls) | results], n + 1)
+          turn(run, request, messages ++ [Reply.message(reply["text"], calls) | results])
 
         %{"finish" => "length"} ->
           {:error, "the model's answer was cut off"}
@@ -35,11 +37,6 @@ defmodule Cascode.System2.Loop do
             else: {:ok, String.trim(text)}
       end
     end
-  end
-
-  defp said(text, calls) do
-    calls = for c <- calls, do: %{"id" => c["id"], "type" => "function", "function" => Map.delete(c, "id")}
-    %{"role" => "assistant", "content" => text, "tool_calls" => calls}
   end
 
   defp result(id, text), do: %{"role" => "tool", "tool_call_id" => id, "content" => text}

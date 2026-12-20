@@ -13,7 +13,8 @@ defmodule Cascode.System2.Backend do
   """
 
   @typedoc """
-  What `run/2` is given: the task, the system prompt, the model's name and the tools as a chat request lists them.
+  What `run/2` is given: the task, the conversation to start from, which ends with it, the system prompt, the model's name
+  and the tools as a chat request lists them.
 
   `ask.(request)` sends one chat request (the conversation so far; the run puts its prompt first) and returns the reply as
   `Cascode.System2.Reply` reads it. An error is final: the model failed, or the run has passed a cap. `call.(name,
@@ -21,6 +22,7 @@ defmodule Cascode.System2.Backend do
   """
   @type run :: %{
           task: String.t(),
+          messages: [map],
           prompt: String.t(),
           model: String.t(),
           tools: [map],

@@ -47,7 +47,10 @@ defmodule Cascode.HooksTest do
     {decision, _, [request, _]} =
       decide(ctx, [{"cascode_read", %{"path" => "a.txt"}}, "It is 7421."], [{:all, self()}])
 
-    events = seen()
+    {texts, events} = Enum.split_with(seen(), &(&1["event"] == "ModelText"))
+
+    # a program writes to itself; Cascode's own loop tells what is written while it is
+    if ctx.backend == Cascode.System2.Loop, do: assert([%{"run" => 1, "text" => "It is 7421."}] = texts)
 
     assert Enum.map(events, & &1["event"]) ==
              ~w(UserPromptSubmit PreTier PostTier PreTier SessionStart PreModelCall PostModelCall PreToolUse PostToolUse

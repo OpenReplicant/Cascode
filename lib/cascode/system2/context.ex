@@ -11,8 +11,8 @@ defmodule Cascode.System2.Context do
     one pass shortens every tool result a later turn has acted on to a line that says where its full text is in the
     ledger; if that frees too little, the oldest turns drop out until half the limit is in use. Between passes the
     middle stays as it was, so one cache miss covers many turns;
-  - **the live tail**: the newest turns in full, then the scratchpad, rewritten every turn: the goal, what has been
-    done in the turns no longer shown in full, and how many turns are left.
+  - **the live tail**: the newest turns in full, then the scratchpad, when there is something to say: the goal and what
+    has been done, once some turns are no longer shown in full, and how many turns are left, in the last three.
 
   Settings: `:limit` (characters of conversation, default 48,000, about 12,000 tokens), `:keep` (the newest turns
   always kept in full, default 1: the results the model has not acted on yet), `:summary` (characters of a result
@@ -22,29 +22,31 @@ defmodule Cascode.System2.Context do
 
   alias Cascode.JSON
 
-  defstruct limit: 48_000, keep: 1, summary: 120, shorten: true, shortened: 0, dropped: 0
+  defstruct limit: 48_000, keep: 1, summary: 120, shorten: true, shortened: 0, dropped: 0, sent: []
 
   def new(opts \\ []), do: struct!(__MODULE__, opts)
 
   @doc """
   Rewrites a chat request. `run` is `%{prompt:, goal:, turns_left:, unknown_tool:}`; `unknown_tool` makes the message
-  for a call to a tool that was not advertised, in place of the backend's. Returns the request and the new state.
+  for a call to a tool that was not advertised, in place of the backend's. `:start`, when the run knows it, is how many
+  messages the task is: a conversation that came before it is part of it, and stays as it is. Without it, the task is
+  everything before the model's first turn. Returns the request and the new state, whose `sent` is the conversation as the
+  model sees it, without the prompt and the scratchpad.
   """
   def rewrite(%__MODULE__{} = ctx, %{"messages" => messages} = request, run) do
-    {first, rest} = messages |> Enum.reject(&(&1["role"] in ["system", "developer"])) |> split_first()
+    {first, rest} = messages |> Enum.reject(&(&1["role"] in ["system", "developer"])) |> split_first(run[:start])
     known = for t <- request["tools"] || [], do: t["function"]["name"]
     turns = rest |> turns() |> Enum.map(&clean(&1, known, run.unknown_tool))
     ctx = make_room(ctx, turns)
     shown = show(ctx, turns)
 
-    messages =
-      [%{"role" => "system", "content" => run.prompt} | first] ++ Enum.concat(shown) ++ scratchpad(ctx, turns, run)
-
-    {Map.put(request, "messages", messages), ctx}
+    sent = first ++ Enum.concat(shown)
+    messages = [%{"role" => "system", "content" => run.prompt} | sent] ++ scratchpad(ctx, turns, run)
+    {Map.put(request, "messages", messages), %{ctx | sent: sent}}
   end
 
-  # everything before the model's first turn is the task
-  defp split_first(messages), do: Enum.split_while(messages, &(&1["role"] != "assistant"))
+  defp split_first(messages, start) when is_integer(start), do: Enum.split(messages, start)
+  defp split_first(messages, nil), do: Enum.split_while(messages, &(&1["role"] != "assistant"))
 
   # a turn is an assistant message and what came back from it
   defp turns(messages) do
@@ -128,7 +130,8 @@ defmodule Cascode.System2.Context do
     end
   end
 
-  defp scratchpad(_ctx, [], %{turns_left: left}) when left > 1, do: []
+  # on the first turn the task is right there, and said again it was answered by saying it again
+  defp scratchpad(_ctx, [], _run), do: []
 
   defp scratchpad(ctx, turns, run) do
     hidden = Enum.take(turns, max(ctx.dropped, ctx.shortened))
@@ -145,11 +148,10 @@ defmodule Cascode.System2.Context do
         do: "This is your last turn: answer now with what you have, without calling a tool.",
         else: "Turns left: #{run.turns_left}."
 
-    lines =
-      ["[Scratchpad, kept by the harness]", "Goal: " <> String.slice(run.goal, 0, 500)] ++
-        if(done == [], do: [], else: ["Done earlier:" | Enum.take(done, -20)]) ++ [left]
-
-    [%{"role" => "user", "content" => Enum.join(lines, "\n")}]
+    goal = ["Goal: " <> String.slice(run.goal, 0, 500), "Done earlier:" | Enum.take(done, -20)]
+    lines = if(done == [], do: [], else: goal) ++ if(run.turns_left <= 3, do: [left], else: [])
+    text = Enum.join(["[Scratchpad, kept by the harness]" | lines], "\n")
+    if lines == [], do: [], else: [%{"role" => "user", "content" => text}]
   end
 
   defp size(turns), do: turns |> JSON.encode!() |> String.length()

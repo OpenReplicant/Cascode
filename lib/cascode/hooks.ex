@@ -15,6 +15,7 @@ defmodule Cascode.Hooks do
   | `PostOutcome` | what came of a decision is in the ledger | `decision` (its `seq`), `outcome` |
   | `SessionStart` *, `SubagentStart` * | a run of System 2, or of a sub-agent, starts | the `run` entry and its `run` number |
   | `PreModelCall` * | a request is about to leave, as it will be sent | `run`, `request` |
+  | `ModelText` | more of a reply has come in, a few times a second, to show while it is written (with `System2.Loop`) | `run`, `text`: all of it so far |
   | `PostModelCall` | the reply is in | `run`, the reply |
   | `PreToolUse` * | one of Cascode's tools is about to run | `run`, `tool`, `arguments` |
   | `PostToolUse`, `PostToolUseFailure` | it has run | `run`, `tool`, `arguments`, `result`, `ledger` (the step's number) |
@@ -42,7 +43,7 @@ defmodule Cascode.Hooks do
   """
 
   @guarded ~w(UserPromptSubmit PreTier SessionStart SubagentStart PreModelCall PreToolUse)
-  @watched ~w(PostTier PostDecision PostOutcome PostModelCall PostToolUse PostToolUseFailure SessionEnd SubagentStop)
+  @watched ~w(PostTier PostDecision PostOutcome ModelText PostModelCall PostToolUse PostToolUseFailure SessionEnd SubagentStop)
 
   @type t :: [{String.t() | :all, pid | (map -> :ok | {:block, String.t()})}]
 

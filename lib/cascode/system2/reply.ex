@@ -25,6 +25,28 @@ defmodule Cascode.System2.Reply do
     }
   end
 
+  @doc """
+  Reads a streamed reply's text as it arrives: `{text, rest}` and more bytes in, the same out. `rest` is the start of a
+  line whose end is still to come. Begin with `{"", ""}`.
+  """
+  def more({text, rest}, data) do
+    {rest, lines} = (rest <> data) |> String.split("\n") |> List.pop_at(-1)
+
+    parts =
+      for "data:" <> line <- lines,
+          {:ok, %{"choices" => choices}} when is_list(choices) <- [Cascode.JSON.decode(line)],
+          %{"delta" => %{} = delta} <- choices,
+          do: delta
+
+    {text <> join(parts, ["content"]), rest}
+  end
+
+  @doc "The reply as a message of the conversation: its text, and its calls, which have ids by now."
+  def message(text, calls) do
+    calls = for c <- calls, do: %{"id" => c["id"], "type" => "function", "function" => Map.delete(c, "id")}
+    %{"role" => "assistant", "content" => text, "tool_calls" => calls}
+  end
+
   # a server that sends the reasoning under both names sends it once here
   defp join(parts, keys) do
     for(p <- parts, text = Enum.find_value(keys, &p[&1]), is_binary(text), do: text) |> Enum.join()

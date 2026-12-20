@@ -64,6 +64,26 @@ defmodule Cascode.ContextTest do
     assert List.last(messages)["content"] =~ ~s|- read {"path":"f1"} (ledger 10)|
   end
 
+  test "the scratchpad is there only when it says something, and never repeats the task to a model that has it" do
+    sent = fn n, left ->
+      Context.new() |> Context.rewrite(request(n, 5), run(left)) |> elem(0) |> Map.get("messages")
+    end
+
+    assert [_, %{"content" => "task"}] = sent.(1, 1)
+    assert %{"role" => "tool"} = List.last(sent.(3, 10))
+    assert List.last(sent.(3, 3))["content"] == "[Scratchpad, kept by the harness]\nTurns left: 3."
+    assert List.last(sent.(3, 1))["content"] =~ "last turn"
+  end
+
+  test "a conversation before the task is part of it: never shortened, never counted as a turn" do
+    {%{"messages" => before}, _} = Context.rewrite(Context.new(), request(4, 3000), run(9))
+    later = [%{"role" => "user", "content" => "next"}, %{"role" => "assistant", "content" => "a"}]
+    request = %{"messages" => tl(before) ++ later, "tools" => @tools}
+    {%{"messages" => messages}, ctx} = Context.rewrite(Context.new(limit: 500), request, Map.put(run(9), :start, 8))
+    assert messages == before ++ later
+    assert ctx.sent == tl(messages)
+  end
+
   test "without shortening, the oldest turns drop out and the rest stay whole" do
     {seen, ctx} = play(Context.new(limit: 6000, shorten: false), 30, 500)
     assert ctx.dropped > 0 and ctx.shortened == 0
@@ -72,7 +92,7 @@ defmodule Cascode.ContextTest do
 
   test "reasoning goes, the decision stays, and a guessed tool gets the guard's message" do
     request = put_in(request(2, 5), ["tools"], [%{"function" => %{"name" => "other"}}])
-    {%{"messages" => [_, _, said, result, _]}, _} = Context.rewrite(Context.new(), request, run(5))
+    {%{"messages" => [_, _, said, result]}, _} = Context.rewrite(Context.new(), request, run(5))
     assert said["content"] == "step 1"
     refute Map.has_key?(said, "reasoning_content")
     assert result["content"] == "no read"
