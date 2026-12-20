@@ -50,7 +50,8 @@ system2 = {Cascode.Tier.System2,
 Each decision is one run, in an empty folder with a home of its own, so nothing carries over from the last. The backend
 reaches the model and the tools only through Cascode, which counts every model call against the run's caps (steps,
 tokens, time), keeps the gateway's key to itself, and writes each reply and tool call to the ledger. The tools are
-`read`, `recall`, `note`, `delegate`, `ledger` and `file_gap`, as far as they are configured; any other tool is found
+`read` (a file, a folder, or the lines that hold a text), `recall`, `note`, `delegate`, `ledger` and `file_gap`, as far as
+they are configured; any other tool is found
 with `find_tools` and called with `use_tool`. The context manager keeps the start of each request unchanged, so the
 model server's prompt cache is reused, and shortens old tool results to a pointer into the ledger. An answer is also
 recorded as a `candidate`, from which no tier learns until `Cascode.teach/4` is called. The options are in
@@ -67,7 +68,8 @@ not private gets no memory, workspace, tool or ledger entry that may hold privat
 **Hooks** (`Cascode.Hooks`) are the places where something else can watch the loop or say no: an input arriving, each
 tier, each run and sub-agent, each call to the model and to a tool, the decision. They have Claude Code's names where it
 has the same one, and fire whichever backend runs. A process that watches gets messages and can stop nothing; a function
-can block, and every block is in the ledger. Neither can change what it sees.
+can block, and every block is in the ledger. Neither can change what it sees. `Cascode.interrupt/1` ends the decision a
+process is making at once, in the middle of a reply, a tool or a sub-agent.
 
 ```elixir
 Cascode.new(ledger_path: path, tiers: tiers,

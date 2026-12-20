@@ -16,7 +16,7 @@ defmodule Cascode.System2Test do
   end
 
   # decides one input with the given model replies; returns the decision, the ledger's entries and the requests
-  defp decide(ctx, replies, opts, input \\ %{"text" => "What is the code in a.txt?"}) do
+  defp decide(ctx, replies, opts, input \\ %{"text" => "What is the code in a.txt?"}, hooks \\ []) do
     {gateway, requests} = StubGateway.start(replies, ctx.backend)
     {mode, opts} = Keyword.pop(opts, :mode)
     backend = if mode, do: {StubBackend, mode: mode}, else: {ctx.backend, []}
@@ -31,7 +31,8 @@ defmodule Cascode.System2Test do
       backend: backend
     ]
 
-    {:ok, loop} = Cascode.new(ledger_path: ctx.path, tiers: [{ExactCache, []}, {System2, Keyword.merge(base, opts)}])
+    tiers = [{ExactCache, []}, {System2, Keyword.merge(base, opts)}]
+    {:ok, loop} = Cascode.new(ledger_path: ctx.path, tiers: tiers, hooks: hooks)
     {decision, loop} = Cascode.decide(loop, input)
     Cascode.close(loop)
     assert {:ok, _} = Ledger.verify(ctx.path)
@@ -202,6 +203,73 @@ defmodule Cascode.System2Test do
     refute JSON.encode!(refused) =~ "SECRET"
   end
 
+  test "read finds the lines that hold a text, only in what it may read", ctx do
+    File.mkdir_p!(Path.join(ctx.files, "docs/deep"))
+    File.write!(Path.join(ctx.files, "docs/a.md"), "one\nThe Port is 8090\n")
+    File.write!(Path.join(ctx.files, "docs/deep/b.md"), "port " <> String.duplicate("x", 2000))
+    File.write!(Path.join(ctx.files, "docs/.env"), "PORT=1")
+    File.write!(Path.join(ctx.files, "docs/port.txt"), "")
+    File.write!(Path.join(ctx.files, "docs/image"), <<255, "port">>)
+    File.write!(Path.join(ctx.files, "many.txt"), String.duplicate("same\n", 50))
+    File.ln_s!("/etc", Path.join(ctx.files, "docs/link"))
+    ask = fn path, text -> {"cascode_read", %{"path" => path, "find" => text}} end
+
+    replies = [
+      ask.("docs", "port"),
+      ask.("docs/a.md", "PORT"),
+      ask.("many.txt", "same"),
+      ask.(".", "zebra"),
+      ask.("no", "x")
+    ]
+
+    {_, lines, _} = decide(ctx, replies ++ ["Done."], [])
+    [folder, file, many, none, missing] = steps(lines, "tool")
+
+    assert ["docs/port.txt", "docs/a.md:2: The Port is 8090", "docs/deep/b.md:1: port x" <> long] =
+             String.split(folder["result"], "\n")
+
+    assert String.ends_with?(long, " [cut]") and String.length(long) < 1010
+    assert file["result"] == "docs/a.md:2: The Port is 8090"
+    assert many["result"] =~ "many.txt:40: same\n[more lines hold it"
+    refute many["result"] =~ "many.txt:41"
+    assert none["result"] == "Nothing in . holds it."
+    assert %{"ok" => false, "result" => "There is no file no."} = missing
+  end
+
+  test "a long file comes in pages of whole lines", ctx do
+    File.write!(
+      Path.join(ctx.files, "long.txt"),
+      Enum.map_join(1..100, "\n", &"line #{&1} #{String.duplicate("x", 20)}")
+    )
+
+    ask = fn start -> {"cascode_read", %{"path" => "long.txt", "start" => start}} end
+    {_, lines, _} = decide(ctx, [ask.(1), ask.(31), ask.(95), ask.(101), "Done."], result_chars: 1000)
+    [first, second, last, past] = for s <- steps(lines, "tool"), do: String.split(s["result"], "\n")
+    assert "(lines 1 to " <> rest = hd(first)
+    {stop, " of 100; for more, start at " <> next} = Integer.parse(rest)
+    assert next == "#{stop + 1})"
+    assert length(first) == stop + 1 and List.last(first) =~ "line #{stop} "
+    assert Enum.at(second, 1) =~ "line 31 "
+    assert ["(lines 95 to 100, the last)", "line 95 " <> _ | _] = last
+    assert past == ["(the file has only 100 lines)"]
+  end
+
+  test "a tool that is named and has nothing behind it stops the start" do
+    opts = [gateway: "http://127.0.0.1:1/v1", model: "m", tools: ["ledger", "find_tools", "recall"]]
+
+    assert_raise ArgumentError, "the run needs tools with nothing behind them: find_tools, recall", fn ->
+      System2.init(opts, [])
+    end
+
+    helper = [delegates: %{"helper" => [tools: ["read"]]}]
+
+    assert_raise ArgumentError, ~r/them: read$/, fn ->
+      System2.init(Keyword.merge(opts, [tools: ["delegate"]] ++ helper), [])
+    end
+
+    assert {:ok, _} = System2.init(Keyword.merge(opts, tools: ["read", "ledger"], workspace: "."), [])
+  end
+
   test "a long result is cut, and its full text comes from the ledger", ctx do
     File.write!(Path.join(ctx.files, "long.txt"), String.duplicate("x", 5000) <> "THE END" <> <<255>>)
 
@@ -292,6 +360,30 @@ defmodule Cascode.System2Test do
     assert %{"query" => "owner drink", "datasets" => ["main"], "only_context" => true} = JSON.decode!(body)
     assert_received {"/api/v1/remember", "k", form}
     assert form =~ ~s(name="raw_data"\r\n\r\nno milk\r\n)
+  end
+
+  test "an interrupted run ends at once, in a reply, a tool or a sub-agent, and the next one is whole", ctx do
+    test = self()
+    soon = fn _ -> spawn(fn -> Process.sleep(50) && Cascode.interrupt(test) end) && :ok end
+    stuck = fn _ -> Cascode.interrupt(test) && Process.sleep(:infinity) end
+    recall = {"cascode_recall", %{"query" => "q"}}
+    reader = %{"reader" => [description: "reads", recall: stuck]}
+
+    for {replies, opts} <- [
+          {[:hang], [hooks: [{"PreModelCall", soon}]]},
+          {[recall], [recall: stuck]},
+          {[{"cascode_delegate", %{"agent" => "reader", "brief" => "b"}}, recall], [delegates: reader]}
+        ] do
+      File.rm(ctx.path)
+      {hooks, opts} = Keyword.pop(opts, :hooks, [])
+      {decision, lines, _} = decide(ctx, replies, opts ++ [folder: ctx.dir, time: 60_000], %{"text" => "x"}, hooks)
+      assert %{"tier" => "abstain", "by" => %{"reason" => "interrupted", "ms" => ms}} = decision
+      assert ms < 10_000
+      assert %{"reason" => "interrupted", "run" => 1} = List.last(entries(lines, "run_end"))
+      assert Path.wildcard(Path.join(ctx.dir, "cascode-*")) == []
+    end
+
+    assert {%{"action" => "reply"}, _, _} = decide(ctx, ["Done."], [])
   end
 
   test "the loop ends with the run that started it, and takes nothing from a sub-agent it stopped", ctx do
