@@ -46,7 +46,7 @@ defmodule CascodeWeb.ChatLive do
     <main id="turns" phx-hook="Follow">
       <p :if={@turns == []} class="hint">Ask something. What it does shows here as it works.</p>
       <article :for={t <- @turns} id={"turn-#{t.id}"}>
-        <div class="you">{t.text}</div>
+        <div class={if t.source, do: "event", else: "you"}>{t.text}</div>
         <.steps :if={t.state == :working} steps={t.steps} results={false} />
         <details
           :if={t.steps != [] and t.state != :working}

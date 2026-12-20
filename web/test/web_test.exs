@@ -261,6 +261,7 @@ defmodule CascodeWeb.WebTest do
       ctx,
       says(fn
         %{"text" => "hold"} -> send(test, {:holding, self()}) && receive(do: (:go -> answer(%{"text" => "held"})))
+        %{"type" => type} -> answer(%{"text" => "saw " <> type})
         input -> answer(input)
       end)
     )
@@ -276,6 +277,13 @@ defmodule CascodeWeb.WebTest do
     assert api("/api/interrupt", %{}).status == 200
     assert api("/api/interrupt", "").status == 200
 
+    event = %{type: "alert", source: "monitor"}
+
+    assert %{"state" => "answered", "reply" => "saw alert", "source" => "monitor", "type" => "alert"} =
+             json(api("/api/event", %{event: event, wait: true}))
+
+    assert %{"id" => _} = json(api("/api/event", %{event: event, replace: true}))
+
     for {path, body, status} <- [
           {"/api/say", %{}, 400},
           {"/api/say", %{text: "  "}, 400},
@@ -283,6 +291,10 @@ defmodule CascodeWeb.WebTest do
           {"/api/say", %{text: "x", wait: "yes"}, 400},
           {"/api/say", "{not json", 400},
           {"/api/say", "[1]", 400},
+          {"/api/event", %{}, 400},
+          {"/api/event", %{event: "tick"}, 400},
+          {"/api/event", %{event: %{type: "t"}}, 400},
+          {"/api/event", %{event: %{type: "t", source: "s"}, replace: 1}, 400},
           {"/api/rate", %{id: "1", good: true}, 400},
           {"/api/rate", %{id: 1}, 400},
           {"/api/rate", %{id: 1, good: true, note: 3}, 400},

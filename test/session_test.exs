@@ -279,4 +279,124 @@ defmodule Cascode.SessionTest do
                Session.start_link(loop: [ledger_path: ctx.path])
              )
   end
+
+  test "an event goes to the loop without what tells it apart, and its decision records it with every level's word",
+       ctx do
+    test = self()
+    does = fn input -> send(test, {:asked, input}) && {:answer, "noted", 0.8} end
+
+    session =
+      start_supervised!(
+        {Session,
+         loop: [ledger_path: ctx.path, version: "v7", tiers: [{Cascode.Tier.Abstain, []}, {Says, does: does}]],
+         input: %{"private" => true}},
+        id: make_ref(),
+        restart: :temporary
+      )
+
+    assert {:error, "type must be text"} = Session.event(session, %{"source" => "log"})
+    assert {:error, "attribute names" <> _} = Session.event(session, %{"type" => "t", "source" => "s", "Bad" => 1})
+
+    {:ok, id} =
+      Session.event(session, %{
+        "type" => "alert",
+        "source" => "monitor",
+        "subject" => "disk",
+        "data" => %{"used" => 0.97}
+      })
+
+    turn = Session.await(session, id, 5000)
+
+    assert %{source: "monitor", type: "alert", text: "alert from monitor about disk", state: :answered, reply: "noted"} =
+             turn
+
+    assert_received {:asked, input}
+
+    assert input == %{
+             "private" => true,
+             "type" => "alert",
+             "source" => "monitor",
+             "subject" => "disk",
+             "data" => %{"used" => 0.97}
+           }
+
+    [decision] = entries(ctx, "decision")
+
+    assert %{"version" => "v7", "event" => %{"type" => "alert", "source" => "monitor", "id" => _, "time" => _}} =
+             decision
+
+    assert decision["tried"] == [%{"tier" => "abstain"}, %{"tier" => "says", "action" => "noted", "confidence" => 0.8}]
+
+    # a message is recorded as an event too
+    ask(session, "hello")
+    assert %{"event" => %{"type" => "message", "source" => "person"}} = List.last(entries(ctx, "decision"))
+  end
+
+  test "a person's message cuts in; events wait, in order, and a newer one may take the place of one like it", ctx do
+    test = self()
+
+    does = fn input ->
+      send(test, {:asked, input["text"] || input["type"], self()})
+      receive(do: (:go -> {:answer, "done", nil}))
+    end
+
+    session = says(ctx, does)
+    {:ok, a} = Session.event(session, %{"type" => "a", "source" => "s"})
+    assert_receive {:asked, "a", worker}
+    {:ok, b} = Session.event(session, %{"type" => "b", "source" => "s"})
+    {:ok, c1} = Session.event(session, %{"type" => "c", "source" => "s"}, replace: true)
+    {:ok, c2} = Session.event(session, %{"type" => "c", "source" => "s"}, replace: true)
+    # the events wait for the one at work; they do not interrupt it
+    refute_receive {:asked, _, _}, 50
+    {:ok, m} = Session.say(session, "now")
+    # a level that is not System 2 is too quick to interrupt: it finishes, and the message goes next
+    send(worker, :go)
+    assert_receive {:asked, "now", worker2}
+    send(worker2, :go)
+    assert %{state: :answered, reply: "done"} = Session.await(session, m, 5000)
+    assert_receive {:asked, "b", w}
+    send(w, :go)
+    assert_receive {:asked, "c", w}
+    send(w, :go)
+    assert %{state: :answered} = Session.await(session, c2, 5000)
+    refute_receive {:asked, _, _}, 50
+
+    states = Map.new(Session.view(session).turns, &{&1.id, {&1.state, &1.why}})
+    assert {:answered, nil} = states[a]
+    assert {:answered, nil} = states[b]
+    assert {:interrupted, "replaced"} = states[c1]
+  end
+
+  test "events are turns again after a restart, with their source", ctx do
+    session = says(ctx, fn _ -> {:answer, "seen", nil} end)
+    {:ok, id} = Session.event(session, %{"type" => "tick", "source" => "timer"})
+    Session.await(session, id, 5000)
+    ask(session, "and you?")
+    stop_supervised!(session_id(session))
+    again = says(ctx, fn _ -> :abstain end)
+
+    assert [%{source: "timer", type: "tick", text: "tick from timer", reply: "seen"}, %{source: nil, text: "and you?"}] =
+             Session.view(again).turns
+  end
+
+  test "a timer sends its ticks, and one that waits is replaced by the next", ctx do
+    test = self()
+
+    does = fn input ->
+      send(test, {:asked, input, self()})
+      receive(do: (:go -> {:answer, "ok", nil}))
+    end
+
+    session = says(ctx, does)
+    start_supervised!({Cascode.Source.Timer, session: session, every: 20, type: "check", data: %{"n" => 1}})
+    assert_receive {:asked, %{"type" => "check", "source" => "timer", "data" => %{"n" => 1}}, worker}, 1000
+    Process.sleep(150)
+    send(worker, :go)
+    assert_receive {:asked, _, worker}, 1000
+    send(worker, :go)
+    states = Enum.map(Session.view(session).turns, & &1.state)
+    # several ticks came while the first was worked on; all but the last of them were replaced
+    assert Enum.count(states, &(&1 == :interrupted)) >= 3
+    assert Enum.count(states, &(&1 == :waiting)) <= 1
+  end
 end

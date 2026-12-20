@@ -49,6 +49,7 @@ Same sign-in; POST needs `content-type: application/json` (415 otherwise).
 
 ```
 POST /api/say {"text": "hi", "wait": true}   the turn, once it has ended; without wait, {"id"}
+POST /api/event {"event": {"type": "alert", "source": "monitor"}, "replace": false, "wait": true}   the same, for an event
 POST /api/interrupt {}     POST /api/new {}
 POST /api/rate {"id": 1, "good": true, "note": "ok"}     POST /api/answer {"id": 1, "yes": true}
 GET  /api/view

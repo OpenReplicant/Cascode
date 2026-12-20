@@ -4,6 +4,8 @@ defmodule CascodeWeb.API do
   `content-type: application/json`, or it is 415: a page of another site cannot send that without being let.
 
   - `POST /api/say` `{"text", "wait"}`: the turn, once it has ended with `wait: true`; else `{"id"}`;
+  - `POST /api/event` `{"event", "replace", "wait"}`: an event from a source (`Cascode.Event`: `type` and `source` at
+    least), answered as `say` is; with `replace: true` it takes the place of one like it that still waits;
   - `POST /api/interrupt`, `POST /api/new`: `{}`;
   - `POST /api/rate` `{"id", "good", "note"}` and `POST /api/answer` `{"id", "yes", "note"}`;
   - `GET /api/view`: `{"turns", "asking"}`.
@@ -25,13 +27,24 @@ defmodule CascodeWeb.API do
       up(conn, fn s ->
         {:ok, id} = Session.say(s, text)
 
-        if wait do
-          case Session.await(s, id) do
-            nil -> error(conn, 404, "the turn was forgotten")
-            turn -> send_json(conn, 200, turn)
-          end
-        else
-          send_json(conn, 200, %{id: id})
+        if wait, do: turn(conn, Session.await(s, id)), else: send_json(conn, 200, %{id: id})
+      end)
+    else
+      {:error, conn} -> conn
+      {:bad, why} -> error(conn, 400, why)
+    end
+  end
+
+  post "/event" do
+    with {:ok, body} <- body(conn),
+         {:ok, event} <- object(body["event"]),
+         {:ok, replace} <- flag(body, "replace", false),
+         {:ok, wait} <- flag(body, "wait", false) do
+      up(conn, fn s ->
+        case Session.event(s, event, replace: replace) do
+          {:ok, id} when wait -> turn(conn, Session.await(s, id))
+          {:ok, id} -> send_json(conn, 200, %{id: id})
+          {:error, why} -> error(conn, 400, why)
         end
       end)
     else
@@ -105,6 +118,12 @@ defmodule CascodeWeb.API do
     do: if(String.trim(text) == "", do: {:bad, "text is empty"}, else: {:ok, String.trim(text)})
 
   defp text(_), do: {:bad, "text is missing"}
+
+  defp turn(conn, nil), do: error(conn, 404, "the turn was forgotten")
+  defp turn(conn, turn), do: send_json(conn, 200, turn)
+
+  defp object(%{} = event), do: {:ok, event}
+  defp object(_), do: {:bad, "event must be a JSON object"}
 
   defp flag(body, key, default) do
     case Map.fetch(body, key) do
