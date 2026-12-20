@@ -9,14 +9,16 @@ defmodule Cascode.System2.Run do
   gateway with the gateway's key, which the backend never sees, unless the model is one the task may not use
   (`Cascode.System2.Recipes`); and an MCP server with the tools
   (`Cascode.System2.Tools`). It works in an empty folder with a home folder of its own, both removed afterwards, so no
-  context file and no memory carries over. A permission it asks for is refused.
+  context file and no memory carries over. A permission it asks for is refused. An agent that runs elsewhere has its own
+  (`Cascode.System2.Remote`).
 
   `run/4` records through `record.(entry)`, which returns the entry's number in the ledger:
 
   - `run`: what was asked, whether it is private, of which class and under which profile, if any, and of which backend
     and model, with which caps;
   - `step`, each with its `run`: `"step" => "model"` (the reply, its tool calls and its tokens), `"tool"` (the
-    arguments and the full result) and `"backend_tool"` (a tool the backend tried that is not ours);
+    arguments and the full result) `"backend_tool"` (a
+    tool of the backend's own, and its result) and `"changes"` (what an agent elsewhere changed, as patches);
   - `gap`: what `file_gap` filed;
   - `blocked`: what a hook refused, and why (`Cascode.Hooks`);
   - `run_end`: why it ended, with its steps, tokens, milliseconds and, when the model has a price, dollars.
@@ -62,7 +64,15 @@ defmodule Cascode.System2.Run do
     time: 900_000
   ]
 
+  # a message of the agent at `port`, a program's or a socket
+  defguardp of(message, port)
+            when is_tuple(message) and tuple_size(message) > 1 and
+                   (elem(message, 0) == port or
+                      (elem(message, 0) in [:tcp, :tcp_closed, :tcp_error] and elem(message, 1) == port))
+
   @reminder_chars 4000
+  @changes_time 60_000
+  @closed "the agent closed the connection"
 
   @prompt """
   You finish one task with a few tools, then say how it came out. Work in small steps and call one tool at a time. \
@@ -85,6 +95,8 @@ defmodule Cascode.System2.Run do
 
     if opts.remind && not loop?(opts.backend),
       do: raise(ArgumentError, ":remind needs a backend that is a loop in Elixir")
+
+    if connects?(opts.backend), do: elem(opts.backend, 0).connect(elem(opts.backend, 1))
 
     for t <- opts.catalog, not match?([_ | _], t[:for]) or t.for -- [:private, :open] != [] do
       raise ArgumentError, "tool #{t[:name]} must say which tasks it is for: [:private], [:open] or both"
@@ -194,6 +206,7 @@ defmodule Cascode.System2.Run do
 
     st = %{
       acp: nil,
+      run: run.id,
       record: fn
         %{"kind" => "run"} = entry -> record.(entry)
         entry -> record.(Map.merge(%{"kind" => "step", "run" => run.id}, entry))
@@ -210,12 +223,14 @@ defmodule Cascode.System2.Run do
       open: 0,
       loaded: %{},
       text: "",
-      seen: %{}
+      seen: %{},
+      remote: connects?(opts.backend)
     }
 
     cond do
       refused != :ok -> {{:error, "blocked: " <> elem(refused, 1)}, st}
       loop?(opts.backend) -> within(st, tools, run)
+      st.remote -> elsewhere(st)
       true -> outside(st, tools, run)
     end
   end
@@ -224,6 +239,7 @@ defmodule Cascode.System2.Run do
   defp asked(_input, task), do: task
 
   defp loop?({backend, _}), do: Code.ensure_loaded?(backend) and function_exported?(backend, :run, 2)
+  defp connects?({backend, _}), do: Code.ensure_loaded?(backend) and function_exported?(backend, :connect, 1)
 
   # the loop in Elixir. The link ends it with the run, and a crash in it is the run's
   defp within(%{opts: opts} = st, tools, %{id: id, query: query}) do
@@ -327,6 +343,67 @@ defmodule Cascode.System2.Run do
     after
       HTTP.stop(server)
       ACP.close(acp)
+    end
+  end
+
+  # an agent that something else runs, at a socket
+  defp elsewhere(%{opts: opts} = st) do
+    {backend, backend_opts} = opts.backend
+    %{socket: socket, cwd: cwd, for: tasks} = backend.connect(backend_opts)
+    kind = if opts.private, do: :private, else: :open
+
+    with {_, true} <- {:for, kind in tasks}, {:ok, acp} <- ACP.connect(socket) do
+      try do
+        {result, st} = converse(%{st | acp: acp}, cwd, [])
+        changes(result, st)
+      after
+        ACP.close(acp)
+      end
+    else
+      {:for, false} -> {{:error, "the agent is not for a task that is #{kind}"}, st}
+      {:error, why} -> {{:error, "the agent does not answer (#{why}): it is busy with another job, or down"}, st}
+    end
+  end
+
+  # what it changed, also when it passed a cap: the work of its last minutes may be most of the job
+  defp changes({:error, why} = result, st) when why in ["interrupted", @closed], do: {result, st}
+
+  defp changes(result, st) do
+    ACP.finish(st.acp)
+    {changes, st} = await_changes(st, now() + @changes_time)
+    changes = if is_list(changes), do: for(%{"patch" => p} = c when is_binary(p) <- changes, do: c), else: changes
+
+    after_text =
+      case changes do
+        nil ->
+          "It did not say what it changed."
+
+        [] ->
+          "It changed nothing."
+
+        _ ->
+          seq = st.record.(%{"step" => "changes", "changes" => changes})
+          patches = Enum.map_join(changes, "\n", &"#{&1["repository"]}, from commit #{&1["base"]}:\n#{&1["patch"]}")
+          "Its changes, not applied (ledger entry #{seq}):\n#{patches}"
+      end
+
+    {status, text} = result
+    {{status, text <> "\n\n" <> after_text}, st}
+  end
+
+  defp await_changes(%{acp: %{port: port}} = st, until) do
+    receive do
+      message when of(message, port) ->
+        case ACP.handle(st.acp, ACP.from(st.acp, message)) do
+          {{:notification, "_changes", params}, acp} -> {params["changes"], %{st | acp: acp}}
+          {{:exit, _}, acp} -> {nil, %{st | acp: acp}}
+          {_, acp} -> await_changes(%{st | acp: acp}, until)
+        end
+
+      :interrupt ->
+        {nil, st}
+    after
+      max(until - now(), 0) -> {nil, st}
     end
   end
 
@@ -584,7 +661,7 @@ defmodule Cascode.System2.Run do
       hello["protocolVersion"] != ACP.version() ->
         {{:error, "the backend speaks ACP #{inspect(hello["protocolVersion"])}, not #{ACP.version()}"}, st}
 
-      get_in(hello, ["agentCapabilities", "mcpCapabilities", "http"]) != true ->
+      not st.remote and get_in(hello, ["agentCapabilities", "mcpCapabilities", "http"]) != true ->
         {{:error, "the backend takes no MCP server over HTTP"}, st}
 
       true ->
@@ -602,16 +679,17 @@ defmodule Cascode.System2.Run do
 
   defp wait(%{acp: %{port: port}} = st, id) do
     receive do
-      {^port, message} ->
-        {event, acp} = ACP.handle(st.acp, message)
+      message when of(message, port) ->
+        {event, acp} = ACP.handle(st.acp, ACP.from(st.acp, message))
         st = %{st | acp: acp}
 
         case event do
           {:response, ^id, {:ok, result}} -> {{:ok, result || %{}}, st}
           {:response, ^id, {:error, e}} -> {{:error, "the backend failed: #{e["message"]}"}, st}
+          {:exit, :closed} -> {{:error, @closed}, st}
           {:exit, status} -> {{:error, "the backend exited with status #{status}"}, st}
           {:request, request, method, params} -> st |> refuse(request, method, params) |> wait(id)
-          {:notification, "session/update", %{"update" => update}} -> st |> update(update) |> wait(id)
+          {:notification, "session/update", %{"update" => update}} -> st |> update(update) |> capped(id)
           _ -> wait(st, id)
         end
 
@@ -627,6 +705,15 @@ defmodule Cascode.System2.Run do
       max(st.deadline - now(), 0) -> {{:error, "out of time (#{st.opts.time} ms)"}, st}
     end
   end
+
+  # an agent elsewhere is counted as it reports; the others before each of their calls (`answer_ask`)
+  defp capped(%{remote: true, opts: opts} = st, _id) when st.steps >= opts.steps,
+    do: {{:error, "out of steps (#{opts.steps})"}, st}
+
+  defp capped(%{remote: true, opts: opts} = st, _id) when st.tokens >= opts.tokens,
+    do: {{:error, "out of tokens (#{opts.tokens})"}, st}
+
+  defp capped(st, id), do: wait(st, id)
 
   # the backend may finish before the last reply has been recorded
   defp settle(%{open: 0} = st), do: st
@@ -712,6 +799,15 @@ defmodule Cascode.System2.Run do
     st
   end
 
+  # one model call of an agent elsewhere, as Qwen Code reports it; what it says is in other messages
+  defp update(%{remote: true} = st, %{"_meta" => %{"usage" => %{"inputTokens" => p, "outputTokens" => c}}})
+       when is_integer(p) and is_integer(c) do
+    reply = %{"usage" => %{"prompt" => p, "completion" => c}}
+    st = %{st | steps: st.steps + 1, tokens: st.tokens + p + c, cost: st.cost && st.cost + cost(reply, st.opts)}
+    st.record.(Map.merge(%{"step" => "model", "turn" => st.steps}, reply))
+    st
+  end
+
   # what it says after its last tool call is its answer
   defp update(st, %{"sessionUpdate" => "agent_message_chunk", "content" => %{"type" => "text", "text" => text}}),
     do: %{st | text: st.text <> text}
@@ -728,13 +824,14 @@ defmodule Cascode.System2.Run do
 
   defp finished(st, %{"status" => status} = call) when status in ["completed", "failed"] do
     # ours are recorded where they run, under a name the backend prefixes with the server's
-    unless String.contains?(call["title"] || "", "cascode") do
-      st.record.(%{
-        "step" => "backend_tool",
-        "tool" => call["title"],
-        "arguments" => call["rawInput"],
-        "ok" => status == "completed"
-      })
+    if st.remote or not String.contains?(call["title"] || "", "cascode") do
+      ok? = status == "completed"
+      said = for %{"content" => %{"text" => text}} when is_binary(text) <- call["content"] || [], do: text
+      result = said |> Enum.join("\n") |> String.slice(0, st.opts.result_chars)
+      about = %{"tool" => call["title"], "arguments" => call["rawInput"], "result" => result}
+      seq = st.record.(Map.merge(about, %{"step" => "backend_tool", "ok" => ok?}))
+      event = if ok?, do: "PostToolUse", else: "PostToolUseFailure"
+      Hooks.tell(st.opts.hooks, event, Map.merge(about, %{"run" => st.run, "ledger" => seq}))
     end
 
     %{st | seen: Map.delete(st.seen, call["toolCallId"])}
