@@ -7,7 +7,8 @@
 Cascode is now the cascading agent loop, as an Elixir library (`lib/`, `test/`, `mix.exs`): it takes one input and
 returns a decision. The input goes down the tiers (exact cache, rule match, nearest case, skills, System 2, abstain), each answering
 with a confidence or abstaining, and every decision, every answer taught to the tiers and every outcome goes into an
-append-only, hash-chained ledger. The loop is a value, not a process: whatever runs it holds and supervises it.
+append-only, hash-chained ledger. The loop is a value, which whatever runs it holds; its ledger is a process, the file's one
+writer, which several may append to and follow.
 
 ```sh
 mix test          # offline, no dependencies; Elixir 1.18 / OTP 27
@@ -82,6 +83,19 @@ process is making at once, in the middle of a reply, a tool or a sub-agent.
 ```elixir
 Cascode.new(ledger_path: path, tiers: tiers,
             hooks: [{:all, watcher}, {"PreToolUse", fn e -> if e["tool"] == "note", do: {:block, "read-only"}, else: :ok end}])
+```
+
+**A conversation** is a process, `Cascode.Session`, and any interface is a subscriber to it. It stays free to answer while
+the loop decides, sends the exchanges before a message along with it, lets a new message cut in on the one being worked
+on, and holds the calls that wait for a person's yes. What it shows of a message and its steps (`Cascode.Session.Turn`)
+is made from the ledger's lines, so it reads the same live and after a restart.
+
+```elixir
+{:ok, session} = Cascode.Session.start_link(loop: [ledger_path: path, tiers: [system2]], ask: ["note"])
+%{turns: [], asking: []} = Cascode.Session.subscribe(session)     # then {Cascode.Session, session, change}
+{:ok, id} = Cascode.Session.say(session, "Which port does the desktop use?")
+%{state: :answered, reply: reply, steps: steps} = Cascode.Session.await(session, id)
+:ok = Cascode.Session.rate(session, id, true)
 ```
 
 ## The earlier Python version

@@ -388,26 +388,22 @@ defmodule Cascode.System2Test do
     opts = [remind: fn _ -> {:ok, "tea at four"} end]
     call = {"read", %{"path" => "a.txt"}}
     {one, lines, [_, before]} = decide(ctx, [call, "It is 7421."], opts, %{"text" => "The code?", "private" => true})
-    exchange = %{"text" => "The code?", "reply" => "It is 7421.", "message" => one["seq"]}
     assert [%{"messages" => [_, _, _, _]}] = entries(lines, "run_end")
 
-    next = %{"text" => "Sure?", "earlier" => [exchange], "private" => true}
+    next = %{"text" => "Sure?", "earlier" => [one["seq"]], "private" => true}
     {_, _, [request]} = decide(ctx, ["Yes."], opts, next)
     assert List.starts_with?(request["messages"], before["messages"])
 
     assert [%{"role" => "assistant", "content" => "It is 7421."}, %{"role" => "user", "content" => "Sure?" <> _}] =
              Enum.drop(request["messages"], length(before["messages"]))
 
-    # without a number, or one that is not here, what was said is all there is; nor does a private run's work go further
-    for {e, private} <- [
-          {Map.delete(exchange, "message"), true},
-          {%{exchange | "message" => 999}, true},
-          {exchange, false}
-        ] do
-      {_, _, [request]} = decide(ctx, ["Yes."], [], %{"text" => "Sure?", "earlier" => [e], "private" => private})
+    # a number that is not a decision's is nothing, and what was private goes no further than a private run
+    said = %{"text" => "The code?", "reply" => "It is 7421."}
 
-      assert [_, %{"content" => "The code?"}, %{"content" => "It is 7421."}, %{"content" => "Sure?"}] =
-               request["messages"]
+    for {e, private, n} <- [{said, true, 2}, {said, false, 2}, {999, true, 0}, {1, true, 0}, {one["seq"], false, 0}] do
+      {_, _, [request]} = decide(ctx, ["Yes."], [], %{"text" => "Sure?", "earlier" => [e], "private" => private})
+      assert [_ | rest] = request["messages"]
+      assert length(rest) == n + 1
     end
   end
 

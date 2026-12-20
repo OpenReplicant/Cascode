@@ -12,44 +12,142 @@ defmodule Cascode.Ledger do
   nothing that was acknowledged: opened again, the ledger verifies its file and carries on from the last line. A
   torn last line (a crash in the middle of a write) was never acknowledged and is cut off. A broken chain anywhere
   else refuses to open, since appending to it would hide the break.
+
+  An open ledger is a process, the file's one writer, so any process may append to it, look up an entry (`fetch/2`) or
+  follow what is written (`follow/1`), also while a decision is being made. It ends with the process that opened it.
   """
+  use GenServer
 
   @genesis String.duplicate("0", 64)
+  # a ledger whose owner was just killed may still be closing
+  @closing 5_000
 
-  @enforce_keys [:path, :io, :seq, :prev]
-  defstruct [:path, :io, :seq, :prev]
+  @enforce_keys [:path, :pid]
+  defstruct [:path, :pid]
 
-  @type t :: %__MODULE__{}
+  @type t :: %__MODULE__{path: Path.t(), pid: pid}
 
   @doc """
   Opens a ledger file for appending, creating it if needed: cuts a torn last line, verifies the chain and carries
-  on from the last line. One writer per file; the file closes when the process that opened it exits.
+  on from the last line. A file that is open already is `{:error, :already_open}`.
   """
   @spec open(Path.t()) :: {:ok, t} | {:error, term}
   def open(path) do
-    File.mkdir_p!(Path.dirname(path))
-    cut_torn_line(path)
-    lines = read_lines(path)
-
-    with {:ok, _} <- check_chain(lines),
-         {:ok, io} <- :file.open(path, [:append, :binary, :raw]) do
-      last = List.last(lines)
-      {:ok, %__MODULE__{path: path, io: io, seq: (last && last["seq"]) || 0, prev: (last && last["hash"]) || @genesis}}
-    end
+    with {:ok, pid} <- GenServer.start_link(__MODULE__, path), do: {:ok, %__MODULE__{path: path, pid: pid}}
   end
 
   @doc "Appends an entry (a JSON-shaped map); returns its sequence number once the line is written and synced."
   @spec append(t, map) :: {:ok, pos_integer, t}
-  def append(%__MODULE__{io: io, seq: seq, prev: prev} = ledger, entry) when is_map(entry) do
-    line = %{"seq" => seq + 1, "at" => DateTime.utc_now() |> DateTime.to_iso8601(), "prev" => prev, "entry" => entry}
-    line = Map.put(line, "hash", hash(line))
-    :ok = :file.write(io, [Cascode.JSON.encode!(line), ?\n])
-    :ok = :file.datasync(io)
-    {:ok, seq + 1, %{ledger | seq: seq + 1, prev: line["hash"]}}
-  end
+  def append(%__MODULE__{pid: pid} = ledger, entry) when is_map(entry),
+    do: {:ok, GenServer.call(pid, {:append, entry}, :infinity), ledger}
+
+  @doc "Entry `seq`, or `nil`."
+  @spec fetch(t, integer) :: map | nil
+  def fetch(%__MODULE__{pid: pid}, seq), do: GenServer.call(pid, {:fetch, seq}, :infinity)
+
+  @doc "The `run_end` entry of run `run`, or `nil`."
+  @spec run_end(t, integer) :: map | nil
+  def run_end(%__MODULE__{pid: pid}, run), do: GenServer.call(pid, {:run_end, run}, :infinity)
+
+  @doc """
+  Sends the calling process every line from now on, as `{Cascode.Ledger, line}`, until it ends. What it appends itself has
+  arrived by the time `append/2` returns.
+  """
+  @spec follow(t) :: :ok
+  def follow(%__MODULE__{pid: pid}), do: GenServer.call(pid, :follow, :infinity)
 
   @doc "Closes the file."
-  def close(%__MODULE__{io: io}), do: :file.close(io)
+  def close(%__MODULE__{pid: pid}), do: GenServer.stop(pid)
+
+  ## The process
+
+  @impl true
+  def init(path) do
+    # so that it ends with its owner, however that ends
+    Process.flag(:trap_exit, true)
+    File.mkdir_p!(Path.dirname(path))
+
+    with :ok <- claim({__MODULE__, node(), Path.expand(path)}) do
+      cut_torn_line(path)
+      lines = read_lines(path)
+
+      with {:ok, seq} <- check_chain(lines), {:ok, io} <- :file.open(path, [:read, :append, :binary, :raw]) do
+        s = %{io: io, seq: seq, prev: @genesis, at: 0, lines: %{}, ends: %{}, followers: %{}}
+        {:ok, path |> sizes() |> Enum.zip(lines) |> Enum.reduce(s, fn {size, line}, s -> keep(s, line, size) end)}
+      end
+    end
+  end
+
+  defp claim(name) do
+    with :no <- :global.register_name(name, self()), pid when is_pid(pid) <- :global.whereis_name(name) do
+      ref = Process.monitor(pid)
+
+      receive do
+        {:DOWN, ^ref, _, _, _} -> claim(name)
+      after
+        @closing -> {:error, :already_open}
+      end
+    else
+      :yes -> :ok
+      :undefined -> claim(name)
+    end
+  end
+
+  @impl true
+  def handle_call({:append, entry}, _from, s) do
+    line = %{
+      "seq" => s.seq + 1,
+      "at" => DateTime.utc_now() |> DateTime.to_iso8601(),
+      "prev" => s.prev,
+      "entry" => entry
+    }
+
+    line = Map.put(line, "hash", hash(line))
+    data = Cascode.JSON.encode!(line) <> "\n"
+    :ok = :file.write(s.io, data)
+    :ok = :file.datasync(s.io)
+    for {_, pid} <- s.followers, do: send(pid, {__MODULE__, line})
+    {:reply, s.seq + 1, keep(%{s | seq: s.seq + 1}, line, byte_size(data))}
+  end
+
+  def handle_call({:fetch, seq}, _from, s), do: {:reply, entry(s, seq), s}
+  def handle_call({:run_end, run}, _from, s), do: {:reply, entry(s, s.ends[run]), s}
+
+  def handle_call(:follow, {pid, _}, s),
+    do: {:reply, :ok, put_in(s.followers[Process.monitor(pid)], pid)}
+
+  @impl true
+  def handle_info({:DOWN, ref, _, _, _}, s), do: {:noreply, %{s | followers: Map.delete(s.followers, ref)}}
+  def handle_info(_, s), do: {:noreply, s}
+
+  # entries can hold what a person wrote
+  @impl true
+  def format_status(status),
+    do: Map.new(status, fn {k, v} -> {k, if(k in [:state, :message, :log], do: :left_out, else: v)} end)
+
+  # where each line is in the file, so that none is kept in memory
+  defp keep(s, line, size) do
+    s = %{s | lines: Map.put(s.lines, line["seq"], {s.at, size}), at: s.at + size, prev: line["hash"]}
+
+    case line["entry"] do
+      %{"kind" => "run_end", "run" => run} -> put_in(s.ends[run], line["seq"])
+      _ -> s
+    end
+  end
+
+  defp entry(s, seq) do
+    with {at, size} <- s.lines[seq] do
+      {:ok, data} = :file.pread(s.io, at, size)
+      Cascode.JSON.decode!(data)["entry"]
+    end
+  end
+
+  defp sizes(path) do
+    case File.read(path) do
+      {:ok, data} -> for l <- data |> String.split("\n") |> Enum.drop(-1), do: byte_size(l) + 1
+      {:error, :enoent} -> []
+    end
+  end
 
   @doc "Every line of a ledger file, oldest first (keys as strings)."
   @spec read(Path.t()) :: [map]

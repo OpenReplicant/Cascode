@@ -14,7 +14,8 @@ defmodule Cascode.Tier.System2 do
   tier learns from a candidate; `Cascode.teach/4` is how an answer reaches them. A run that fails, passes a cap or ends
   without a listed action abstains; `by` holds the same, with the `reason`.
 
-  An input of `"text"` and `"earlier"`, the exchanges before it (`[%{"text" => ..., "reply" => ...}]`, oldest first), goes to
+  An input of `"text"` and `"earlier"`, the exchanges before it, oldest first, each `%{"text" => ..., "reply" => ...}` or the
+  number of its decision in this loop's ledger (the model then gets it as it had it, its calls included), goes to
   the model as the conversation it is, when there are no `:actions` and the loop is Cascode's own. Any other input is one
   message: its `"text"` when it has nothing else, or the whole of it as JSON.
 
@@ -164,37 +165,37 @@ defmodule Cascode.Tier.System2 do
          ledger
        )
        when map_size(input) == 2 and is_binary(text) do
-    if Enum.all?(earlier, &match?(%{"text" => t, "reply" => r} when is_binary(t) and is_binary(r), &1)),
+    if Enum.all?(earlier, &exchange?/1),
       do: {text, exchanges(earlier, opts, ledger)},
       else: {Cascode.JSON.encode!(input), []}
   end
 
   defp task(input, _opts, _ledger), do: {Cascode.JSON.encode!(input), []}
 
-  # one whose decision is in this ledger goes as the model had it, with what it looked up; the server has read that already.
-  # What a private run held stays out of one that is not
+  defp exchange?(%{"text" => text, "reply" => reply}), do: is_binary(text) and is_binary(reply)
+  defp exchange?(seq), do: is_integer(seq)
+
+  # one given by its number goes as the model had it, with what it looked up; the server has read that already. What was
+  # private stays out of a run that is not
   defp exchanges(earlier, opts, ledger) do
-    numbers = for %{"message" => seq} <- earlier, do: seq
-
-    entries = if numbers == [], do: [], else: Ledger.read(ledger.path)
-
-    runs =
-      for %{"seq" => n, "entry" => %{"kind" => "decision", "by" => %{"run" => run}}} <- entries,
-          n in numbers,
-          do: {run, n}
-
-    runs = Map.new(runs)
-    private = for %{"seq" => run, "entry" => %{"kind" => "run", "private" => true}} <- entries, do: run
-
-    had =
-      for %{"entry" => %{"kind" => "run_end", "run" => run, "messages" => messages}} <- entries,
-          is_map_key(runs, run),
-          opts.private or run not in private,
-          into: %{},
-          do: {runs[run], messages}
-
-    Enum.flat_map(earlier, &(had[&1["message"]] || [said("user", &1["text"]), said("assistant", &1["reply"])]))
+    Enum.flat_map(earlier, fn
+      %{"text" => text, "reply" => reply} -> [said("user", text), said("assistant", reply)]
+      seq -> ledger |> Ledger.fetch(seq) |> exchange(opts, ledger)
+    end)
   end
+
+  defp exchange(%{"kind" => "decision", "input" => %{"text" => text} = input} = decision, opts, ledger) do
+    by = decision["by"] || %{}
+    run = by["run"]
+
+    cond do
+      not opts.private and Recipes.private?(input, opts.unmarked) -> []
+      messages = run && (Ledger.run_end(ledger, run) || %{})["messages"] -> messages
+      true -> [said("user", text), said("assistant", by["text"] || "(no answer: #{by["reason"] || "none"})")]
+    end
+  end
+
+  defp exchange(_, _opts, _ledger), do: []
 
   defp said(role, text), do: %{"role" => role, "content" => text}
 
