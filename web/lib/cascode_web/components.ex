@@ -64,12 +64,16 @@ defmodule CascodeWeb.Components do
     ~H"""
     <ol class={["steps", @detail && "tree"]}>
       <li :for={s <- @items} class={s.state}>
-        <span :if={@detail} class="kind">{s.kind}</span>
+        <span :if={@detail and to_string(s.kind) != s.name} class="kind">{s.kind}</span>
         <span class="what">{s.name}</span>
         <code :if={s.with}>{s.with}</code>
         <span :if={@detail} class="meta">{s.state}{meta(s)}</span>
+        <button :if={@detail} type="button" phx-click="entry" phx-value-seq={s.id}>
+          {if @entries[s.id], do: "Hide entry", else: "Whole entry"}
+        </button>
         <progress :if={@detail and is_integer(s.ms)} value={s.ms} max={@total} aria-label="share of the time">{s.ms}</progress>
-        <pre :if={s.out && (@results or s.state == :failed)}>{s.out}</pre>
+        <pre :if={@entries[s.id]} class="entry">{@entries[s.id]}</pre>
+        <pre :if={s.out not in [nil, ""] and (@results or s.state == :failed)}>{s.out}</pre>
         <.steps
           :if={s.kind == :agent and s.child}
           steps={@steps}
@@ -79,10 +83,6 @@ defmodule CascodeWeb.Components do
           total={@total}
           entries={@entries}
         />
-        <button :if={@detail} type="button" phx-click="entry" phx-value-seq={s.id}>
-          {if @entries[s.id], do: "Hide entry", else: "Whole entry"}
-        </button>
-        <pre :if={@entries[s.id]} class="entry">{@entries[s.id]}</pre>
       </li>
     </ol>
     """
