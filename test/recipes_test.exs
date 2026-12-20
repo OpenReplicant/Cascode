@@ -30,7 +30,18 @@ defmodule Cascode.RecipesTest do
   defp decide(ctx, replies, opts, input) do
     {gateway, requests} = StubGateway.start(replies, ctx.backend)
     keys = [api_key: "any-key", private_key: "local-key"]
-    base = [gateway: gateway, recipes: @table, workspace: ctx.dir, folder: ctx.dir, backend: {ctx.backend, []}] ++ keys
+    helper = %{"helper" => [class: "quick answer"]}
+
+    base =
+      [
+        gateway: gateway,
+        recipes: @table,
+        workspace: ctx.dir,
+        delegates: helper,
+        folder: ctx.dir,
+        backend: {ctx.backend, []}
+      ] ++ keys
+
     {:ok, loop} = Cascode.new(ledger_path: ctx.path, tiers: [{ExactCache, []}, {System2, Keyword.merge(base, opts)}])
     {decision, loop} = Cascode.decide(loop, Map.merge(%{"text" => "What is the code?"}, input))
     Cascode.close(loop)
@@ -98,7 +109,7 @@ defmodule Cascode.RecipesTest do
     {decision, entries, [request]} = decide(ctx, ["Done."], [], open)
     assert sent([request]) == [{"nim/big", "Bearer any-key"}]
     assert request["temperature"] == 0
-    assert tools(request) == ["ledger"]
+    assert tools(request) == ["delegate", "ledger"]
     refute JSON.encode!(request["messages"]) =~ "private"
 
     assert %{"class" => "coding", "profile" => "best quality", "model" => "nim/big", "private" => false} = hd(entries)

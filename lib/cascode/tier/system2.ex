@@ -121,6 +121,10 @@ defmodule Cascode.Tier.System2 do
         Run.answer(from, seq)
         serve(pid, ref, ledger, if(entry["kind"] == "run_end", do: [entry | ends], else: ends))
 
+      {:cascode, :interrupt} ->
+        send(pid, :interrupt)
+        serve(pid, ref, ledger, ends)
+
       {:DOWN, ^ref, _, _, {:ran, result}} ->
         {result, ends, ledger}
 

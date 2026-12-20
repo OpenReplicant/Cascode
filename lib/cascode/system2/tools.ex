@@ -4,7 +4,7 @@ defmodule Cascode.System2.Tools do
 
   | Tool | What it does |
   | --- | --- |
-  | `read` | a file or folder of the workspace, read-only; `skills/...` is the skills folder |
+  | `read` | a file or folder of the workspace, or the lines that hold a text, read-only; `skills/...` is the skills folder |
   | `recall`, `note` | memory, when the loop is given functions for them (`Cascode.System2.Cognee`) |
   | `delegate` | one sub-agent with a brief, in a run of its own; its report comes back |
   | `ledger` | past decisions, and the full text of any step |
@@ -26,6 +26,9 @@ defmodule Cascode.System2.Tools do
 
   @shown ~w(decision run step candidate gap)
 
+  @doc "The names among `wanted` that nothing is behind in a run's options."
+  def missing(wanted, opts), do: wanted -- for({name, _, _, _} <- specs(%{opts | tools: nil}), do: name)
+
   @doc "The advertised tools, as MCP lists them."
   def list(cfg) do
     for {name, description, properties, required} <- specs(cfg) do
@@ -39,9 +42,15 @@ defmodule Cascode.System2.Tools do
 
     [
       (cfg.workspace || cfg.skills) &&
-        {"read", "Read a file, or list a folder, in the workspace. Read-only.",
-         %{"path" => string("such as notes/plan.md, or . for the workspace"), "start" => integer("first line, from 1")},
-         ["path"]},
+        {"read",
+         "Read a file, or list a folder, in the workspace. A long file comes in pages. With find, get only the lines " <>
+           "that hold that text, from the file or from every file under the folder, and the files it is in the name of. " <>
+           "Read-only.",
+         %{
+           "path" => string("such as notes/plan.md, or . for the workspace"),
+           "start" => integer("first line, from 1"),
+           "find" => string("text to look for, such as a name or a number; capitals do not matter")
+         }, ["path"]},
       cfg.recall && {"recall", "Search memory for what is known about something.", %{"query" => string()}, ["query"]},
       cfg.note && {"note", "Write one fact to memory.", %{"text" => string()}, ["text"]},
       cfg.delegates != %{} &&
@@ -137,7 +146,12 @@ defmodule Cascode.System2.Tools do
   end
 
   defp run("read", %{"path" => path} = args, cfg, _ask) when is_binary(path) do
-    with {:ok, file} <- locate(path, cfg), do: read(file, path, max(args["start"] || 1, 1))
+    with {:ok, file} <- locate(path, cfg) do
+      case args["find"] do
+        text when text in [nil, ""] -> read(file, path, max(args["start"] || 1, 1), cfg.result_chars)
+        text when is_binary(text) -> find(file, path, text, cfg)
+      end
+    end
   end
 
   defp run("recall", %{"query" => q}, %{recall: f}, _ask) when is_function(f) and is_binary(q), do: f.(q)
@@ -302,7 +316,7 @@ defmodule Cascode.System2.Tools do
     parts |> Enum.scan(root, &Path.join(&2, &1)) |> Enum.any?(&match?({:ok, %{type: :symlink}}, File.lstat(&1)))
   end
 
-  defp read(file, path, start) do
+  defp read(file, path, start, max) do
     case File.stat(file) do
       {:ok, %{type: :directory}} ->
         names = for n <- file |> File.ls!() |> Enum.sort(), do: if(File.dir?(Path.join(file, n)), do: n <> "/", else: n)
@@ -310,14 +324,79 @@ defmodule Cascode.System2.Tools do
 
       {:ok, %{type: :regular, size: size}} when size <= 5_000_000 ->
         lines = file |> File.read!() |> String.split("\n")
-        text = lines |> Enum.drop(start - 1) |> Enum.join("\n")
-        {:ok, if(start > 1, do: "(from line #{start} of #{length(lines)})\n" <> text, else: text)}
+        {:ok, page(Enum.drop(lines, start - 1), start, length(lines), max)}
 
       {:ok, %{type: :regular, size: size}} ->
         {:error, "#{path} is too large to read (#{size} bytes)."}
 
       _ ->
         {:error, "There is no file #{path}."}
+    end
+  end
+
+  # whole lines, as many as fit; at least one, which is cut like any long result. What is left out is said first
+  defp page(lines, start, total, max) do
+    fit =
+      lines
+      |> Enum.scan(0, &(String.length(&1) + 1 + &2))
+      |> Enum.take_while(&(&1 <= max - 100))
+      |> length()
+      |> max(1)
+
+    text = lines |> Enum.take(fit) |> Enum.join("\n")
+    stop = start + fit - 1
+
+    cond do
+      start > total -> "(the file has only #{total} lines)"
+      start == 1 and stop >= total -> text
+      stop >= total -> "(lines #{start} to #{total}, the last)\n" <> text
+      true -> "(lines #{start} to #{stop} of #{total}; for more, start at #{stop + 1})\n" <> text
+    end
+  end
+
+  @named 20
+  @found 40
+  @line 1000
+  defp find(file, path, text, cfg) do
+    with {:ok, _} <- File.stat(file) do
+      text = String.downcase(text)
+      files = file |> under(path, cfg) |> Enum.to_list()
+      named = for {_, p} <- files, p != path, String.contains?(String.downcase(Path.basename(p)), text), do: p
+      found = files |> Stream.flat_map(&matches(&1, text)) |> Enum.take(@found + 1)
+      more = if length(found) > @found, do: ["[more lines hold it; look for something rarer]"], else: []
+      all = Enum.take(named, @named) ++ Enum.take(found, @found) ++ more
+      {:ok, if(all == [], do: "Nothing in #{path} holds it.", else: Enum.join(all, "\n"))}
+    else
+      _ -> {:error, "There is no file #{path}."}
+    end
+  end
+
+  # the files at or under a path that `read` would read, each with the path to ask for it by
+  defp under(file, path, cfg) do
+    case File.lstat(file) do
+      {:ok, %{type: :directory}} ->
+        file
+        |> File.ls!()
+        |> Enum.sort()
+        |> Enum.reject(fn n -> Enum.any?(cfg.denied, &String.starts_with?(n, &1)) end)
+        |> Stream.flat_map(&under(Path.join(file, &1), if(path == ".", do: &1, else: Path.join(path, &1)), cfg))
+
+      {:ok, %{type: :regular, size: size}} when size <= 5_000_000 ->
+        [{file, path}]
+
+      _ ->
+        []
+    end
+  end
+
+  defp matches({file, path}, text) do
+    with {:ok, all} <- File.read(file), true <- String.valid?(all) do
+      for {line, n} <- all |> String.split("\n") |> Enum.with_index(1), String.contains?(String.downcase(line), text) do
+        line = if String.length(line) > @line, do: String.slice(line, 0, @line) <> " [cut]", else: line
+        "#{path}:#{n}: #{line}"
+      end
+    else
+      _ -> []
     end
   end
 

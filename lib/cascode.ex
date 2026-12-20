@@ -169,6 +169,18 @@ defmodule Cascode do
     {:ok, %{loop | ledger: ledger}}
   end
 
+  @doc """
+  Interrupts the decision that the process `pid` is making: its System 2 run ends at once, in the middle of a reply or a
+  tool, with the reason `"interrupted"`, so the tier abstains and `decide/2` returns. What the run had done stays in the
+  ledger. The other tiers are too quick to interrupt. A process that is not deciding gets the message
+  `{:cascode, :interrupt}`, which it must drop, as a GenServer does, or its next run ends with it.
+  """
+  @spec interrupt(pid) :: :ok
+  def interrupt(pid) when is_pid(pid) do
+    send(pid, {:cascode, :interrupt})
+    :ok
+  end
+
   @doc "Closes the loop's ledger."
   def close(%__MODULE__{ledger: ledger}), do: Ledger.close(ledger)
 end
