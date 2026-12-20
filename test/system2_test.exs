@@ -219,11 +219,12 @@ defmodule Cascode.System2Test do
       ask.("docs/a.md", "PORT"),
       ask.("many.txt", "same"),
       ask.(".", "zebra"),
-      ask.("no", "x")
+      ask.("no", "x"),
+      {"cascode_read", %{"find" => "8090"}}
     ]
 
     {_, lines, _} = decide(ctx, replies ++ ["Done."], [])
-    [folder, file, many, none, missing] = steps(lines, "tool")
+    [folder, file, many, none, missing, anywhere] = steps(lines, "tool")
 
     assert ["docs/port.txt (by its name)", "docs/a.md-1- one", "docs/a.md:2: The Port is 8090" | long] =
              String.split(folder["result"], "\n")
@@ -235,6 +236,7 @@ defmodule Cascode.System2Test do
     assert length(String.split(many["result"], "\n")) < 45
     assert none["result"] == "Nothing in . holds it."
     assert %{"ok" => false, "result" => "There is no file no."} = missing
+    assert anywhere["result"] =~ "docs/a.md:2: The Port is 8090"
   end
 
   test "a long file comes in pages of whole lines", ctx do

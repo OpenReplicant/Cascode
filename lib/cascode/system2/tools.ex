@@ -58,7 +58,7 @@ defmodule Cascode.System2.Tools do
          "Read a file, or list a folder, in the workspace. A long file comes in pages. With find, search the file or " <>
            "every file under the folder instead: get the places that hold most of the words, the best first. Read-only.",
          %{
-           "path" => string("such as notes/plan.md, or . for the workspace"),
+           "path" => string("such as notes/plan.md, or . for the workspace (with find, . if none is given)"),
            "start" => integer("first line, from 1"),
            "find" => string("a few words the answer would hold, such as: desktop port default")
          }, ["path"]},
@@ -172,6 +172,11 @@ defmodule Cascode.System2.Tools do
         {:error, "#{as} was refused: #{reason}"}
     end
   end
+
+  # a search without a path searches everything: models leave it out
+  defp run("read", %{"find" => text} = args, cfg, ask)
+       when is_binary(text) and text != "" and not is_map_key(args, "path"),
+       do: run("read", Map.put(args, "path", "."), cfg, ask)
 
   defp run("read", %{"path" => path} = args, cfg, _ask) when is_binary(path) do
     with {:ok, file} <- locate(path, cfg) do
