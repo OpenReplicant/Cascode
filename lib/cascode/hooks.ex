@@ -12,6 +12,7 @@ defmodule Cascode.Hooks do
   | `PreTier` * | a tier is about to be asked; for `system2` this is the escalation | `input`, `tier` |
   | `PostTier` | it has answered or abstained | `input`, `tier`, `action` (`nil`: it abstained), `confidence`, `by` |
   | `PostDecision` | the decision is in the ledger | the ledger's entry and its `seq` |
+  | `PostOutcome` | what came of a decision is in the ledger | `decision` (its `seq`), `outcome` |
   | `SessionStart` *, `SubagentStart` * | a run of System 2, or of a sub-agent, starts | the `run` entry and its `run` number |
   | `PreModelCall` * | a request is about to leave, as it will be sent | `run`, `request` |
   | `PostModelCall` | the reply is in | `run`, the reply |
@@ -40,7 +41,7 @@ defmodule Cascode.Hooks do
   """
 
   @guarded ~w(UserPromptSubmit PreTier SessionStart SubagentStart PreModelCall PreToolUse)
-  @watched ~w(PostTier PostDecision PostModelCall PostToolUse PostToolUseFailure SessionEnd SubagentStop)
+  @watched ~w(PostTier PostDecision PostOutcome PostModelCall PostToolUse PostToolUseFailure SessionEnd SubagentStop)
 
   @type t :: [{String.t() | :all, pid | (map -> :ok | {:block, String.t()})}]
 

@@ -43,6 +43,9 @@ defmodule Cascode.Tier.System2 do
   - `:outcomes` (default `false`): whether the `ledger` tool shows how past decisions came out and what was taught. On,
     System 2 can learn from them, and can copy a graded answer, so leave it off in anything that measures it;
   - `:recall` and `:note`, functions of one string returning `{:ok, text}` or `{:error, text}`;
+  - `:remind`, a function like `:recall`, asked with the input's `"text"` (a sub-agent's: its brief) before the model's
+    first turn. What it returns goes with the task, as a `recall` step in the ledger; `{:ok, ""}` adds nothing. It needs a
+    backend that is a loop in Elixir, and `:recall` in `:open` covers it too;
   - `:delegates`, `%{"researcher" => [description: "...", ...]}`, each with any option of this
     part; the model, the backend, `:open` and `:outcomes` are this tier's unless given;
   - `:catalog`, the tools behind `find_tools`: `%{name:, description:, parameters:, example:, for:, run:}`, where `run`

@@ -51,8 +51,9 @@ Each decision is one run, in an empty folder with a home of its own, so nothing 
 reaches the model and the tools only through Cascode, which counts every model call against the run's caps (steps,
 tokens, time), keeps the gateway's key to itself, and writes each reply and tool call to the ledger. The tools are
 `read` (a file, a folder, or the lines that hold a text), `recall`, `note`, `delegate`, `ledger` and `file_gap`, as far as
-they are configured; any other tool is found
-with `find_tools` and called with `use_tool`. The context manager keeps the start of each request unchanged, so the
+they are configured; any other tool is found with `find_tools` and called with `use_tool`. With `remind`, what memory holds
+on a message is looked up as it arrives, without the model's asking; `Cascode.System2.Cognee` has it, and the hooks that
+remember each answer once the loop is idle, less those said to be bad. The context manager keeps the start of each request unchanged, so the
 model server's prompt cache is reused, and shortens old tool results to a pointer into the ledger. An answer is also
 recorded as a `candidate`, from which no tier learns until `Cascode.teach/4` is called. The options are in
 `Cascode.Tier.System2`; the decision's `by` says what it took (steps, tokens, cost and time, sub-agents included) or, when

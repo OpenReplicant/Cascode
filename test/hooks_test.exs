@@ -140,6 +140,14 @@ defmodule Cascode.HooksTest do
     end
   end
 
+  test "what came of a decision is told", ctx do
+    {:ok, loop} = Cascode.new(ledger_path: ctx.path, hooks: [{"PostOutcome", self()}])
+    {decision, loop} = Cascode.decide(loop, %{"text" => "hi"})
+    {:ok, loop} = Cascode.outcome(loop, decision["seq"], %{"result" => "good"})
+    Cascode.close(loop)
+    assert [%{"event" => "PostOutcome", "decision" => 1, "outcome" => %{"result" => "good"}}] = seen()
+  end
+
   defmodule Plain do
     @behaviour Cascode.Tier
     def init(test, _entries), do: {:ok, test}

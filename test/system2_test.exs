@@ -362,6 +362,97 @@ defmodule Cascode.System2Test do
     assert form =~ ~s(name="raw_data"\r\n\r\nno milk\r\n)
   end
 
+  test "what memory holds on a message goes with it, as a step of the run, and nothing does when it holds nothing",
+       ctx do
+    test = self()
+    remind = fn said -> fn query -> send(test, {:asked, query}) && said end end
+    ctx = %{ctx | backend: Loop}
+    input = %{"text" => "Which port?", "earlier" => "hello"}
+
+    {_, lines, [first]} = decide(ctx, ["8110."], [remind: remind.({:ok, "The port is 8110."})], input)
+    assert_received {:asked, "Which port?"}
+    assert [%{"role" => "system"} = system, %{"role" => "user", "content" => task}] = first["messages"]
+    refute system["content"] =~ "8110"
+    assert task =~ ~r/hello.*From memory.*\nThe port is 8110\.\n\[ledger \d+\]\z/s
+    # the model has no tool of that name from it
+    refute "recall" in for(t <- first["tools"], do: t["function"]["name"])
+    assert [%{"tool" => "recall", "result" => "The port is 8110."}, %{"step" => "model"}] = entries(lines, "step")
+
+    for said <- [{:ok, ""}, {:error, "Memory did not answer"}] do
+      File.rm!(ctx.path)
+      {decision, _, [first]} = decide(ctx, ["Done."], [remind: remind.(said)], %{"text" => "x"})
+      assert decision["by"]["text"] == "Done."
+      assert List.last(first["messages"])["content"] == "x"
+    end
+
+    # a task that is not private gets nothing from memory, unless memory is open
+    File.rm!(ctx.path)
+    opts = [remind: remind.({:ok, "a secret"}), local: ["local-llm"]]
+    {_, _, [first]} = decide(ctx, ["Done."], opts, %{"text" => "x", "private" => false})
+    assert List.last(first["messages"])["content"] == "x"
+
+    assert_raise ArgumentError, ~r/:remind needs/, fn ->
+      decide(%{ctx | backend: OpenCode}, [], remind: remind.({:ok, ""}))
+    end
+  end
+
+  test "a memory that was never written to holds nothing; another failure is one" do
+    test = self()
+
+    {_, port} =
+      HTTP.serve(fn request, socket ->
+        send(test, JSON.decode!(request.body))
+        why = if request.body =~ "gone", do: "no such user", else: "Dataset(s) not found [DatasetNotFoundError]"
+        HTTP.respond(socket, 404, [], why)
+      end)
+
+    memory = [url: "http://127.0.0.1:#{port}", dataset: "main"]
+    assert Cognee.recall(memory).("tea") == {:ok, "Nothing in memory about that."}
+    assert_received %{"top_k" => 8}
+    assert Cognee.remind(memory).("tea") == {:ok, ""}
+    assert_received %{"search_type" => "CHUNKS", "top_k" => 3}
+    assert {:error, "Memory answered 404: no such user"} = Cognee.remind(memory).("gone")
+  end
+
+  test "answers are remembered once the loop is idle, less those said to be bad, and again when that failed", ctx do
+    test = self()
+    {:ok, down} = Agent.start_link(fn -> 1 end)
+
+    {_, port} =
+      HTTP.serve(fn request, socket ->
+        failing = Agent.get_and_update(down, &{&1 > 0, &1 - 1})
+        send(test, {:sent, failing, request.body})
+        HTTP.respond(socket, if(failing, do: 503, else: 200), [], "{}")
+      end)
+
+    hooks = Cognee.keep(url: "http://127.0.0.1:#{port}", dataset: "main", idle: 100, person: "Pat")
+    {:ok, loop} = Cascode.new(ledger_path: ctx.path, hooks: hooks)
+    [{_, pid} | _] = hooks
+
+    for {seq, asked, answer, action} <- [
+          {1, "Port?", "8110.", "reply"},
+          {2, "Sky?", "Green.", "reply"},
+          {3, "Hm", nil, nil}
+        ] do
+      by = if answer, do: %{"text" => answer}, else: %{"reason" => "interrupted"}
+      input = %{"text" => asked}
+
+      send(
+        pid,
+        {:cascode, %{"event" => "PostDecision", "seq" => seq, "input" => input, "action" => action, "by" => by}}
+      )
+    end
+
+    {:ok, loop} = Cascode.outcome(loop, 1, %{"result" => "good"})
+    {:ok, loop} = Cascode.outcome(loop, 2, %{"result" => "bad"})
+    assert_receive {:sent, true, _}, 2000
+    assert_receive {:sent, false, form}, 2000
+    assert form =~ ~r/On [-0-9]{10} [0-9:]{5} UTC Pat wrote: Port\?\nThe assistant answered: 8110\./
+    for no <- ["Green", "Hm", "good", "interrupted"], do: refute(form =~ no)
+    Cascode.close(loop)
+    refute_receive {:sent, _, _}, 300
+  end
+
   test "an interrupted run ends at once, in a reply, a tool or a sub-agent, and the next one is whole", ctx do
     test = self()
     soon = fn _ -> spawn(fn -> Process.sleep(50) && Cascode.interrupt(test) end) && :ok end
