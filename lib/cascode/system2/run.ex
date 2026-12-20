@@ -79,6 +79,8 @@ defmodule Cascode.System2.Run do
                       (elem(message, 0) in [:tcp, :tcp_closed, :tcp_error] and elem(message, 1) == port))
 
   @reminder_chars 4000
+  # so many calls in a row of tools that are not its own end a run: a small model goes on with them until its turns are used
+  @strays 3
   @changes_time 60_000
   @closed "the agent closed the connection"
 
@@ -285,6 +287,7 @@ defmodule Cascode.System2.Run do
       tools: nil,
       deadline: run.deadline,
       steps: 0,
+      strays: 0,
       tokens: 0,
       cost: Recipes.cost(opts, 0, 0),
       open: 0,
@@ -881,13 +884,21 @@ defmodule Cascode.System2.Run do
   end
 
   # a tool's own entry (a gap, a sub-agent's run) says its kind; any other is a step
-  defp answer_ask({:record, entry}, st), do: {{:ok, st.record.(entry)}, st}
+  defp answer_ask({:record, entry}, st), do: {{:ok, st.record.(entry)}, stray(st, entry)}
 
   # loaded during turn n, for the calls that turn n + 1 makes
   defp answer_ask({:load, names}, st),
     do: {:ok, %{st | loaded: Map.merge(st.loaded, Map.new(names, &{&1, st.steps + 1}))}}
 
   defp answer_ask({:loaded?, name}, st), do: {{:ok, st.loaded[name] == st.steps}, st}
+
+  defp stray(%{opts: %{tools: [_ | _] = own}} = st, %{"step" => "tool", "tool" => tool, "ok" => ok?}),
+    do: %{st | strays: if(ok? or tool in own, do: 0, else: st.strays + 1)}
+
+  defp stray(st, _entry), do: st
+
+  defp turn(_request, %{strays: @strays} = st),
+    do: {:stop, "it called tools that are not its own, #{@strays} times in a row", st}
 
   defp turn(request, before) do
     st = %{before | steps: before.steps + 1, open: before.open + 1}

@@ -23,7 +23,7 @@ defmodule Cascode.System2.Tools do
   """
 
   alias Cascode.{Hooks, JSON, Ledger}
-  alias Cascode.System2.Recipes
+  alias Cascode.System2.{Find, Recipes}
 
   @shown ~w(decision run step candidate gap)
 
@@ -55,13 +55,12 @@ defmodule Cascode.System2.Tools do
     [
       (cfg.workspace || cfg.skills) &&
         {"read",
-         "Read a file, or list a folder, in the workspace. A long file comes in pages. With find, get only the lines " <>
-           "that hold that text, from the file or from every file under the folder, and the files it is in the name of. " <>
-           "Read-only.",
+         "Read a file, or list a folder, in the workspace. A long file comes in pages. With find, search the file or " <>
+           "every file under the folder instead: get the places that hold most of the words, the best first. Read-only.",
          %{
            "path" => string("such as notes/plan.md, or . for the workspace"),
            "start" => integer("first line, from 1"),
-           "find" => string("text to look for, such as a name or a number; capitals do not matter")
+           "find" => string("a few words the answer would hold, such as: desktop port default")
          }, ["path"]},
       cfg.recall && {"recall", "Search memory for what is known about something.", %{"query" => string()}, ["query"]},
       cfg.note && {"note", "Write one fact to memory.", %{"text" => string()}, ["text"]},
@@ -396,20 +395,13 @@ defmodule Cascode.System2.Tools do
     end
   end
 
-  @named 20
-  @found 40
-  @line 1000
   defp find(file, path, text, cfg) do
     with {:ok, _} <- File.stat(file) do
-      # over a whole file first, so that only the few that hold it are taken line by line
-      like = Regex.compile!(Regex.escape(text), "iu")
-      text = String.downcase(text)
-      files = file |> under(path, cfg) |> Enum.to_list()
-      named = for {_, p} <- files, p != path, String.contains?(String.downcase(Path.basename(p)), text), do: p
-      found = files |> Stream.flat_map(&matches(&1, text, like)) |> Enum.take(@found + 1)
-      more = if length(found) > @found, do: ["[more lines hold it; look for something rarer]"], else: []
-      all = Enum.take(named, @named) ++ Enum.take(found, @found) ++ more
-      {:ok, if(all == [], do: "Nothing in #{path} holds it.", else: Enum.join(all, "\n"))}
+      case file |> under(path, cfg) |> Enum.to_list() |> Find.search(text, cfg.result_chars) do
+        nil -> {:ok, "Nothing in #{path} holds it."}
+        :none -> {:error, "Give find a word to look for."}
+        found -> {:ok, found}
+      end
     else
       _ -> {:error, "There is no file #{path}."}
     end
@@ -430,17 +422,6 @@ defmodule Cascode.System2.Tools do
 
       _ ->
         []
-    end
-  end
-
-  defp matches({file, path}, text, like) do
-    with {:ok, all} <- File.read(file), true <- String.valid?(all), true <- Regex.match?(like, all) do
-      for {line, n} <- all |> String.split("\n") |> Enum.with_index(1), String.contains?(String.downcase(line), text) do
-        line = if String.length(line) > @line, do: String.slice(line, 0, @line) <> " [cut]", else: line
-        "#{path}:#{n}: #{line}"
-      end
-    else
-      _ -> []
     end
   end
 
