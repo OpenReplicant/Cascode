@@ -1,8 +1,8 @@
 defmodule Cascode.RecipesTest do
   # recipes, profiles and the privacy limit: what reaches the gateway, seen from the gateway
-  use ExUnit.Case, async: true
+  use ExUnit.Case, async: true, parameterize: [%{backend: Cascode.System2.Loop}, %{backend: Cascode.StubBackend}]
 
-  alias Cascode.{JSON, Ledger, StubBackend, StubGateway}
+  alias Cascode.{JSON, Ledger, StubGateway}
   alias Cascode.System2.Recipes
   alias Cascode.Tier.{ExactCache, System2}
 
@@ -28,9 +28,9 @@ defmodule Cascode.RecipesTest do
   end
 
   defp decide(ctx, replies, opts, input) do
-    {gateway, requests} = StubGateway.start(replies)
+    {gateway, requests} = StubGateway.start(replies, ctx.backend)
     keys = [api_key: "any-key", private_key: "local-key"]
-    base = [gateway: gateway, recipes: @table, workspace: ctx.dir, folder: ctx.dir, backend: {StubBackend, []}] ++ keys
+    base = [gateway: gateway, recipes: @table, workspace: ctx.dir, folder: ctx.dir, backend: {ctx.backend, []}] ++ keys
     {:ok, loop} = Cascode.new(ledger_path: ctx.path, tiers: [{ExactCache, []}, {System2, Keyword.merge(base, opts)}])
     {decision, loop} = Cascode.decide(loop, Map.merge(%{"text" => "What is the code?"}, input))
     Cascode.close(loop)

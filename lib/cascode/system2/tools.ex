@@ -21,7 +21,7 @@ defmodule Cascode.System2.Tools do
   default no label reaches a decision. In a task that is not private, it shows nothing that came from a private one.
   """
 
-  alias Cascode.{JSON, Ledger}
+  alias Cascode.{Hooks, JSON, Ledger}
   alias Cascode.System2.Recipes
 
   @shown ~w(decision run step candidate gap)
@@ -108,7 +108,7 @@ defmodule Cascode.System2.Tools do
     {status, text} =
       try do
         if Enum.any?(specs(cfg), &(elem(&1, 0) == name)),
-          do: run(name, args, cfg, ask),
+          do: allowed(name, args, cfg, ask),
           else: {:error, guard(name, cfg)}
       rescue
         e -> {:error, "#{name} failed: #{Exception.message(e)}"}
@@ -120,7 +120,20 @@ defmodule Cascode.System2.Tools do
     {:ok, seq} =
       ask.({:record, %{"step" => "tool", "tool" => name, "arguments" => args, "ok" => ok?, "result" => text}})
 
+    about = %{"run" => cfg.run, "tool" => name, "arguments" => args, "result" => text, "ledger" => seq}
+    Hooks.tell(cfg.hooks, if(ok?, do: "PostToolUse", else: "PostToolUseFailure"), about)
     {ok?, cut(text, 0, cfg.result_chars) <> "\n[ledger #{seq}]"}
+  end
+
+  defp allowed(name, args, cfg, ask) do
+    case Hooks.guard(cfg.hooks, "PreToolUse", %{"run" => cfg.run, "tool" => name, "arguments" => args}) do
+      :ok ->
+        run(name, args, cfg, ask)
+
+      {:block, reason} ->
+        ask.({:record, Map.put(Hooks.blocked("PreToolUse", reason), "tool", name)})
+        {:error, "#{name} was refused: #{reason}"}
+    end
   end
 
   defp run("read", %{"path" => path} = args, cfg, _ask) when is_binary(path) do

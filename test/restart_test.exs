@@ -24,8 +24,11 @@ defmodule Cascode.RestartTest do
         end)
       end)
 
-    first = for _ <- 1..50, do: assert_receive({:acked, seq, d}, 2_000) && {seq, d}
+    # every entry is synced to disk, so how long fifty take is the disk's business
+    first = for _ <- 1..50, do: assert_receive({:acked, seq, d}, 30_000) && {seq, d}
+    ref = Process.monitor(runner)
     Process.exit(runner, :kill)
+    assert_receive {:DOWN, ^ref, _, _, :killed}, 30_000
     acked = collect(first)
     {last_seq, _} = Enum.max_by(acked, &elem(&1, 0))
 
@@ -45,7 +48,7 @@ defmodule Cascode.RestartTest do
     receive do
       {:acked, seq, d} -> collect([{seq, d} | acc])
     after
-      100 -> acc
+      0 -> acc
     end
   end
 

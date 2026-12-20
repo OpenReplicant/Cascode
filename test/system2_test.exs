@@ -1,9 +1,10 @@
 defmodule Cascode.System2Test do
-  # the System 2 tier against a scripted agent and a scripted model, both on 127.0.0.1
-  use ExUnit.Case, async: true
+  # the System 2 tier against a scripted model on 127.0.0.1, with each kind of backend: the loop in Elixir, and a scripted
+  # agent over ACP, which a test that gives a `mode` always uses
+  use ExUnit.Case, async: true, parameterize: [%{backend: Cascode.System2.Loop}, %{backend: Cascode.StubBackend}]
 
   alias Cascode.{HTTP, JSON, Ledger, StubBackend, StubGateway}
-  alias Cascode.System2.{Cognee, OpenCode}
+  alias Cascode.System2.{Cognee, Loop, OpenCode}
   alias Cascode.Tier.{ExactCache, System2}
 
   setup do
@@ -16,8 +17,9 @@ defmodule Cascode.System2Test do
 
   # decides one input with the given model replies; returns the decision, the ledger's entries and the requests
   defp decide(ctx, replies, opts, input \\ %{"text" => "What is the code in a.txt?"}) do
-    {gateway, requests} = StubGateway.start(replies)
+    {gateway, requests} = StubGateway.start(replies, ctx.backend)
     {mode, opts} = Keyword.pop(opts, :mode)
+    backend = if mode, do: {StubBackend, mode: mode}, else: {ctx.backend, []}
 
     base = [
       gateway: gateway,
@@ -26,7 +28,7 @@ defmodule Cascode.System2Test do
       private_key: "local-key",
       local: ["m"],
       workspace: ctx.files,
-      backend: {StubBackend, mode: mode}
+      backend: backend
     ]
 
     {:ok, loop} = Cascode.new(ledger_path: ctx.path, tiers: [{ExactCache, []}, {System2, Keyword.merge(base, opts)}])
@@ -53,7 +55,8 @@ defmodule Cascode.System2Test do
     assert kinds == ~w(run model tool model run_end candidate decision)
 
     assert [%{"tool" => "read", "ok" => true, "result" => "the code is 7421\n", "run" => 1}] = steps(lines, "tool")
-    assert [%{"reasoning" => "let me think", "tool_calls" => [%{"name" => "cascode_read"}]}, _] = steps(lines, "model")
+    assert [%{"reasoning" => "let me think", "tool_calls" => [%{"name" => name}]}, _] = steps(lines, "model")
+    assert name == if(ctx.backend == Loop, do: "read", else: "cascode_read")
     assert [%{"reason" => "done", "steps" => 2, "tokens" => 220}] = entries(lines, "run_end")
     assert [%{"answer" => %{"action" => "reply", "text" => "The code is 7421."}}] = entries(lines, "candidate")
 
@@ -72,6 +75,7 @@ defmodule Cascode.System2Test do
   end
 
   test "a tool's step comes after the reply that called it, even when the reply is still open", ctx do
+    ctx = %{ctx | backend: StubBackend}
     {_, lines, _} = decide(ctx, [{:slow, {"cascode_read", %{"path" => "a.txt"}}}, "Done."], mode: "eager")
     assert for(%{"entry" => %{"step" => s}} <- lines, do: s) == ~w(model tool model)
   end
@@ -116,19 +120,17 @@ defmodule Cascode.System2Test do
   end
 
   test "a backend that hangs, exits or speaks another version abstains, and leaves nothing behind", ctx do
-    before = Path.wildcard(Path.join(System.tmp_dir!(), "cascode-*"))
-
     for {mode, why, opts} <- [
           {"hang", "out of time", [time: 1500]},
           {"exit", "exited with status 3", []},
           {"future", "speaks ACP 2", []}
         ] do
-      {decision, lines, _} = decide(ctx, ["Done."], [mode: mode] ++ opts)
+      {decision, lines, _} = decide(ctx, ["Done."], [mode: mode, folder: ctx.dir] ++ opts)
       assert decision["tier"] == "abstain"
       assert List.last(entries(lines, "run_end"))["reason"] =~ why
     end
 
-    assert Path.wildcard(Path.join(System.tmp_dir!(), "cascode-*")) -- before == []
+    assert Path.wildcard(Path.join(ctx.dir, "cascode-*")) == []
   end
 
   @tag :capture_log
@@ -182,8 +184,9 @@ defmodule Cascode.System2Test do
     assert used =~ "page of u"
     assert expired =~ "web_fetch is not loaded"
 
-    # the tool the backend refused by itself is in the ledger too
-    assert [%{"tool" => "web_search", "ok" => false}] = steps(lines, "backend_tool")
+    # a tool that a program refused by itself is in the ledger too
+    refused = if ctx.backend == Loop, do: "tool", else: "backend_tool"
+    assert %{"tool" => "web_search", "ok" => false} = hd(steps(lines, refused))
     # loading changed nothing the model server has cached
     assert requests |> Enum.map(& &1["tools"]) |> Enum.uniq() |> length() == 1
   end
@@ -244,7 +247,7 @@ defmodule Cascode.System2Test do
     {_, lines, requests} = decide(ctx, replies, [])
     assert [%{"gap" => "cannot send mail", "run" => 1}] = entries(lines, "gap")
     assert result(Enum.at(requests, 2)) =~ "read cannot take {}"
-    assert result(Enum.at(requests, 3)) =~ "cascode_nope is not a tool here"
+    assert result(Enum.at(requests, 3)) =~ "nope is not a tool here"
   end
 
   test "a sub-agent works in a run of its own and reports back", ctx do
@@ -289,6 +292,50 @@ defmodule Cascode.System2Test do
     assert %{"query" => "owner drink", "datasets" => ["main"], "only_context" => true} = JSON.decode!(body)
     assert_received {"/api/v1/remember", "k", form}
     assert form =~ ~s(name="raw_data"\r\n\r\nno milk\r\n)
+  end
+
+  test "the loop ends with the run that started it, and takes nothing from a sub-agent it stopped", ctx do
+    test = self()
+    remember = fn _ -> send(test, {:loop, self()}) && Process.sleep(:infinity) end
+    opts = [backend: {Loop, []}, recall: remember, time: 500]
+    {decision, _, _} = decide(%{ctx | backend: Loop}, [{"cascode_recall", %{"query" => "q"}}], opts)
+    assert decision["by"]["reason"] =~ "out of time"
+    assert_received {:loop, pid}
+    refute Process.alive?(pid)
+
+    ask = &{"cascode_delegate", %{"agent" => "reader", "brief" => &1}}
+    reader = [description: "reads", workspace: ctx.files, steps: 1]
+    replies = [ask.("one"), {"cascode_read", %{"path" => "a.txt"}}, ask.("two"), "two is done", "Done."]
+    opts = [backend: {Loop, []}, delegates: %{"reader" => reader}]
+    {decision, lines, requests} = decide(%{ctx | backend: Loop}, replies, opts)
+    assert decision["by"]["text"] == "Done."
+    assert result(Enum.at(requests, 2)) =~ "out of steps (1)"
+    assert result(List.last(requests)) =~ "two is done"
+    ends = entries(lines, "run_end")
+    assert [%{"steps" => 1}, %{"steps" => 1}, %{"steps" => 3}] = Enum.take(ends, -3)
+  end
+
+  test "calls in one reply are all answered, and arguments that are not JSON are told what is taken", ctx do
+    replies = [[{"cascode_read", %{"path" => "a.txt"}}, {"cascode_ledger", %{"seq" => 1}}], "Done."]
+    {_, _, [_, second]} = decide(%{ctx | backend: Loop}, replies, backend: {Loop, []})
+    assert ["call_1_1", "call_1_2"] = for(%{"role" => "tool"} = m <- second["messages"], do: m["tool_call_id"])
+
+    run = %{
+      task: "t",
+      prompt: "p",
+      model: "m",
+      tools: [],
+      call: fn "read", "{oops" -> "read cannot take that" end,
+      ask: fn
+        %{"messages" => [_]} ->
+          {:ok, %{"text" => "", "tool_calls" => [%{"name" => "read", "arguments" => "{oops"}]}}
+
+        %{"messages" => [_, _, %{"content" => "read cannot take that"}]} ->
+          {:ok, %{"text" => "half an ans", "tool_calls" => [], "finish" => "length"}}
+      end
+    }
+
+    assert Loop.run(run, []) == {:error, "the model's answer was cut off"}
   end
 
   test "OpenCode is started with every tool but ours denied, and no secret from this environment" do

@@ -24,16 +24,17 @@ defmodule Cascode do
     (`Cascode.System2.Run`, `Cascode.Tier.System2`);
   - `taught`: `input`, `answer` (`action`, `confidence`) and `source` (`"system2"` or `"person"`), which tiers that
     learn take in, now and whenever a loop opens the ledger again;
+  - `blocked`: the `event` at which a hook said no, and the `reason` (`Cascode.Hooks`);
   - `outcome`: `decision` (its seq) and `outcome`, what came of a decision. No tier reads outcomes: reward, labels
     and expectations never reach a decision.
   """
 
-  alias Cascode.{Ledger, Tier}
+  alias Cascode.{Hooks, Ledger, Tier}
 
   @enforce_keys [:ledger, :tiers]
-  defstruct [:ledger, :tiers]
+  defstruct [:ledger, :tiers, hooks: []]
 
-  @type t :: %__MODULE__{ledger: Ledger.t(), tiers: [{module, term}]}
+  @type t :: %__MODULE__{ledger: Ledger.t(), tiers: [{module, term}], hooks: Hooks.t()}
 
   @default_tiers [{Cascode.Tier.ExactCache, []}, {Cascode.Tier.RuleMatch, rules: []}, {Cascode.Tier.Abstain, []}]
 
@@ -41,11 +42,13 @@ defmodule Cascode do
   Opens a loop on a ledger file. Options: `:ledger_path` (required) and `:tiers` (`[{module, opts}]`, in order;
   default exact cache, rule match, abstain; `Cascode.Tier.NearestCase` joins when given an embedder,
   `Cascode.Tier.Skills` when given skill folders and `Cascode.Tier.System2` when given a gateway and a model). Each tier starts from what the ledger says was taught, so a loop
-  opened again after a crash carries on where it was.
+  opened again after a crash carries on where it was. `:hooks` (`Cascode.Hooks`) watch the loop or say no; every tier is
+  given them among its options.
   """
   @spec new(keyword) :: {:ok, t} | {:error, term}
   def new(opts) do
     path = Keyword.fetch!(opts, :ledger_path)
+    hooks = opts |> Keyword.get(:hooks, []) |> Hooks.check!()
 
     taught =
       for %{"entry" => %{"kind" => "taught"} = e} <- Ledger.read(path), do: {e["input"], e["answer"], e["source"]}
@@ -58,31 +61,75 @@ defmodule Cascode do
           Enum.any?([2, 3], &function_exported?(module, :decide, &1)) ||
             raise ArgumentError, "#{inspect(module)} is not a Cascode.Tier"
 
-          {:ok, state} = module.init(tier_opts, taught)
+          {:ok, state} = module.init(with_hooks(tier_opts, hooks), taught)
           {module, state}
         end
 
-      {:ok, %__MODULE__{ledger: ledger, tiers: tiers}}
+      {:ok, %__MODULE__{ledger: ledger, tiers: tiers, hooks: hooks}}
     end
   end
+
+  # a tier's options are its own affair; one that takes a keyword list is told of the hooks
+  defp with_hooks(opts, hooks), do: if(Keyword.keyword?(opts), do: Keyword.put(opts, :hooks, hooks), else: opts)
 
   @doc "Decides one input (a JSON-shaped map with string keys) and records the decision; returns it with its `\"seq\"`."
   @spec decide(t, map) :: {map, t}
   def decide(%__MODULE__{} = loop, input) when is_map(input) do
+    none = {"abstain", nil, nil, nil}
+
     {{tier, action, confidence, by}, ledger} =
-      Enum.reduce_while(loop.tiers, {{"abstain", nil, nil, nil}, loop.ledger}, fn {module, state}, {none, ledger} ->
-        case ask(module, input, state, ledger) do
-          {{:answer, action, confidence}, ledger} -> {:halt, {{Tier.name(module), action, confidence, nil}, ledger}}
-          {{:answer, action, confidence, by}, ledger} -> {:halt, {{Tier.name(module), action, confidence, by}, ledger}}
-          {{:abstain, by}, ledger} -> {:cont, {put_elem(none, 3, by), ledger}}
-          {:abstain, ledger} -> {:cont, {none, ledger}}
-        end
-      end)
+      case guard(loop.hooks, "UserPromptSubmit", %{"input" => input}, loop.ledger) do
+        {:ok, ledger} -> Enum.reduce_while(loop.tiers, {none, ledger}, &next(&1, &2, input, loop.hooks))
+        {{:block, reason}, ledger} -> {put_elem(none, 3, %{"reason" => "blocked: " <> reason}), ledger}
+      end
 
     entry = %{"kind" => "decision", "input" => input, "tier" => tier, "action" => action, "confidence" => confidence}
     entry = if by, do: Map.put(entry, "by", by), else: entry
     {:ok, seq, ledger} = Ledger.append(ledger, entry)
-    {Map.put(entry, "seq", seq), %{loop | ledger: ledger}}
+    decision = Map.put(entry, "seq", seq)
+    Hooks.tell(loop.hooks, "PostDecision", decision)
+    {decision, %{loop | ledger: ledger}}
+  end
+
+  defp next({module, state}, {none, ledger}, input, hooks) do
+    name = Tier.name(module)
+    about = %{"input" => input, "tier" => name}
+
+    with {:ok, ledger} <- guard(hooks, "PreTier", about, ledger) do
+      {answer, ledger} = ask(module, input, state, ledger)
+
+      {action, confidence, by} =
+        case answer do
+          {:answer, action, confidence} -> {action, confidence, nil}
+          {:answer, action, confidence, by} -> {action, confidence, by}
+          {:abstain, by} -> {nil, nil, by}
+          :abstain -> {nil, nil, nil}
+        end
+
+      Hooks.tell(
+        hooks,
+        "PostTier",
+        Map.merge(about, %{"action" => action, "confidence" => confidence, "by" => by})
+      )
+
+      cond do
+        action != nil -> {:halt, {{name, action, confidence, by}, ledger}}
+        by != nil -> {:cont, {put_elem(none, 3, by), ledger}}
+        true -> {:cont, {none, ledger}}
+      end
+    else
+      {{:block, _}, ledger} -> {:cont, {none, ledger}}
+    end
+  end
+
+  defp guard(hooks, event, about, ledger) do
+    with {:block, reason} = block <- Hooks.guard(hooks, event, about) do
+      entry = Map.merge(Hooks.blocked(event, reason), Map.take(about, ["tier"]))
+      {:ok, _, ledger} = Ledger.append(ledger, entry)
+      {block, ledger}
+    else
+      :ok -> {:ok, ledger}
+    end
   end
 
   # a tier that records what it does on the way takes the ledger and gives it back

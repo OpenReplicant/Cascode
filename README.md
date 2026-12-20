@@ -34,9 +34,10 @@ clauses when the loop opens, and leaves out a skill whose files have changed sin
 `priv/skills/` holds System 2's starter skills (`brief`, `recall`, `note`, `plan-then-check`, `report`,
 `propose-capability`). They are plain Agent Skills, written for System 2's tools.
 
-**System 2** is the last tier: an LLM agent behind the [Agent Client Protocol](https://agentclientprotocol.com), asked
-when every tier before it abstained. The backend is OpenCode (`opencode acp`, checked with 1.19.6); another is a module
-with one function.
+**System 2** is the last tier: an LLM agent, asked when every tier before it abstained. Its loop (ask the model, run the
+tools it calls, ask again) is Cascode's own by default, and needs nothing but a gateway. A harness can run it instead,
+over the [Agent Client Protocol](https://agentclientprotocol.com): OpenCode (checked with 1.19.6) and Qwen Code (0.30.6)
+are there, and another is a module with one function (`Cascode.System2.Backend`).
 
 ```elixir
 system2 = {Cascode.Tier.System2,
@@ -62,6 +63,16 @@ the model, the cost and the time of each run. **Privacy** is above all of that: 
 `"private" => false`, and a private task, with its sub-agents, only reaches models of the providers named as local. Each
 request is checked as it leaves, and goes with a second key that the gateway holds to local models too. A task that is
 not private gets no memory, workspace, tool or ledger entry that may hold private data.
+
+**Hooks** (`Cascode.Hooks`) are the places where something else can watch the loop or say no: an input arriving, each
+tier, each run and sub-agent, each call to the model and to a tool, the decision. They have Claude Code's names where it
+has the same one, and fire whichever backend runs. A process that watches gets messages and can stop nothing; a function
+can block, and every block is in the ledger. Neither can change what it sees.
+
+```elixir
+Cascode.new(ledger_path: path, tiers: tiers,
+            hooks: [{:all, watcher}, {"PreToolUse", fn e -> if e["tool"] == "note", do: {:block, "read-only"}, else: :ok end}])
+```
 
 ## The earlier Python version
 

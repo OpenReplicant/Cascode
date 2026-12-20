@@ -1,6 +1,7 @@
 defmodule Cascode.Tier.System2 do
   @moduledoc """
-  The System 2 tier: an LLM agent behind the Agent Client Protocol, asked when every tier before it abstained.
+  The System 2 tier: an LLM agent, asked when every tier before it abstained. The agent's loop is Cascode's own, or a
+  harness's over the Agent Client Protocol (`:backend`).
 
       {Cascode.Tier.System2,
        gateway: "http://127.0.0.1:8090/v1", api_key: key, private_key: local_key, recipes: "recipes.json",
@@ -35,7 +36,8 @@ defmodule Cascode.Tier.System2 do
   - `:tools`, the names of the tools it gets, of those there are (default all);
   - `:open` (default `[]`): which of `:workspace` and `:recall` hold nothing private, so that a task that is not
     private may read them;
-  - `:backend`, `{module, opts}`, default `{Cascode.System2.OpenCode, []}`;
+  - `:backend`, `{module, opts}` (`Cascode.System2.Backend`): what runs the loop. Default `{Cascode.System2.Loop, []}`;
+    `Cascode.System2.OpenCode` and `Cascode.System2.QwenCode` hand it to a harness;
   - `:prompt` (the system prompt, in place of the default), `:skills` (a folder of skills, listed by description);
   - `:workspace` (a folder `read` may read), `:denied` (starts of names it may not, default `.env`, `.git`, `.ssh`);
   - `:outcomes` (default `false`): whether the `ledger` tool shows how past decisions came out and what was taught. On,

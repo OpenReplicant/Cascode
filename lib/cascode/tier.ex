@@ -6,7 +6,7 @@ defmodule Cascode.Tier do
   loop (`Cascode`):
 
       @behaviour Cascode.Tier
-      def init(opts, taught), do: {:ok, state}       # taught: [{input, answer, source}], oldest first
+      def init(opts, taught), do: {:ok, state}       # taught: [{input, answer, source}], oldest first; opts[:hooks]: the loop's
       def decide(input, state), do: {:answer, "refund", 0.9}  # or :abstain
       def learn(input, answer, source, state), do: {:ok, state}   # optional
   """
