@@ -4,7 +4,7 @@ defmodule CascodeWeb.Components do
 
   attr :base, :string, required: true
   attr :current, :atom, required: true
-  attr :up, :boolean, required: true
+  attr :up, :any, required: true, doc: "whether the session answers; nil while the page connects"
   attr :title, :string, required: true
   slot :inner_block
 
@@ -16,11 +16,14 @@ defmodule CascodeWeb.Components do
         <.link navigate={@base <> "/"} aria-current={@current == :chat && "page"}>Chat</.link>
         <.link navigate={@base <> "/decisions"} aria-current={@current == :decisions && "page"}>Decisions</.link>
       </nav>
-      <span class={["up", @up && "on"]} role="status">{if @up, do: "connected", else: "not answering"}</span>
+      <span class={["up", @up && "on"]} role="status">{status(@up)}</span>
       {render_slot(@inner_block)}
     </header>
     """
   end
+
+  defp status(nil), do: "connecting"
+  defp status(up), do: if(up, do: "connected", else: "not answering")
 
   attr :turn, :map, required: true
 

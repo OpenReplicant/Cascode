@@ -1,7 +1,7 @@
 defmodule CascodeWeb.Feed do
   @moduledoc """
   What the pages share: the session's turns kept in a socket's assigns (`session`, `turns`, `asking`, `up`). When the
-  session is down, or goes down, it says so and looks again every 2 s; when it is back it subscribes again.
+  session is down, or goes down, it says so (`up` is false; nil until the page is connected) and looks again every 2 s; when it is back it subscribes again.
   """
   import Phoenix.Component, only: [assign: 2]
   alias Cascode.Session
@@ -10,14 +10,15 @@ defmodule CascodeWeb.Feed do
 
   @doc "Starts from the session in the page's `session`; subscribes once the socket is connected."
   def join(socket, %{"cascode" => %{"server" => server, "base" => base, "title" => title}}) do
-    socket = assign(socket, session: server, base: base, title: title, turns: [], asking: [], up: false)
+    socket = assign(socket, session: server, base: base, title: title, turns: [], asking: [], up: nil)
     socket = assign(socket, pid: nil, ref: nil, retrying: false)
 
     if Phoenix.LiveView.connected?(socket) do
       subscribe(socket)
     else
       try do
-        assign(socket, view(Session.view(server)))
+        # nothing is heard of until the socket is open
+        socket |> assign(view(Session.view(server))) |> assign(up: nil)
       catch
         :exit, _ -> socket
       end

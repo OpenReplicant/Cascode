@@ -87,11 +87,21 @@ defmodule CascodeWeb.WebTest do
     start_web(ctx)
     conn = get(auth(), "/")
     page = html_response(conn, 200)
+    assert page =~ "connecting"
     [csp] = Plug.Conn.get_resp_header(conn, "content-security-policy")
     assert csp =~ "script-src 'self'" and not (csp =~ "unsafe")
     refute page =~ ~r/<script[^>]*>\s*[^\s<]/
     refute page =~ ~r/ style=| on[a-z]+=/
-    for [_, path] <- Regex.scan(~r/(?:src|href)="([^"]+)"/, page), do: assert(get(auth(), path).status == 200)
+
+    # as a browser asks for them: Phoenix.ConnTest turns off the check that could refuse a script
+    {:ok, {_, port}} = CascodeWeb.Endpoint.server_info(:http)
+    {:ok, _} = Application.ensure_all_started(:inets)
+    sign_in = {~c"authorization", String.to_charlist(Plug.BasicAuth.encode_basic_auth("me", @password))}
+
+    for [_, path] <- Regex.scan(~r/(?:src|href)="([^"]+)"/, page) do
+      url = String.to_charlist("http://127.0.0.1:#{port}#{path}")
+      assert {:ok, {{_, 200, _}, _, _}} = :httpc.request(:get, {url, [sign_in]}, [], [])
+    end
   end
 
   test "a message is answered live, its text escaped, and rated", ctx do
