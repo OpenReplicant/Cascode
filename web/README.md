@@ -1,0 +1,61 @@
+# cascode_web
+
+Pages for a `Cascode.Session`: the chat, a table of its decisions, and each run as a tree of steps, all updated as
+things happen. It also has a small JSON API for scripts. It is a library; nothing starts unless you start it. It needs no
+Node and no build step.
+
+## Mounting in a Phoenix app
+
+Add `{:cascode_web, path: "..."}`, make sure your endpoint has `socket "/live", Phoenix.LiveView.Socket`, and in your
+router, inside a scope that already checks who is looking:
+
+```elixir
+import CascodeWeb.Router
+
+scope "/" do
+  pipe_through [:browser, :require_user]
+  cascode_session "/assistant", session: MySession, title: "Helper"
+end
+```
+
+This gives `/assistant` (the chat), `/assistant/decisions`, `/assistant/runs/:run` and `/assistant/assets`. `:session` is
+the session's name, written out in the router (an atom or `{:via, Registry, {Reg, name}}`). The session may start later or
+be restarted; the pages say "not answering" and look again every 2 s. Other options: `:socket` (default `"/live"`) and
+`:on_mount`. The pages use no inline script or style, so a strict content security policy fits.
+
+## Running alone
+
+```elixir
+# in your supervision tree, or on its own
+children = [
+  {Cascode.Session, name: MySession, loop: [ledger_path: "ledger.jsonl", tiers: [{Cascode.Tier.System2, opts}]]},
+  {CascodeWeb,
+   session: MySession,
+   password: fn -> System.fetch_env!("PAGE_PASSWORD") end,
+   port: 8110,
+   bind: {127, 0, 0, 1}}
+]
+
+Supervisor.start_link(children, strategy: :one_for_one)
+```
+
+`:password` is at least 12 bytes, or a function that returns it (called when it starts, so no child specification or crash
+report holds it). Any name signs in with it, by HTTP Basic. `GET /health` needs no sign-in: 200 while the session is
+alive, else 503. Only one runs per node. It sets Phoenix's JSON library and parameter filter when the host has not.
+
+## JSON API
+
+Same sign-in; POST needs `content-type: application/json` (415 otherwise).
+
+```
+POST /api/say {"text": "hi", "wait": true}   the turn, once it has ended; without wait, {"id"}
+POST /api/interrupt {}     POST /api/new {}
+POST /api/rate {"id": 1, "good": true, "note": "ok"}     POST /api/answer {"id": 1, "yes": true}
+GET  /api/view
+```
+
+Bad input is 400, an unknown number 404, a session that is not there 503; each has `{"message"}`.
+
+## Tests
+
+`mix test` runs offline against a real session.

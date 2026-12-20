@@ -98,6 +98,9 @@ is made from the ledger's lines, so it reads the same live and after a restart.
 :ok = Cascode.Session.rate(session, id, true)
 ```
 
+**Its pages** are the package in [`web/`](web/README.md), `cascode_web`: the conversation as it happens, each run as a tree
+of its steps, and the decisions, with a person's word on each. They mount in a Phoenix app or run alone.
+
 ## The earlier Python version
 
 The Python harness (a fast System 1 decision model gated by calibrated confidence, handing the rest to a System 2 LLM;

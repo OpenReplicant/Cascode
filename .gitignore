@@ -3,6 +3,9 @@ morphogen.local.yaml
 .~lock*
 /_build/
 /deps/
+/web/_build/
+/web/deps/
+/web/tmp/
 /var/
 erl_crash.dump
 *.ez
