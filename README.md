@@ -131,6 +131,8 @@ Cascode.Session.configure(:assistant, %{"messages" => "each"})
 **Its pages** are the package in [`web/`](web/README.md), `cascode_web`: the conversation as it happens, each run as a tree
 of its steps, and the decisions, with a person's word on each. They mount in a Phoenix app or run alone.
 
+**Where it is heading:** [docs/design-2026-12-20.md](docs/design-2026-12-20.md), an agent in an environment.
+
 ## The earlier Python version
 
 The Python harness (a fast System 1 decision model gated by calibrated confidence, handing the rest to a System 2 LLM;
@@ -138,6 +140,7 @@ its CLI, `serve`, MCP server, environments and skills) is not in this tree. It i
 `archive/python-2` is the same code with the replay recorders added later. Its design and results stay here as history:
 
 - Design: `s1-specs/` (start at `s1-specs/README.md`). `s1-specs/skill-standard.md` is current; the rest describes the Python version.
+- Notes: `docs/earlier/` (analyses, worklists, and what was agreed with Graphboard and Morphogen at the time).
 - Results: `results/`, and the commands that made them, to be run from the tag: `REPRODUCE.md`.
 - `scripts/serve-decider.sh` and `scripts/decider-v13-gguf/` serve and build the local decision model those results used.
 - License: MIT (`LICENSE`).
