@@ -347,6 +347,7 @@ defmodule Cascode.SessionTest do
     session = both(ctx, does, [:hang, "Slow answer."])
     {:ok, said} = Session.say(session, "think hard")
     assert_receive {:quick, "think hard"}, 1000
+    thinking(session)
     {:ok, easy} = Session.event(session, %{"type" => "easy", "source" => "s"})
     assert %{state: :answered, reply: "quick", tier: "says"} = Session.await(session, easy, 2000)
     assert %{state: :working} = Enum.find(Session.view(session).turns, &(&1.id == said))
