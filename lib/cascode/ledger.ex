@@ -45,6 +45,15 @@ defmodule Cascode.Ledger do
   @spec fetch(t, integer) :: map | nil
   def fetch(%__MODULE__{pid: pid}, seq), do: GenServer.call(pid, {:fetch, seq}, :infinity)
 
+  @doc "When entry `seq` was written, or `nil`."
+  @spec at(t, integer | nil) :: DateTime.t() | nil
+  def at(%__MODULE__{pid: pid}, seq) do
+    with %{"at" => at} <- GenServer.call(pid, {:line, seq}, :infinity) do
+      {:ok, at, _} = DateTime.from_iso8601(at)
+      at
+    end
+  end
+
   @doc "The `run_end` entry of run `run`, or `nil`."
   @spec run_end(t, integer) :: map | nil
   def run_end(%__MODULE__{pid: pid}, run), do: GenServer.call(pid, {:run_end, run}, :infinity)
@@ -111,6 +120,7 @@ defmodule Cascode.Ledger do
   end
 
   def handle_call({:fetch, seq}, _from, s), do: {:reply, entry(s, seq), s}
+  def handle_call({:line, seq}, _from, s), do: {:reply, line(s, seq), s}
   def handle_call({:run_end, run}, _from, s), do: {:reply, entry(s, s.ends[run]), s}
 
   def handle_call(:follow, {pid, _}, s),
@@ -135,10 +145,12 @@ defmodule Cascode.Ledger do
     end
   end
 
-  defp entry(s, seq) do
+  defp entry(s, seq), do: with(%{} = line <- line(s, seq), do: line["entry"])
+
+  defp line(s, seq) do
     with {at, size} <- s.lines[seq] do
       {:ok, data} = :file.pread(s.io, at, size)
-      Cascode.JSON.decode!(data)["entry"]
+      Cascode.JSON.decode!(data)
     end
   end
 

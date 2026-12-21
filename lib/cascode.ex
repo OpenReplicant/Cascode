@@ -30,7 +30,8 @@ defmodule Cascode do
     learn take in, now and whenever a loop opens the ledger again;
   - `blocked`: the `event` at which a hook said no, and the `reason` (`Cascode.Hooks`);
   - `conversation` and `permission`: a conversation begins, and a person's word on a call (`Cascode.Session`);
-  - `outcome`: `decision` (its seq) and `outcome`, what came of a decision. No tier reads outcomes: reward, labels
+  - `outcome`: `decision` (its seq) and `outcome`, what came of a decision, with the `source` that says so (a session writes
+    one of its own for each: `Cascode.Session.Outcome`). No tier reads outcomes: reward, labels
     and expectations never reach a decision.
   """
 

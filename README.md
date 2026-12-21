@@ -100,6 +100,11 @@ is made from the ledger's lines, so it reads the same live and after a restart.
 {:ok, _seq} = Cascode.Session.outcome(session, %{"event" => "a-1", "source" => "monitor"}, %{"source" => "env", "result" => "good"})
 ```
 
+The session writes one **outcome** of its own for each decision, as soon as it is made (`Cascode.Session.Outcome`, source
+`"session"`): answered, interrupted (and what by), out of a cap, failed or abstained; the time since the event came; the
+tokens; and how each sub-agent ended. These are facts without a verdict (no `"result"`), so they change neither what the
+levels were taught nor what memory keeps, and a person's word stands whatever else comes in.
+
 **The environment.** A message is one kind of event. Any source can send the session an event (`Cascode.Session.event/3`,
 or `POST /api/event` from another process), in the form of a [CloudEvent](https://github.com/cloudevents/spec) (`type`
 and `source` at least). It is in the ledger before the call returns, and its decision names it, so an event that was not

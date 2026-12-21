@@ -208,7 +208,11 @@ defmodule Cascode.System2.Tools do
   defp run("ledger", args, cfg, _ask) do
     words = words(args["words"] || "")
     entries = visible(cfg)
-    outcomes = for %{"entry" => %{"kind" => "outcome"} = e} <- entries, into: %{}, do: {e["decision"], e["outcome"]}
+
+    # the last of each decision, but a person's word before any other's, and the session's own only when there is no other
+    outcomes = for %{"entry" => %{"kind" => "outcome"} = e} <- entries, do: {e["decision"], e["outcome"]}
+    rank = fn {_, o} -> %{"person" => 2, "session" => 0}[o["source"]] || 1 end
+    outcomes = outcomes |> Enum.sort_by(rank) |> Map.new()
 
     lines =
       for %{"seq" => seq, "at" => at, "entry" => %{"kind" => kind} = e} <- entries,
