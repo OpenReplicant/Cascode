@@ -1,10 +1,10 @@
 defmodule Cascode.Session do
   @moduledoc """
-  A loop in its environment, as a process: events come in from any source, the loop decides on each in turn, and whoever
+  A loop in its environment, as a process: events come in from any source, the loop decides on each, and whoever
   subscribes sees what is done about it as it is done. A person's message is one kind of event; it goes to the loop with
   the exchanges before it. Any interface (a web page, a terminal, a voice) is a subscriber, and several may look at one
-  session. What is decided goes back as a turn, with the `source` of its event, so a source that acts on its events'
-  answers subscribes and takes those that are its own.
+  session; a source that acts on the answers to its events subscribes with a filter (`Cascode.Event.Filter`) and gets
+  only those.
 
   A source is any process that calls `event/3`: `Cascode.Source.Timer` is one; another is started beside the session,
   under the same supervisor, and finds it by name.
@@ -16,40 +16,61 @@ defmodule Cascode.Session do
         {Cascode.Session, ^session, {:turn, %{id: ^id, state: :answered, reply: reply}}} -> reply
       end
 
-  It answers while the loop decides, since that is done in a process of its own. What is said meanwhile cuts in: what is
-  being worked on is interrupted, and the new message goes next. Other events wait their turn, in order, after the
-  person's messages; one sent with `replace: true` takes the place of one from the same source, of the same type and
-  subject, that still waits. A decision that crashes is a turn without an answer, and the session goes on.
+  **The ledger first.** An event is in the ledger (an entry `event`) before `event/3` returns, and its decision names it
+  (`"event" => seq`). A session started again on the same file shows the turns as they were; another source's event that
+  was not decided waits again, and a message that was stopped in the middle is there without an answer. `new/1` begins
+  another conversation, as an entry `conversation`; events that wait are not dropped by it.
 
-  The levels decide on an event without its `id` and `time` (`Cascode.Event.input/1`), merged into `:input`; the ledger
-  has the rest with the decision. Every decision records the event it was about, a message as type `"message"` from
-  `"person"`.
+  **Two lanes.** The levels before System 2 are quick, so another source's event goes to them at once, beside whatever
+  System 2 is doing, in the order the events came; a message goes in its turn. What they cannot answer waits for System 2,
+  which takes one thing at a time: a person's messages first, then the events in order. The levels decide on an event
+  without its `id` and `time` (`Cascode.Event.input/1`), merged into `:input`. One sent with `replace: true` takes the
+  place of one from the same source, of the same type and subject, that has not been started; the ledger says so
+  (`dropped`). A decision that crashes is a turn without an answer, and the session goes on.
 
-  The ledger holds the conversation, so a session started again on the same file shows it as it was, less what waited to be
-  sent; a message it stopped in the middle of is there without an answer. `new/1` begins another, as an entry
-  `conversation`.
+  **Cutting in** is a setting (`settings/1`, `configure/2`; in the ledger as `settings`, so a person's choice holds over
+  `:settings` after a restart):
+
+  - `"interrupt"`: rules, in order, `%{"filter" => filter, "cut_in" => ms | "never"}`. What waits for System 2 while it
+    works stops that work after `ms` (0: at once; a later one starts the time again, so what is said in a few messages
+    stops it once), if the first rule it matches says so; what matches none waits. Default: a person's message, at once;
+  - `"messages"`: `"last"` (default), of messages that waited only the last is answered, the others go along with it as
+    said; `"each"`, each is answered in turn.
+
+  A message stopped by another with `"last"` ends as interrupted: the new one takes it along. Anything else that was
+  stopped goes again after what stopped it: an event in its own turn, a message as a new turn.
 
   Options:
 
   - `:loop` (required), the options of `Cascode.new/1`, or a function of no arguments that returns them. Give a function
     when they hold a key, or hooks that start a process: it runs in the session, and a supervisor's reports do not show it;
-  - `:input`, a map that goes with every message, such as `%{"class" => "quick answer"}` or `%{"private" => false}`;
+  - `:input`, a map that goes with every event, such as `%{"class" => "quick answer"}` or `%{"private" => false}`;
   - `:ask`, names of tools whose calls wait for a person's yes (`answer/4`), in the ledger as `permission`, and `:wait`, how
     long (ms, default five minutes) until no answer is a no. The time counts in the run's own;
+  - `:settings`, as `configure/2` takes them;
+  - `:limit`, `{count, ms}`: how many events one source may send in that time (default `{60, 60_000}`); more are refused;
   - `:name`, as `GenServer.start_link/3` takes it.
 
   A subscriber gets `{Cascode.Session, session, change}`:
 
   - `{:turn, turn}`: a turn is new or has changed (`Cascode.Session.Turn` says what one holds);
   - `{:asking, calls}`: the calls that wait for a yes, each `%{id, run, tool, arguments}`;
-  - `:new`: another conversation has begun, with no turns.
+  - `:new`: another conversation has begun.
+
+  One that subscribed with a filter gets only the turns of the events it wants.
   """
   use GenServer
   alias Cascode.{Event, Ledger}
+  alias Cascode.Event.Filter
   alias Cascode.Session.Turn
 
   @wait 300_000
   @no "the person said no. Do not ask again; go on without it"
+  @person %{"exact" => %{"source" => "person", "type" => "message"}}
+  @settings %{"interrupt" => [%{"filter" => @person, "cut_in" => 0}], "messages" => "last"}
+  @limit {60, 60_000}
+  # the most ended turns of other sources that are kept to be shown; the ledger has them all
+  @kept 100
 
   # the last 6 to 11 exchanges go with a message. The oldest go six at a time, so that most messages begin as the one
   # before them did, and the model server has read that already
@@ -66,18 +87,22 @@ defmodule Cascode.Session do
 
   @doc """
   An event from a source (`Cascode.Event`: `"type"` and `"source"` at least; what it lacks is filled in), and the number
-  of its turn. With `replace: true` it takes the place of a waiting one from the same source, of the same type and
-  subject, which ends as interrupted.
+  of its turn; `{:error, {:too_many, why}}` past the source's limit. With `replace: true` it takes the place of one from
+  the same source, of the same type and subject, that has not been started. A person's message is said, with `say/2`.
   """
-  @spec event(GenServer.server(), map, keyword) :: {:ok, integer} | {:error, String.t()}
+  @spec event(GenServer.server(), map, keyword) :: {:ok, integer} | {:error, String.t() | {:too_many, String.t()}}
   def event(session, event, opts \\ []) do
-    with {:ok, event} <- Event.check(event), do: GenServer.call(session, {:event, event, opts[:replace] == true})
+    with {:ok, event} <- Event.check(event) do
+      if event["source"] == "person" and event["type"] == "message",
+        do: {:error, "a person's message is said, not sent as an event"},
+        else: GenServer.call(session, {:event, event, opts[:replace] == true})
+    end
   end
 
   @doc "Waits until turn `id` has ended, and returns it; `nil` when there is none, or it was forgotten meanwhile."
   def await(session, id, timeout \\ :infinity), do: GenServer.call(session, {:await, id}, timeout)
 
-  @doc "Interrupts the message being worked on; `:ok` too when there is none."
+  @doc "Interrupts what System 2 is working on; `:ok` too when there is nothing."
   def interrupt(session), do: GenServer.call(session, :interrupt)
 
   @doc "Begins another conversation. The ledger keeps the one before."
@@ -92,33 +117,128 @@ defmodule Cascode.Session do
   @doc "How things stand: `%{turns, asking}`, the turns oldest first."
   def view(session), do: GenServer.call(session, :view)
 
-  @doc "As `view/1`; every change after it is sent to the calling process, until it ends."
-  def subscribe(session), do: GenServer.call(session, :subscribe)
+  @doc """
+  As `view/1`; every change after it is sent to the calling process, until it ends. With a filter, only the turns of the
+  events it wants, and no other change.
+  """
+  def subscribe(session, filter \\ nil) do
+    with {:ok, filter} <- if(filter, do: Filter.check(filter), else: {:ok, nil}),
+         do: GenServer.call(session, {:subscribe, filter})
+  end
 
   @doc "Entry `seq` of the ledger, whole: a step's `id`, a turn's `run` or its `decision`."
   def entry(session, seq), do: GenServer.call(session, {:entry, seq})
+
+  @doc "How it cuts in, as `configure/2` takes it."
+  def settings(session), do: GenServer.call(session, :settings)
+
+  @doc "Changes how it cuts in (`\"interrupt\"`, `\"messages\"`; what is left out stays), and returns all of it."
+  def configure(session, settings), do: GenServer.call(session, {:configure, settings})
+
+  @doc "The settings, filled in from the defaults, or why they are not right."
+  def check_settings(settings, now \\ @settings)
+
+  def check_settings(%{} = settings, now) do
+    all = Map.merge(now, Map.take(settings, ~w(interrupt messages)))
+
+    cond do
+      Map.keys(settings) -- ~w(interrupt messages) != [] -> {:error, "settings are interrupt and messages"}
+      all["messages"] not in ~w(last each) -> {:error, "messages is last or each"}
+      not is_list(all["interrupt"]) -> {:error, "interrupt is a list of rules"}
+      why = Enum.find_value(all["interrupt"], &rule_why/1) -> {:error, why}
+      true -> {:ok, all}
+    end
+  end
+
+  def check_settings(_, _), do: {:error, "settings are a JSON object"}
+
+  defp rule_why(%{"filter" => filter, "cut_in" => cut_in} = rule) when map_size(rule) == 2 do
+    case Filter.check(filter) do
+      {:error, why} -> why
+      {:ok, _} when cut_in == "never" or (is_integer(cut_in) and cut_in in 0..600_000) -> nil
+      {:ok, _} -> "cut_in is a number of ms up to 600000, or never"
+    end
+  end
+
+  defp rule_why(_), do: "a rule is {filter, cut_in}"
 
   ## The process
 
   @impl true
   def init(opts) do
-    # the ledger and the decision being made are linked to this process; only the second may crash alone
+    # the ledger and the decisions being made are linked to this process; only the second may crash alone
     Process.flag(:trap_exit, true)
     {loop, opts} = Keyword.pop!(opts, :loop)
     loop = if is_function(loop, 0), do: loop.(), else: loop
-    hooks = [{:all, self()} | guard(self(), opts[:ask] || [], opts[:wait] || @wait)] ++ Keyword.get(loop, :hooks, [])
+    watcher = {:all, self()}
+    hooks = [watcher | guard(self(), opts[:ask] || [], opts[:wait] || @wait)] ++ Keyword.get(loop, :hooks, [])
 
-    with {:ok, loop} <- Cascode.new(Keyword.put(loop, :hooks, hooks)) do
+    with {:ok, settings} <- check_settings(opts[:settings] || %{}),
+         {:ok, loop} <- Cascode.new(Keyword.put(loop, :hooks, hooks)) do
       :ok = Ledger.follow(loop.ledger)
+      lines = Ledger.read(loop.ledger.path)
       # numbers that a page from before a restart does not hold
       first = System.os_time(:millisecond)
-      turns = loop.ledger.path |> Ledger.read() |> Turn.restore(first)
-      s = %{loop: loop, input: opts[:input] || %{}, turns: turns, next: first + length(turns), events: %{}}
-      {:ok, Map.merge(s, %{work: nil, asking: %{}, subscribers: %{}, waiting: []})}
+      turns = Turn.restore(lines, first)
+      stored = for %{"seq" => seq, "entry" => %{"kind" => "event", "event" => e}} <- lines, into: %{}, do: {seq, e}
+      said = for %{"entry" => %{"kind" => "settings", "settings" => set}} <- lines, do: set
+
+      settings =
+        with [_ | _] <- said, {:ok, set} <- check_settings(List.last(said), settings), do: set, else: (_ -> settings)
+
+      s = %{
+        loop: loop,
+        lanes: lanes(loop, watcher),
+        input: opts[:input] || %{},
+        turns: turns,
+        next: first + length(turns),
+        settings: settings,
+        limit: opts[:limit] || @limit,
+        counts: %{},
+        events: %{},
+        work: nil,
+        quick: nil,
+        cut_in: nil,
+        first: nil,
+        asking: %{},
+        subscribers: %{},
+        waiting: []
+      }
+
+      # what was not decided before the restart waits again
+      # an event of a ledger from before events were in it is not there to go again
+      lost = for t <- turns, not Turn.person?(t), not Turn.ended?(t), stored[t.event] == nil, do: t.id
+
+      turns =
+        Enum.map(turns, &if(&1.id in lost, do: Turn.fail(&1, "stopped before it was answered"), else: &1))
+
+      events =
+        for t <- turns,
+            not Turn.person?(t),
+            not Turn.ended?(t),
+            into: %{},
+            do: {t.id, waits(s, stored[t.event], t.event)}
+
+      {:ok, %{s | turns: turns, events: events}, {:continue, :go}}
     else
       {:error, reason} -> {:stop, reason}
     end
   end
+
+  # the levels before System 2 make the quick lane; it is all of them when there is no System 2, and none when there is
+  # nothing before it. Nothing of it is watched by the session: it is not System 2's work
+  defp lanes(loop, watcher) do
+    {quick, slow} = Enum.split_while(loop.tiers, fn {module, _} -> module != Cascode.Tier.System2 end)
+    unwatched = %{loop | hooks: List.delete(loop.hooks, watcher)}
+
+    cond do
+      quick == [] -> %{quick: nil, slow: loop}
+      slow == [] -> %{quick: %{unwatched | tiers: quick}, pass: false, slow: nil}
+      true -> %{quick: %{unwatched | tiers: quick}, pass: true, slow: %{loop | tiers: slow}}
+    end
+  end
+
+  defp waits(s, event, seq), do: %{event: event, seq: seq, lane: if(s.lanes.quick, do: :quick, else: :slow), tried: nil}
 
   defp guard(_session, [], _wait), do: []
 
@@ -133,18 +253,39 @@ defmodule Cascode.Session do
   end
 
   @impl true
+  def handle_continue(:go, s), do: {:noreply, s |> next_quick() |> next()}
+
+  @impl true
   def handle_call({:say, text}, _from, s) do
-    s = stop_work(s)
-    s = put(%{s | next: s.next + 1, turns: s.turns ++ [Turn.new(s.next, text)]}, s.next, & &1)
-    {:reply, {:ok, s.next - 1}, next(s)}
+    {:ok, seq, _} =
+      Ledger.append(s.loop.ledger, %{"kind" => "event", "event" => Event.new("message", "person", %{"text" => text})})
+
+    turn = %{Turn.new(s.next, text) | event: seq}
+    s = put(%{s | next: s.next + 1, turns: s.turns ++ [turn]}, turn.id, & &1)
+    {:reply, {:ok, turn.id}, arrived(s, turn)}
   end
 
   def handle_call({:event, event, replace?}, _from, s) do
-    s = if replace?, do: replace(s, event), else: s
-    id = s.next
-    turn = Turn.new(id, Event.label(event), event)
-    s = put(%{s | next: id + 1, turns: s.turns ++ [turn], events: Map.put(s.events, id, event)}, id, & &1)
-    {:reply, {:ok, id}, next(s)}
+    case count(s, event["source"]) do
+      {:ok, s} ->
+        s = if replace?, do: replace(s, event), else: s
+        {:ok, seq, _} = Ledger.append(s.loop.ledger, %{"kind" => "event", "event" => event})
+        turn = %{Turn.new(s.next, Event.label(event), event) | event: seq}
+
+        s = %{
+          s
+          | next: s.next + 1,
+            turns: forget(s.turns) ++ [turn],
+            events: Map.put(s.events, turn.id, waits(s, event, seq))
+        }
+
+        s = put(s, turn.id, & &1)
+        s = if s.lanes.quick, do: next_quick(s), else: arrived(s, turn)
+        {:reply, {:ok, turn.id}, s}
+
+      {:error, _} = too_many ->
+        {:reply, too_many, s}
+    end
   end
 
   def handle_call({:await, id}, from, s) do
@@ -157,13 +298,16 @@ defmodule Cascode.Session do
     end
   end
 
-  def handle_call(:interrupt, _from, s), do: {:reply, :ok, stop_work(s)}
+  def handle_call(:interrupt, _from, s), do: {:reply, :ok, stop_work(s, false)}
 
   def handle_call(:new, _from, s) do
     {:ok, _, _} = Ledger.append(s.loop.ledger, %{"kind" => "conversation"})
-    for {_, from} <- s.waiting, do: GenServer.reply(from, nil)
-    s = %{stop_work(s) | turns: [], waiting: [], events: %{}}
-    {:reply, :ok, tell(s, :new)}
+    {gone, kept} = Enum.split_with(s.turns, &(Turn.person?(&1) or Turn.ended?(&1)))
+    gone = MapSet.new(gone, & &1.id)
+    {forgot, waiting} = Enum.split_with(s.waiting, fn {id, _} -> id in gone end)
+    for {_, from} <- forgot, do: GenServer.reply(from, nil)
+    s = if s.work && s.work.id in gone, do: stop_work(s, false), else: s
+    {:reply, :ok, tell(%{s | turns: kept, waiting: waiting}, :new)}
   end
 
   def handle_call({:rate, id, good?, note}, _from, s) do
@@ -193,32 +337,80 @@ defmodule Cascode.Session do
      put_in(s.asking[id], %{call: call, from: from, ref: Process.monitor(pid), timer: timer}) |> tell_asking()}
   end
 
-  def handle_call(:view, _from, s), do: {:reply, show(s), s}
+  def handle_call(:view, _from, s), do: {:reply, show(s, nil), s}
 
-  def handle_call(:subscribe, {pid, _}, s),
-    do: {:reply, show(s), put_in(s.subscribers[Process.monitor(pid)], pid)}
+  def handle_call({:subscribe, filter}, {pid, _}, s),
+    do: {:reply, show(s, filter), put_in(s.subscribers[Process.monitor(pid)], {pid, filter})}
 
   def handle_call({:entry, seq}, _from, s), do: {:reply, Ledger.fetch(s.loop.ledger, seq), s}
 
+  def handle_call(:settings, _from, s), do: {:reply, s.settings, s}
+
+  def handle_call({:configure, settings}, _from, s) do
+    case check_settings(settings, s.settings) do
+      {:ok, all} ->
+        {:ok, _, _} = Ledger.append(s.loop.ledger, %{"kind" => "settings", "settings" => all})
+        {:reply, {:ok, all}, %{s | settings: all}}
+
+      error ->
+        {:reply, error, s}
+    end
+  end
+
   @impl true
-  # what comes of a decision, whenever; the rest is about the message being worked on
+  # what comes of a decision, whenever
   def handle_info({Ledger, %{"entry" => %{"kind" => "outcome", "decision" => seq}} = line}, s) do
     turn = Enum.find(s.turns, &(&1.decision == seq))
     {:noreply, if(turn, do: put(s, turn.id, &Turn.see(&1, line)), else: s)}
   end
 
+  # a decision is about its event's turn, in whichever lane it was made
+  def handle_info({Ledger, %{"entry" => %{"kind" => "decision", "event" => seq}} = line}, s) when is_integer(seq) do
+    case Enum.find(s.turns, &(&1.event == seq and &1.state == :working)) do
+      %{id: id} -> {:noreply, put(s, id, &Turn.see(&1, line))}
+      nil -> {:noreply, at_work(s, &Turn.see(&1, line))}
+    end
+  end
+
+  # the rest is about what System 2 is working on
   def handle_info({Ledger, line}, s), do: {:noreply, at_work(s, &Turn.see(&1, line))}
   def handle_info({:cascode, event}, s), do: {:noreply, at_work(s, &Turn.hear(&1, event))}
 
-  def handle_info({ref, _decision}, %{work: %{ref: ref}} = s) do
+  def handle_info({ref, result}, %{quick: %{ref: ref, id: id}} = s) do
     Process.demonitor(ref, [:flush])
-    {:noreply, next(%{s | work: nil})}
+    s = %{s | quick: nil}
+
+    s =
+      case result do
+        {:pass, tried} ->
+          s = update_in(s.events[id], &%{&1 | lane: :slow, tried: tried})
+          s = put(s, id, &%{&1 | state: :waiting, doing: "waiting for System 2"})
+          arrived(s, find(s, id))
+
+        _decision ->
+          %{s | events: Map.delete(s.events, id)}
+      end
+
+    {:noreply, next_quick(s)}
   end
 
-  def handle_info({:DOWN, ref, _, pid, _}, %{work: %{ref: ref}} = s) do
-    Process.unlink(pid)
-    receive(do: ({:EXIT, ^pid, _} -> :ok), after: (0 -> :ok))
-    {:noreply, s |> at_work(&Turn.fail(&1, "the loop crashed")) |> Map.put(:work, nil) |> next()}
+  def handle_info({ref, _decision}, %{work: %{ref: ref} = work} = s) do
+    Process.demonitor(ref, [:flush])
+    s = %{s | work: nil}
+    s = if work.again and find(s, work.id), do: again(s, work.id), else: %{s | events: Map.delete(s.events, work.id)}
+    {:noreply, next(s)}
+  end
+
+  def handle_info({:DOWN, ref, _, pid, _}, %{quick: %{ref: ref, id: id}} = s) do
+    reap(pid)
+    s = put(%{s | quick: nil, events: Map.delete(s.events, id)}, id, &Turn.fail(&1, "the loop crashed"))
+    {:noreply, next_quick(s)}
+  end
+
+  def handle_info({:DOWN, ref, _, pid, _}, %{work: %{ref: ref} = work} = s) do
+    reap(pid)
+    s = s |> at_work(&Turn.fail(&1, "the loop crashed")) |> Map.put(:work, nil)
+    {:noreply, next(%{s | events: Map.delete(s.events, work.id)})}
   end
 
   def handle_info({:DOWN, ref, _, _, _}, s) do
@@ -233,16 +425,24 @@ defmodule Cascode.Session do
     {:noreply, if(s.asking[id], do: close(s, id, no, "session"), else: s)}
   end
 
+  # the time to cut in has come, and nothing came since that started it again
+  def handle_info({:cut_in, token}, %{cut_in: token} = s) do
+    s = %{s | cut_in: nil}
+    turn = s.work && up_next(s)
+    {:noreply, if(turn && cut_in(s, turn) != "never", do: cut(s, turn), else: s)}
+  end
+
   # a decision that crashes is told of by its monitor; without its ledger, or a hook's process, a session is not whole
   def handle_info({:EXIT, pid, reason}, s) do
-    if reason == :normal or (s.work && s.work.pid == pid), do: {:noreply, s}, else: {:stop, reason, s}
+    ours = Enum.any?([s.work, s.quick], &(&1 && &1.pid == pid))
+    if reason == :normal or ours, do: {:noreply, s}, else: {:stop, reason, s}
   end
 
   def handle_info(_, s), do: {:noreply, s}
 
   @impl true
   def terminate(_reason, s) do
-    if s.work, do: Process.exit(s.work.pid, :kill)
+    for work <- [s.work, s.quick], work, do: Process.exit(work.pid, :kill)
     :ok
   end
 
@@ -251,49 +451,175 @@ defmodule Cascode.Session do
   def format_status(status),
     do: Map.new(status, fn {k, v} -> {k, if(k in [:state, :message, :log], do: :left_out, else: v)} end)
 
-  # a person's messages go first. The last thing said is what is wanted; what was said before it and never sent goes along
-  # as said. Other events go one by one, in order
-  defp next(%{work: nil} = s) do
-    waiting = for %{state: :waiting} = t <- s.turns, do: t
-    {said, events} = Enum.split_with(waiting, &(&1.source == nil))
+  defp reap(pid) do
+    Process.unlink(pid)
+    receive(do: ({:EXIT, ^pid, _} -> :ok), after: (0 -> :ok))
+  end
 
-    case {Enum.map(said, & &1.id), events} do
-      {[], []} ->
+  ## The lanes
+
+  # the quick levels take the events one by one, in the order they came
+  defp next_quick(%{quick: nil, lanes: %{quick: quick} = lanes} = s) when quick != nil do
+    case Enum.find(s.turns, &(&1.state == :waiting and s.events[&1.id][:lane] == :quick)) do
+      nil ->
         s
 
-      {[], [%{id: id} | _]} ->
-        {event, events} = Map.pop!(s.events, id)
-        s = put(%{s | events: events}, id, &%{&1 | state: :working, doing: "looking at it"})
-        work(s, id, Map.merge(s.input, Event.input(event)), Event.about(event))
+      turn ->
+        e = s.events[turn.id]
+        s = put(s, turn.id, &%{&1 | state: :working, doing: "looking at it"})
+        input = Map.merge(s.input, Event.input(e.event))
+        task = Task.async(fn -> Cascode.decide(quick, input, event: e.seq, pass: lanes.pass) end)
+        %{s | quick: %{id: turn.id, ref: task.ref, pid: task.pid}}
+    end
+  end
+
+  defp next_quick(s), do: s
+
+  # something has come to wait for System 2: it starts it, or cuts in, or waits, as the settings say
+  defp arrived(%{work: nil} = s, _turn), do: next(s)
+
+  defp arrived(s, turn) do
+    case cut_in(s, turn) do
+      "never" ->
+        s
+
+      0 ->
+        cut(s, turn)
+
+      ms ->
+        # a later one starts the time again; the earlier token is no longer the one that counts
+        token = make_ref()
+        Process.send_after(self(), {:cut_in, token}, ms)
+        %{s | cut_in: token}
+    end
+  end
+
+  defp cut_in(s, turn) do
+    about = Turn.about(turn)
+    Enum.find_value(s.settings["interrupt"], "never", &(Filter.matches?(&1["filter"], about) && &1["cut_in"]))
+  end
+
+  # what stopped it goes next; what was stopped goes again after it, unless a message took its place
+  defp cut(%{work: nil} = s, _by), do: s
+
+  defp cut(s, by) do
+    # what is no longer shown (another conversation began) does not go again
+    at = find(s, s.work.id)
+    taken = at == nil or (Turn.person?(at) and Turn.person?(by) and s.settings["messages"] == "last")
+    stop_work(%{s | first: by.id}, not taken)
+  end
+
+  # an event goes again in its own turn; a message as a new one, since the ledger has the first as interrupted
+  defp again(s, id) do
+    turn = find(s, id)
+
+    if Turn.person?(turn) do
+      s = put(s, id, &%{&1 | state: :interrupted, why: "put back", doing: nil})
+      copy = %{Turn.new(s.next, turn.text) | event: turn.event}
+      put(%{s | next: s.next + 1, turns: s.turns ++ [copy]}, copy.id, & &1)
+    else
+      s = update_in(s.events[id], &%{&1 | lane: :slow})
+      put(s, id, &%{Turn.again(&1) | doing: "waiting for System 2"})
+    end
+  end
+
+  defp up_next(s) do
+    waiting = for %{state: :waiting} = t <- s.turns, slow?(s, t), do: t
+
+    case Enum.split_with(waiting, &Turn.person?/1) do
+      _ when s.first != nil ->
+        Enum.find(waiting, &(&1.id == s.first)) || up_next(%{s | first: nil})
+
+      {[], events} ->
+        List.first(events)
 
       {said, _} ->
-        {missed, [id]} = Enum.split(said, -1)
-        s = Enum.reduce(missed, s, fn id, s -> put(s, id, &%{&1 | state: :interrupted}) end)
-        s = put(s, id, &%{&1 | state: :working, doing: "reading your message"})
-        {before, [turn | _]} = Enum.split_while(s.turns, &(&1.id != id))
-        input = Map.put(s.input, "text", turn.text)
-        input = if before == [], do: input, else: Map.put(input, "earlier", before |> recent() |> Enum.map(&exchange/1))
-        work(s, id, input, "message" |> Event.new("person") |> Event.about())
+        if s.settings["messages"] == "last", do: List.last(said), else: hd(said)
+    end
+  end
+
+  defp slow?(s, turn), do: Turn.person?(turn) or s.events[turn.id][:lane] == :slow
+
+  # System 2 takes a person's messages first, then the events, one at a time
+  defp next(%{work: nil} = s) do
+    case up_next(s) do
+      nil ->
+        s
+
+      turn ->
+        s = %{s | first: nil}
+        if Turn.person?(turn), do: message(s, turn), else: event_work(s, turn)
     end
   end
 
   defp next(s), do: s
 
-  defp work(s, id, input, about) do
-    loop = s.loop
-    # it has only the decision to give back: what it taught nobody is in the ledger
-    task = Task.async(fn -> loop |> Cascode.decide(input, about) |> elem(0) end)
-    %{s | work: %{id: id, ref: task.ref, pid: task.pid}}
+  defp message(s, turn) do
+    {before, _} = Enum.split_while(s.turns, &(&1.id != turn.id))
+    said = for t <- before, Turn.person?(t), t.why != "put back", do: t.id
+
+    # with "last", what was said before it and never sent goes along as said
+    s = Enum.reduce(said, s, &put(&2, &1, fn t -> if t.state == :waiting, do: %{t | state: :interrupted}, else: t end))
+    s = put(s, turn.id, &%{&1 | state: :working, doing: "reading your message"})
+    earlier = Enum.map(said, &find(s, &1))
+    input = Map.put(s.input, "text", turn.text)
+    input = if earlier == [], do: input, else: Map.put(input, "earlier", earlier |> recent() |> Enum.map(&exchange/1))
+    work(s, turn.id, s.loop, input, event: turn.event)
   end
 
-  # a newer event takes the place of one like it that still waits
-  defp replace(s, event) do
-    same = &(&1["source"] == event["source"] and &1["type"] == event["type"] and &1["subject"] == event["subject"])
+  defp event_work(s, turn) do
+    e = s.events[turn.id]
+    s = put(s, turn.id, &%{&1 | state: :working, doing: "thinking about it"})
+    input = Map.merge(s.input, Event.input(e.event))
 
-    case Enum.find(s.events, fn {_, e} -> same.(e) end) do
-      {id, _} -> put(%{s | events: Map.delete(s.events, id)}, id, &%{&1 | state: :interrupted, why: "replaced"})
-      nil -> s
+    if e.tried && s.lanes.slow,
+      do: work(s, turn.id, s.lanes.slow, input, event: e.seq, tried: e.tried),
+      else: work(s, turn.id, s.loop, input, event: e.seq)
+  end
+
+  defp work(s, id, loop, input, opts) do
+    # it has only the decision to give back: what it taught nobody is in the ledger
+    task = Task.async(fn -> loop |> Cascode.decide(input, opts) |> elem(0) end)
+    %{s | work: %{id: id, ref: task.ref, pid: task.pid, again: false}}
+  end
+
+  # a newer event takes the place of one like it that has not been started
+  defp replace(s, event) do
+    about = Map.take(event, ~w(source type subject))
+
+    case Enum.find(s.turns, &(&1.state == :waiting and not Turn.person?(&1) and Turn.about(&1) == about)) do
+      nil ->
+        s
+
+      turn ->
+        {:ok, _, _} = Ledger.append(s.loop.ledger, %{"kind" => "dropped", "event" => turn.event, "why" => "replaced"})
+        s = put(%{s | events: Map.delete(s.events, turn.id)}, turn.id, &%{&1 | state: :interrupted, why: "replaced"})
+        %{s | turns: Enum.reject(s.turns, &(&1.id == turn.id))}
     end
+  end
+
+  # a source may send so many events in a while
+  defp count(s, source) do
+    {most, ms} = s.limit
+    now = System.monotonic_time(:millisecond)
+
+    case s.counts[source] do
+      {start, n} when now - start < ms and n >= most ->
+        {:error, {:too_many, "#{source} sent #{most} events in #{ms} ms"}}
+
+      {start, n} when now - start < ms ->
+        {:ok, put_in(s.counts[source], {start, n + 1})}
+
+      _ ->
+        {:ok, put_in(s.counts[source], {now, 1})}
+    end
+  end
+
+  # the oldest ended turns of other sources go, past the most that are kept
+  defp forget(turns) do
+    ended = for t <- turns, not Turn.person?(t), Turn.ended?(t), do: t.id
+    gone = MapSet.new(Enum.take(ended, max(length(ended) - @kept + 1, 0)))
+    Enum.reject(turns, &(&1.id in gone))
   end
 
   defp recent(turns), do: Enum.drop(turns, max(div(length(turns), @exchanges) - 1, 0) * @exchanges)
@@ -303,12 +629,12 @@ defmodule Cascode.Session do
   defp exchange(t), do: %{"text" => t.text, "reply" => "(no answer: #{t.why || "interrupted"})"}
 
   # the calls that wait are refused first: their run is stopped, and nobody would hear a later yes
-  defp stop_work(%{work: nil} = s), do: s
+  defp stop_work(%{work: nil} = s, _again), do: s
 
-  defp stop_work(s) do
+  defp stop_work(s, again) do
     s = Enum.reduce(Map.keys(s.asking), s, &close(&2, &1, {:block, "interrupted"}, "session"))
     Cascode.interrupt(s.work.pid)
-    s
+    %{s | work: %{s.work | again: again}}
   end
 
   defp close(s, id, answer, who) do
@@ -348,12 +674,22 @@ defmodule Cascode.Session do
     end
   end
 
-  defp tell_asking(s), do: tell(s, {:asking, show(s).asking})
+  defp tell_asking(s), do: tell(s, {:asking, show(s, nil).asking})
 
-  defp tell(s, change) do
-    for {_, pid} <- s.subscribers, do: send(pid, {__MODULE__, self(), change})
+  defp tell(s, {:turn, turn} = change) do
+    about = Turn.about(turn)
+    for {_, {pid, filter}} <- s.subscribers, Filter.matches?(filter, about), do: send(pid, {__MODULE__, self(), change})
     s
   end
 
-  defp show(s), do: %{turns: s.turns, asking: for({_, a} <- Enum.sort_by(s.asking, &elem(&1, 0)), do: a.call)}
+  defp tell(s, change) do
+    for {_, {pid, nil}} <- s.subscribers, do: send(pid, {__MODULE__, self(), change})
+    s
+  end
+
+  defp show(s, filter) do
+    turns = for t <- s.turns, Filter.matches?(filter, Turn.about(t)), do: t
+    asking = if filter, do: [], else: for({_, a} <- Enum.sort_by(s.asking, &elem(&1, 0)), do: a.call)
+    %{turns: turns, asking: asking}
+  end
 end

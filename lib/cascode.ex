@@ -22,7 +22,7 @@ defmodule Cascode do
   - `decision`: `input`, `tier`, `action`, `confidence`, and `by` when the tier says what in it answered (a skill and
     its version; a run and what it took) or, when every tier abstained, why one did; `tried`, what every level asked
     said, in order (its `tier`, and its `action` and `confidence` if it answered, or `blocked`); the loop's `version`;
-    and `event`, what tells apart the event it was about (`Cascode.Event`). `tried` and `version` are there so that what
+    and `event`, the number of the entry `event` it was about. `tried` and `version` are there so that what
     another policy would have done can be worked out later; no level reads them;
   - `run`, `step`, `gap`, `run_end` and `candidate`: what the System 2 tier did before its decision
     (`Cascode.System2.Run`, `Cascode.Tier.System2`);
@@ -79,26 +79,42 @@ defmodule Cascode do
   defp with_hooks(opts, hooks), do: if(Keyword.keyword?(opts), do: Keyword.put(opts, :hooks, hooks), else: opts)
 
   @doc """
-  Decides one input (a JSON-shaped map with string keys) and records the decision; returns it with its `"seq"`. `event`,
-  what tells the event decided on apart (`Cascode.Event.about/1`), goes into the ledger with it and to no level.
+  Decides one input (a JSON-shaped map with string keys) and records the decision; returns it with its `"seq"`.
+
+  The decision records, besides the answer, what every level asked said (`"tried"`) and the loop's `"version"`. Options:
+
+  - `event:`, the ledger number of the event the input came from (an entry `event`), recorded with the decision;
+  - `pass: true`: when no level answers, record nothing and return `{:pass, tried}`, for other levels to go on from;
+  - `tried:`, what the levels before these said, when this goes on from a pass: the input is not offered again to the
+    `UserPromptSubmit` hooks, and the decision records all of it.
   """
-  @spec decide(t, map, map | nil) :: {map, t}
-  def decide(%__MODULE__{} = loop, input, event \\ nil) when is_map(input) do
+  @spec decide(t, map, keyword) :: {map, t} | {:pass, list}
+  def decide(%__MODULE__{} = loop, input, opts \\ []) when is_map(input) do
     none = {"abstain", nil, nil, nil}
+    before = opts[:tried]
+
+    submitted =
+      if before, do: {:ok, loop.ledger}, else: guard(loop.hooks, "UserPromptSubmit", %{"input" => input}, loop.ledger)
 
     {{tier, action, confidence, by}, ledger, tried} =
-      case guard(loop.hooks, "UserPromptSubmit", %{"input" => input}, loop.ledger) do
+      case submitted do
         {:ok, ledger} -> Enum.reduce_while(loop.tiers, {none, ledger, []}, &next(&1, &2, input, loop.hooks))
-        {{:block, reason}, ledger} -> {put_elem(none, 3, %{"reason" => "blocked: " <> reason}), ledger, []}
+        {{:block, reason}, ledger} -> {put_elem(none, 3, %{"reason" => "blocked: " <> reason}), ledger, :blocked}
       end
 
-    entry = %{"kind" => "decision", "input" => input, "tier" => tier, "action" => action, "confidence" => confidence}
-    more = %{"by" => by, "event" => event, "version" => loop.version, "tried" => Enum.reverse(tried)}
-    entry = Map.merge(entry, for({k, v} when v not in [nil, []] <- more, into: %{}, do: {k, v}))
-    {:ok, seq, ledger} = Ledger.append(ledger, entry)
-    decision = Map.put(entry, "seq", seq)
-    Hooks.tell(loop.hooks, "PostDecision", decision)
-    {decision, %{loop | ledger: ledger}}
+    tried = if tried == :blocked, do: [], else: (before || []) ++ Enum.reverse(tried)
+
+    if opts[:pass] && action == nil && submitted |> elem(0) == :ok do
+      {:pass, tried}
+    else
+      entry = %{"kind" => "decision", "input" => input, "tier" => tier, "action" => action, "confidence" => confidence}
+      more = %{"by" => by, "event" => opts[:event], "version" => loop.version, "tried" => tried}
+      entry = Map.merge(entry, for({k, v} when v not in [nil, []] <- more, into: %{}, do: {k, v}))
+      {:ok, seq, ledger} = Ledger.append(ledger, entry)
+      decision = Map.put(entry, "seq", seq)
+      Hooks.tell(loop.hooks, "PostDecision", decision)
+      {decision, %{loop | ledger: ledger}}
+    end
   end
 
   defp next({module, state}, {none, ledger, tried}, input, hooks) do

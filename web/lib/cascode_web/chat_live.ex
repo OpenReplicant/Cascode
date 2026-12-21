@@ -10,8 +10,28 @@ defmodule CascodeWeb.ChatLive do
   def mount(_params, session, socket) do
     case Feed.join(socket, session) do
       :none -> {:ok, redirect(socket, to: "/")}
-      socket -> {:ok, socket |> assign(draft: 0) |> assign(page_title: socket.assigns.title)}
+      socket -> {:ok, socket |> assign(draft: 0, page_title: socket.assigns.title) |> settings()}
     end
+  end
+
+  @person %{"exact" => %{"source" => "person", "type" => "message"}}
+
+  # how a person's message cuts in: the first rule for messages, of the session's settings
+  defp settings(socket) do
+    set = Session.settings(socket.assigns.session)
+    message = %{"source" => "person", "type" => "message"}
+    rule = Enum.find(set["interrupt"], &Cascode.Event.Filter.matches?(&1["filter"], message))
+
+    {cut, seconds} =
+      case rule && rule["cut_in"] do
+        0 -> {"now", 3}
+        ms when is_integer(ms) -> {"after", max(div(ms, 1000), 1)}
+        _ -> {"never", 3}
+      end
+
+    assign(socket, settings: set, cut: cut, seconds: seconds)
+  catch
+    :exit, _ -> assign(socket, settings: nil, cut: "now", seconds: 3)
   end
 
   @impl true
@@ -23,6 +43,25 @@ defmodule CascodeWeb.ChatLive do
     # a new number is a new, empty box
     socket = update(socket, :draft, &(&1 + 1))
     if text == "", do: {:noreply, socket}, else: Feed.call(socket, &Session.say(&1, text))
+  end
+
+  # the page's choices take the place of the rules for messages; the rules for other sources stay
+  def handle_event("settings", params, socket) do
+    seconds = with {n, ""} <- Integer.parse(params["seconds"] || ""), true <- n in 1..60, do: n, else: (_ -> 3)
+
+    cut_in =
+      case params["cut"] do
+        "now" -> 0
+        "after" -> seconds * 1000
+        _ -> "never"
+      end
+
+    others = Enum.reject(socket.assigns.settings["interrupt"], &(&1["filter"] == @person))
+    set = %{"interrupt" => [%{"filter" => @person, "cut_in" => cut_in} | others], "messages" => params["messages"]}
+
+    case Feed.call(socket, &Session.configure(&1, set)) do
+      {:noreply, socket} -> {:noreply, settings(socket)}
+    end
   end
 
   def handle_event("interrupt", _, socket), do: Feed.call(socket, &Session.interrupt/1)
@@ -40,13 +79,36 @@ defmodule CascodeWeb.ChatLive do
   def render(assigns) do
     ~H"""
     <.header base={@base} current={:chat} up={@up} title={@title}>
+      <details :if={@settings} id="settings" class="settings" phx-mounted={JS.ignore_attributes(["open"])}>
+        <summary>Interrupting</summary>
+        <form phx-change="settings">
+          <label>
+            A message cuts in
+            <select name="cut">
+              <option value="now" selected={@cut == "now"}>at once</option>
+              <option value="after" selected={@cut == "after"}>after a pause</option>
+              <option value="never" selected={@cut == "never"}>never: it waits</option>
+            </select>
+          </label>
+          <label>
+            Pause (s) <input type="number" name="seconds" min="1" max="60" value={@seconds} disabled={@cut != "after"} />
+          </label>
+          <label>
+            Messages that waited
+            <select name="messages">
+              <option value="last" selected={@settings["messages"] == "last"}>only the last is answered</option>
+              <option value="each" selected={@settings["messages"] == "each"}>each is answered</option>
+            </select>
+          </label>
+        </form>
+      </details>
       <button :if={@turns != []} type="button" phx-click="new">New conversation</button>
     </.header>
 
     <main id="turns" phx-hook="Follow">
       <p :if={@turns == []} class="hint">Ask something. What it does shows here as it works.</p>
       <article :for={t <- @turns} id={"turn-#{t.id}"}>
-        <div class={if t.source, do: "event", else: "you"}>{t.text}</div>
+        <div class={if Cascode.Session.Turn.person?(t), do: "you", else: "event"}>{t.text}</div>
         <.steps :if={t.state == :working} steps={t.steps} results={false} />
         <details
           :if={t.steps != [] and t.state != :working}

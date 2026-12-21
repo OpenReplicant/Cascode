@@ -50,12 +50,13 @@ Same sign-in; POST needs `content-type: application/json` (415 otherwise).
 ```
 POST /api/say {"text": "hi", "wait": true}   the turn, once it has ended; without wait, {"id"}
 POST /api/event {"event": {"type": "alert", "source": "monitor"}, "replace": false, "wait": true}   the same, for an event
+GET  /api/settings     POST /api/settings {"messages": "each"}   how it cuts in
 POST /api/interrupt {}     POST /api/new {}
 POST /api/rate {"id": 1, "good": true, "note": "ok"}     POST /api/answer {"id": 1, "yes": true}
 GET  /api/view
 ```
 
-Bad input is 400, an unknown number 404, a session that is not there 503; each has `{"message"}`.
+Bad input is 400, an unknown number 404, a source past its limit 429, a session that is not there 503; each has `{"message"}`.
 
 ## Tests
 

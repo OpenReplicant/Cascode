@@ -5,6 +5,7 @@ defmodule CascodeWeb.Feed do
   """
   import Phoenix.Component, only: [assign: 2]
   alias Cascode.Session
+  alias Cascode.Session.Turn
 
   @retry 2_000
 
@@ -72,7 +73,9 @@ defmodule CascodeWeb.Feed do
   end
 
   defp change(socket, {:asking, calls}), do: assign(socket, asking: calls)
-  defp change(socket, :new), do: assign(socket, turns: [], asking: [])
+  # what other sources sent and still waits is not of the conversation, and stays
+  defp change(socket, :new),
+    do: assign(socket, turns: Enum.reject(socket.assigns.turns, &(Turn.person?(&1) or Turn.ended?(&1))), asking: [])
 
   @doc "Calls the session with `fun`; a session that is not there is said so and looked for again."
   def call(socket, fun) do

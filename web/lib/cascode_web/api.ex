@@ -5,7 +5,9 @@ defmodule CascodeWeb.API do
 
   - `POST /api/say` `{"text", "wait"}`: the turn, once it has ended with `wait: true`; else `{"id"}`;
   - `POST /api/event` `{"event", "replace", "wait"}`: an event from a source (`Cascode.Event`: `type` and `source` at
-    least), answered as `say` is; with `replace: true` it takes the place of one like it that still waits;
+    least), answered as `say` is; with `replace: true` it takes the place of one like it that has not been started; 429
+    past the source's limit;
+  - `GET /api/settings`, `POST /api/settings` `{"interrupt", "messages"}`: how it cuts in (`Cascode.Session.configure/2`);
   - `POST /api/interrupt`, `POST /api/new`: `{}`;
   - `POST /api/rate` `{"id", "good", "note"}` and `POST /api/answer` `{"id", "yes", "note"}`;
   - `GET /api/view`: `{"turns", "asking"}`.
@@ -44,6 +46,7 @@ defmodule CascodeWeb.API do
         case Session.event(s, event, replace: replace) do
           {:ok, id} when wait -> turn(conn, Session.await(s, id))
           {:ok, id} -> send_json(conn, 200, %{id: id})
+          {:error, {:too_many, why}} -> error(conn, 429, why)
           {:error, why} -> error(conn, 400, why)
         end
       end)
@@ -51,6 +54,21 @@ defmodule CascodeWeb.API do
       {:error, conn} -> conn
       {:bad, why} -> error(conn, 400, why)
     end
+  end
+
+  get "/settings" do
+    up(conn, fn s -> send_json(conn, 200, Session.settings(s)) end)
+  end
+
+  post "/settings" do
+    with_body(conn, fn body ->
+      up(conn, fn s ->
+        case Session.configure(s, body) do
+          {:ok, all} -> send_json(conn, 200, all)
+          {:error, why} -> error(conn, 400, why)
+        end
+      end)
+    end)
   end
 
   post "/interrupt" do

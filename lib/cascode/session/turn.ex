@@ -1,10 +1,11 @@
 defmodule Cascode.Session.Turn do
   @moduledoc """
-  One message of a conversation and what was done about it, as `Cascode.Session` shows it: a map made from the ledger's
+  One event (a person's message, or another source's) and what was done about it, as `Cascode.Session` shows it: a map made from the ledger's
   lines, so it is the same while it happens and when it is read again after a restart.
 
-  - `id`, `text`, `state` (`:waiting`, `:working`, `:answered`, `:interrupted` or `:failed`); `source` and `type`, `nil` for a
-    person's message, else its event's, and `text` a few words that name the event (`Cascode.Event.label/1`);
+  - `id`, `text`, `state` (`:waiting`, `:working`, `:answered`, `:interrupted` or `:failed`); `source`, `type` and
+    `subject`, its event's (`"person"` and `"message"` for a message); `text`, the message, or a few words that name the
+    event (`Cascode.Event.label/1`); `event`, the number of its entry `event` in the ledger;
   - `reply`, or `why` there is none; `said`, the reply as far as it is written, and `doing`, what it is at, while it works;
   - `decision`, its number in the ledger, with the `tier` that answered and its `confidence`; `run`, System 2's run, if any;
     and `took`, what the decision's `by` says of the model, steps, tokens, cost and time;
@@ -17,77 +18,138 @@ defmodule Cascode.Session.Turn do
   @chars 600
   @working [:waiting, :working]
 
-  def new(id, text, event \\ %{}) do
-    none = Map.from_keys(~w(reply said why doing decision tier confidence run rating mark)a, nil)
-    about = %{source: event["source"], type: event["type"]}
-    Map.merge(none, Map.merge(about, %{id: id, text: text, state: :waiting, steps: [], took: %{}}))
+  @doc "A turn that waits; `about` has the event's `source`, `type` and `subject` (a person's message without them)."
+  def new(id, text, about \\ %{}) do
+    none = Map.from_keys(~w(reply said why doing decision tier confidence run rating mark event subject)a, nil)
+    kind = %{source: about["source"] || "person", type: about["type"] || "message", subject: about["subject"]}
+    Map.merge(none, Map.merge(kind, %{id: id, text: text, state: :waiting, steps: [], took: %{}}))
   end
+
+  @doc "Whether it is a person's message."
+  def person?(turn), do: turn.source == "person" and turn.type == "message"
+
+  @doc "Its event's attributes, as a filter (`Cascode.Event.Filter`) sees them."
+  def about(turn),
+    do:
+      for(
+        {k, v} when is_binary(v) <- [source: turn.source, type: turn.type, subject: turn.subject],
+        into: %{},
+        do: {to_string(k), v}
+      )
+
+  @doc "The same turn, as it was before anything was done about it."
+  def again(turn), do: %{new(turn.id, turn.text, about(turn)) | event: turn.event}
 
   def ended?(turn), do: turn.state not in @working
 
   @doc "The turn without an answer, for good."
   def fail(turn, why), do: %{turn | state: :failed, why: why, doing: nil}
 
-  @doc "The turns that a ledger's lines hold since the last conversation began, numbered from `first`."
+  @doc """
+  The turns that a ledger's lines hold since the last conversation began, numbered from `first`. Another source's event
+  that was not decided waits again; a message that was being worked on is there without an answer.
+  """
   def restore(lines, first) do
-    lines
-    |> Enum.reduce([], fn
-      %{"entry" => %{"kind" => "conversation"}}, _ -> []
-      line, turns -> again(turns, line, first)
-    end)
-    |> case do
-      # it was being worked on when the loop stopped
-      [last | before] ->
-        Enum.reverse([if(ended?(last), do: last, else: fail(last, "stopped before it was answered")) | before])
+    acc = Enum.reduce(lines, %{turns: [], open: nil, events: %{}, first: first}, &again/2)
 
-      [] ->
-        []
+    for t <- Enum.reverse(acc.turns) do
+      cond do
+        ended?(t) -> t
+        person?(t) -> fail(t, "stopped before it was answered")
+        true -> again(t)
+      end
     end
   end
 
-  defp again(turns, %{"entry" => entry} = line, first) do
-    open = match?([%{state: :working} | _], turns)
+  defp again(%{"entry" => entry} = line, acc) do
+    case entry do
+      %{"kind" => "conversation"} ->
+        turns = Enum.filter(acc.turns, &(not person?(&1) and not ended?(&1)))
+        %{acc | turns: turns, open: Enum.find_value(turns, &(&1.id == acc.open && acc.open))}
 
-    case {entry, turns} do
+      %{"kind" => "event", "event" => %{"source" => "person", "type" => "message", "data" => %{"text" => text}}} ->
+        add_turn(acc, %{new(next_id(acc), text) | event: line["seq"]}, line["seq"])
+
+      %{"kind" => "event", "event" => %{"type" => _, "source" => _} = event} ->
+        add_turn(acc, %{new(next_id(acc), Cascode.Event.label(event), event) | event: line["seq"]}, line["seq"])
+
+      %{"kind" => "dropped", "event" => seq} ->
+        id = acc.events[seq]
+        %{acc | turns: Enum.reject(acc.turns, &(&1.id == id)), events: Map.delete(acc.events, seq)}
+
+      # a message put back goes again as a turn of its own, on the same event
+      %{"kind" => "decision", "event" => seq} when is_map_key(acc.events, seq) ->
+        open = acc.open && Enum.find(acc.turns, &(&1.id == acc.open))
+        on(acc, if(open && open.event in [seq, nil], do: open.id, else: acc.events[seq]), line)
+
       # a message of the conversation before ends in this one: it was being worked on when this one began
-      {%{"kind" => "decision", "by" => %{"run" => _}}, _} when not open ->
-        turns
+      %{"kind" => "decision", "by" => %{"run" => _}} when acc.open == nil ->
+        acc
 
-      {%{"kind" => kind, "input" => input}, _} when kind in ~w(run decision) and is_map(input) ->
-        case said(input) do
-          {text, event} ->
-            turns =
-              case turns do
-                [last | before] when open and kind == "run" -> [fail(last, "stopped before it was answered") | before]
-                _ -> turns
-              end
+      %{"kind" => kind, "input" => input} when kind in ~w(run decision) and is_map(input) ->
+        begun(acc, kind, said(input), line)
 
-            if open and kind == "decision",
-              do: first_seen(turns, line),
-              else: [see(%{new(first + length(turns), text, event) | state: :working}, line) | turns]
+      %{"kind" => "outcome", "decision" => seq} ->
+        %{acc | turns: Enum.map(acc.turns, &if(&1.decision == seq, do: see(&1, line), else: &1))}
 
-          nil ->
-            if open, do: first_seen(turns, line), else: turns
-        end
-
-      {%{"kind" => "outcome", "decision" => seq}, _} ->
-        Enum.map(turns, &if(&1.decision == seq, do: see(&1, line), else: &1))
-
-      {_, [_ | _]} when open ->
-        first_seen(turns, line)
+      _ when acc.open != nil ->
+        on(acc, acc.open, line)
 
       _ ->
-        turns
+        acc
     end
   end
 
-  defp first_seen([last | before], line), do: [see(last, line) | before]
+  # a run, or a decision without one, begins a turn: an event's that waited, or one of its own
+  defp begun(acc, "decision", _said, line) when acc.open != nil, do: on(acc, acc.open, line)
+  defp begun(acc, _kind, nil, line), do: if(acc.open, do: on(acc, acc.open, line), else: acc)
+
+  defp begun(acc, _kind, {text, about}, line) do
+    acc = if acc.open, do: on(acc, acc.open, &fail(&1, "stopped before it was answered")), else: acc
+    oldest = Enum.reverse(acc.turns)
+
+    waited =
+      if about == %{},
+        do: Enum.find(oldest, &(&1.state == :waiting and person?(&1) and &1.text == text)),
+        else: Enum.find(oldest, &(&1.state == :waiting and not person?(&1) and about(&1) == about))
+
+    # the messages before it that waited went along with it, as said
+    acc =
+      if waited && person?(waited),
+        do:
+          Enum.reduce(oldest, acc, fn t, acc ->
+            if person?(t) and t.state == :waiting and t.id < waited.id,
+              do: on(acc, t.id, &%{&1 | state: :interrupted}),
+              else: acc
+          end),
+        else: acc
+
+    acc =
+      if waited,
+        do: on(acc, waited.id, &%{&1 | state: :working}),
+        else: add_turn(acc, %{new(next_id(acc), text, about) | state: :working}, nil)
+
+    id = if waited, do: waited.id, else: hd(acc.turns).id
+    on(%{acc | open: id}, id, line)
+  end
+
+  defp add_turn(acc, turn, nil), do: %{acc | turns: [turn | acc.turns]}
+  defp add_turn(acc, turn, seq), do: %{acc | turns: [turn | acc.turns], events: Map.put(acc.events, seq, turn.id)}
+  defp next_id(acc), do: acc.first + length(acc.turns)
+
+  # a line, or a change, about turn `id`; the turn that was being worked on is no longer once it has ended
+  defp on(acc, id, change) do
+    change = if is_function(change), do: change, else: &see(&1, change)
+    turns = Enum.map(acc.turns, &if(&1.id == id, do: change.(&1), else: &1))
+    open = if acc.open == id and Enum.any?(turns, &(&1.id == id and ended?(&1))), do: nil, else: acc.open
+    %{acc | turns: turns, open: open}
+  end
 
   # what a turn began with: a person's message, or an event without what told it apart
   defp said(%{"text" => text}) when is_binary(text), do: {text, %{}}
 
   defp said(%{"type" => type, "source" => source} = input) when is_binary(type) and is_binary(source),
-    do: {Cascode.Event.label(input), input}
+    do: {Cascode.Event.label(input), Map.take(input, ~w(source type subject))}
 
   defp said(_), do: nil
 
@@ -150,6 +212,7 @@ defmodule Cascode.Session.Turn do
     by = e["by"] || %{}
     took = Map.take(by, ~w(model class profile steps tokens cost ms))
     t = %{t | decision: seq, tier: e["tier"], confidence: e["confidence"], took: took, doing: nil}
+    t = if is_integer(e["event"]), do: %{t | event: e["event"]}, else: t
 
     cond do
       e["action"] -> %{t | state: :answered, reply: by["text"] || e["action"], said: nil}
