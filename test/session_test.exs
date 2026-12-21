@@ -511,4 +511,29 @@ defmodule Cascode.SessionTest do
     Session.await(session, said, 5000)
     assert %{state: :answered} = Session.await(session, hd(ticks).id, 5000)
   end
+
+  test "an outcome names its decision by number or by its event, and only a decision", ctx do
+    session = says(ctx, fn _ -> {:answer, "noted", 0.9} end)
+    {:ok, id} = Session.event(session, alert("monitor", %{"id" => "a-1"}))
+    %{decision: seq} = Session.await(session, id, 5000)
+
+    assert {:ok, ^seq} = Session.outcome(session, %{"event" => "a-1", "source" => "monitor"}, %{"source" => "env"})
+    assert {:ok, ^seq} = Session.outcome(session, %{"decision" => seq}, %{"source" => "look-back", "result" => "bad"})
+    assert {:error, {:missing, _}} = Session.outcome(session, %{"decision" => seq - 1}, %{"source" => "env"})
+
+    assert {:error, {:missing, _}} =
+             Session.outcome(session, %{"event" => "b", "source" => "monitor"}, %{"source" => "e"})
+
+    assert {:error, "name a" <> _} = Session.outcome(session, %{"event" => "a-1"}, %{"source" => "env"})
+    assert {:error, "an outcome is" <> _} = Session.outcome(session, %{"decision" => seq}, %{"result" => "good"})
+
+    assert {:error, "a \"result\"" <> _} =
+             Session.outcome(session, %{"decision" => seq}, %{"source" => "e", "result" => 1})
+
+    assert {:error, "an outcome is at most" <> _} =
+             Session.outcome(session, %{"decision" => seq}, %{"source" => "e", "x" => String.duplicate("x", 5000)})
+
+    outcomes = for %{"entry" => %{"kind" => "outcome"} = e} <- Cascode.Ledger.read(ctx.path), do: e
+    assert [%{"decision" => ^seq, "outcome" => %{"source" => "env"}}, %{"outcome" => %{"result" => "bad"}}] = outcomes
+  end
 end

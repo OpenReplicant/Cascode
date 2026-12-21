@@ -96,6 +96,8 @@ is made from the ledger's lines, so it reads the same live and after a restart.
 {:ok, id} = Cascode.Session.say(session, "Which port does the desktop use?")
 %{state: :answered, reply: reply, steps: steps} = Cascode.Session.await(session, id)
 :ok = Cascode.Session.rate(session, id, true)
+# what came of a decision, from anything that saw it: by its number, or by its event's id and source
+{:ok, _seq} = Cascode.Session.outcome(session, %{"event" => "a-1", "source" => "monitor"}, %{"source" => "env", "result" => "good"})
 ```
 
 **The environment.** A message is one kind of event. Any source can send the session an event (`Cascode.Session.event/3`,

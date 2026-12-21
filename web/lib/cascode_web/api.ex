@@ -10,6 +10,9 @@ defmodule CascodeWeb.API do
   - `GET /api/settings`, `POST /api/settings` `{"interrupt", "messages"}`: how it cuts in (`Cascode.Session.configure/2`);
   - `POST /api/interrupt`, `POST /api/new`: `{}`;
   - `POST /api/rate` `{"id", "good", "note"}` and `POST /api/answer` `{"id", "yes", "note"}`;
+  - `POST /api/outcome` `{"decision"}` or `{"event", "source"}`, with `{"outcome": {"source", "result", ...}}`: what came
+    of a decision, from whoever saw it (`Cascode.Session.outcome/3`); `{"decision"}`, its number, or 404 when there is
+    none yet;
   - `GET /api/view`: `{"turns", "asking"}`.
 
   A bad request is 400, an unknown number 404, a session that is not there 503, each with `{"message"}`.
@@ -89,6 +92,21 @@ defmodule CascodeWeb.API do
     end)
   end
 
+  post "/outcome" do
+    with {:ok, body} <- body(conn), {:ok, outcome} <- outcome(body["outcome"]) do
+      up(conn, fn s ->
+        case Session.outcome(s, Map.delete(body, "outcome"), outcome) do
+          {:ok, seq} -> send_json(conn, 200, %{decision: seq})
+          {:error, {:missing, why}} -> error(conn, 404, why)
+          {:error, why} -> error(conn, 400, why)
+        end
+      end)
+    else
+      {:error, conn} -> conn
+      {:bad, why} -> error(conn, 400, why)
+    end
+  end
+
   post "/answer" do
     with_body(conn, fn body ->
       with {:ok, id} <- id(body), {:ok, yes} <- flag(body, "yes", nil), {:ok, note} <- note(body) do
@@ -142,6 +160,8 @@ defmodule CascodeWeb.API do
 
   defp object(%{} = event), do: {:ok, event}
   defp object(_), do: {:bad, "event must be a JSON object"}
+  defp outcome(%{} = outcome), do: {:ok, outcome}
+  defp outcome(_), do: {:bad, "outcome must be a JSON object"}
 
   defp flag(body, key, default) do
     case Map.fetch(body, key) do
