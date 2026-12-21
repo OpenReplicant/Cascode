@@ -73,3 +73,6 @@ th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--colo
 .tree progress::-moz-progress-bar { background: var(--color-ring-info); }
 .entry { max-height: 320px; overflow: auto; }
 footer a { color: var(--color-ring-info); }
+.settings { position: relative; font-size: 13px; }
+.settings form { position: absolute; right: 0; z-index: 2; display: grid; gap: 8px; width: max-content; padding: 12px; border: 1px solid var(--color-border-primary); border-radius: 8px; background: var(--color-background-primary); }
+.settings label { display: grid; gap: 4px; }

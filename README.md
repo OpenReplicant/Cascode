@@ -100,12 +100,16 @@ is made from the ledger's lines, so it reads the same live and after a restart.
 
 **The environment.** A message is one kind of event. Any source can send the session an event (`Cascode.Session.event/3`,
 or `POST /api/event` from another process), in the form of a [CloudEvent](https://github.com/cloudevents/spec) (`type`
-and `source` at least). The loop decides on it with the same tiers, and the turn goes back to every subscriber with the
-event's `source`, so the source that cares can act on the answer. A person's messages go first and cut in; other events
-wait their turn, in order, and a newer one may take the place of one like it that still waits. `Cascode.Source.Timer` is
-the first source besides a person. The tiers see an event without its `id` and `time`, so a repeat is decided alike; the
-decision in the ledger has the event, what every tier said (`tried`) and the loop's `version`, so that how well a policy
-did, and what another would have done, can be worked out later.
+and `source` at least). It is in the ledger before the call returns, and its decision names it, so an event that was not
+decided when the session stopped waits again after a restart. The levels before System 2 take events at once, beside
+whatever System 2 is doing; what they cannot answer waits for System 2, after a person's messages. A source subscribes
+with a filter in CloudEvents' own form (`Cascode.Event.Filter`: exact, prefix, suffix, all, any, not) and gets the turns
+of its events. Each source may send so many events in a while, and a newer event may take the place of one like it that
+waits. How things cut in is a setting a person can change (rules by filter: at once, after a pause that a later message
+starts again, or never; and whether only the last of the waiting messages is answered, or each), kept in the ledger.
+`Cascode.Source.Timer` is the first source besides a person. The tiers see an event without its `id` and `time`, so a
+repeat is decided alike; the decision has what every tier said (`tried`) and the loop's `version`, so that how well a
+policy did, and what another would have done, can be worked out later.
 
 ```elixir
 children = [
@@ -113,6 +117,8 @@ children = [
   {Cascode.Source.Timer, session: :assistant, every: :timer.minutes(10), type: "look back"}
 ]
 {:ok, id} = Cascode.Session.event(:assistant, %{"type" => "alert", "source" => "monitor", "data" => %{"disk" => 0.97}})
+Cascode.Session.subscribe(:assistant, %{"exact" => %{"source" => "monitor"}})   # the answers to the monitor's events
+Cascode.Session.configure(:assistant, %{"messages" => "each"})
 ```
 
 **Its pages** are the package in [`web/`](web/README.md), `cascode_web`: the conversation as it happens, each run as a tree

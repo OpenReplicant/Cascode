@@ -130,6 +130,24 @@ defmodule CascodeWeb.WebTest do
     shows(other, "Ask something")
   end
 
+  test "how a message cuts in is chosen on the page; the rules for other sources stay", ctx do
+    start_session(ctx, says(&answer/1))
+    monitor = %{"filter" => %{"exact" => %{"source" => "monitor"}}, "cut_in" => 0}
+    {:ok, _} = Session.configure(ctx.name, %{"interrupt" => [monitor | Session.settings(ctx.name)["interrupt"]]})
+    start_web(ctx)
+    view = open()
+    assert render(view) =~ "Interrupting"
+    view |> element("#settings form") |> render_change(%{"cut" => "after", "seconds" => "4", "messages" => "each"})
+    person = %{"exact" => %{"source" => "person", "type" => "message"}}
+
+    assert %{"messages" => "each", "interrupt" => [%{"filter" => ^person, "cut_in" => 4000}, ^monitor]} =
+             Session.settings(ctx.name)
+
+    assert render(view) =~ ~s(value="after" selected)
+    view |> element("#settings form") |> render_change(%{"cut" => "never", "messages" => "last"})
+    assert %{"interrupt" => [%{"cut_in" => "never"}, ^monitor]} = Session.settings(ctx.name)
+  end
+
   test "a message that has no answer, and a stop", ctx do
     test = self()
 
@@ -283,6 +301,10 @@ defmodule CascodeWeb.WebTest do
              json(api("/api/event", %{event: event, wait: true}))
 
     assert %{"id" => _} = json(api("/api/event", %{event: event, replace: true}))
+
+    assert %{"messages" => "last"} = json(get(auth(), "/api/settings"))
+    assert %{"messages" => "each"} = json(api("/api/settings", %{messages: "each"}))
+    assert api("/api/settings", %{messages: "some"}).status == 400
 
     for {path, body, status} <- [
           {"/api/say", %{}, 400},
