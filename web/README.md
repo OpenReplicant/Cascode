@@ -53,6 +53,7 @@ POST /api/event {"event": {"type": "alert", "source": "monitor"}, "replace": fal
 GET  /api/settings     POST /api/settings {"messages": "each"}   how it cuts in
 POST /api/interrupt {}     POST /api/new {}
 POST /api/rate {"id": 1, "good": true, "note": "ok"}     POST /api/answer {"id": 1, "yes": true}
+POST /api/outcome {"event": "a-1", "source": "monitor", "outcome": {"source": "env", "result": "good"}}   (or {"decision": 7, ...})
 GET  /api/view
 ```
 

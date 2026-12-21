@@ -302,6 +302,16 @@ defmodule CascodeWeb.WebTest do
 
     assert %{"id" => _} = json(api("/api/event", %{event: event, replace: true}))
 
+    assert %{"state" => "answered", "decision" => seq} =
+             json(api("/api/event", %{event: Map.put(event, :id, "e-1"), wait: true}))
+
+    assert %{"decision" => ^seq} =
+             json(api("/api/outcome", %{event: "e-1", source: "monitor", outcome: %{source: "env", result: "good"}}))
+
+    assert api("/api/outcome", %{decision: seq + 99, outcome: %{source: "env"}}).status == 404
+    assert api("/api/outcome", %{decision: seq, outcome: %{result: "good"}}).status == 400
+    assert api("/api/outcome", %{decision: seq}).status == 400
+
     assert %{"messages" => "last"} = json(get(auth(), "/api/settings"))
     assert %{"messages" => "each"} = json(api("/api/settings", %{messages: "each"}))
     assert api("/api/settings", %{messages: "some"}).status == 400

@@ -114,6 +114,29 @@ defmodule Cascode.Session do
   @doc "A person's word on how turn `id` was answered, as an outcome of its decision."
   def rate(session, id, good?, note \\ nil), do: GenServer.call(session, {:rate, id, good?, note})
 
+  @doc """
+  What came of a decision, from whoever saw it: the environment, a monitor, a look-back, a person. `about` names the
+  decision, `%{"decision" => seq}`, or the event it was about, `%{"event" => id, "source" => source}` (the event's own
+  `id` and `source`; the latest such event, and its latest decision). `outcome` names who reports it, `"source"`, and
+  holds anything else, at most 4096 bytes as JSON; a `"result"`, when there is one, is `"good"` or `"bad"`. No level
+  reads it while deciding. `{:ok, seq}`, the decision's number; `{:error, {:missing, why}}` when there is no such decision
+  yet; `{:error, why}` for an outcome that is not well formed.
+  """
+  @spec outcome(GenServer.server(), map, map) :: {:ok, pos_integer} | {:error, String.t() | {:missing, String.t()}}
+  def outcome(session, about, outcome) do
+    with :ok <- check_outcome(outcome), do: GenServer.call(session, {:outcome, about, outcome})
+  end
+
+  defp check_outcome(%{"source" => source} = outcome) when is_binary(source) and source != "" do
+    cond do
+      outcome["result"] not in [nil, "good", "bad"] -> {:error, ~s(a "result" is "good" or "bad")}
+      byte_size(JSON.encode!(outcome)) > 4096 -> {:error, "an outcome is at most 4096 bytes as JSON"}
+      true -> :ok
+    end
+  end
+
+  defp check_outcome(_), do: {:error, ~s(an outcome is an object that names its "source")}
+
   @doc "How things stand: `%{turns, asking}`, the turns oldest first."
   def view(session), do: GenServer.call(session, :view)
 
@@ -319,6 +342,17 @@ defmodule Cascode.Session do
 
       _ ->
         {:reply, {:error, :no_such_decision}, s}
+    end
+  end
+
+  def handle_call({:outcome, about, outcome}, _from, s) do
+    case decided(s.loop.ledger, about) do
+      {:ok, seq} ->
+        {:ok, _} = Cascode.outcome(s.loop, seq, outcome)
+        {:reply, {:ok, seq}, s}
+
+      missing ->
+        {:reply, missing, s}
     end
   end
 
@@ -647,6 +681,32 @@ defmodule Cascode.Session do
     GenServer.reply(asked.from, answer)
     tell_asking(s)
   end
+
+  # the decision an outcome is about, by its number or by its event's id and source
+  defp decided(ledger, %{"decision" => seq}) when is_integer(seq) do
+    case Ledger.fetch(ledger, seq) do
+      %{"kind" => "decision"} -> {:ok, seq}
+      _ -> {:error, {:missing, "no decision #{seq}"}}
+    end
+  end
+
+  defp decided(ledger, %{"event" => id, "source" => source}) when is_binary(id) and is_binary(source) do
+    lines = Ledger.read(ledger.path)
+
+    events =
+      for %{"seq" => n, "entry" => %{"kind" => "event", "event" => %{"id" => ^id, "source" => ^source}}} <- lines, do: n
+
+    with [_ | _] <- events,
+         last = List.last(events),
+         [_ | _] = seqs <- for(%{"seq" => n, "entry" => %{"kind" => "decision", "event" => ^last}} <- lines, do: n) do
+      {:ok, List.last(seqs)}
+    else
+      _ when events == [] -> {:error, {:missing, "no event #{id} from #{source}"}}
+      _ -> {:error, {:missing, "event #{id} from #{source} has no decision yet"}}
+    end
+  end
+
+  defp decided(_, _), do: {:error, ~s(name a "decision" number, or an "event" id with its "source")}
 
   defp find(s, id), do: Enum.find(s.turns, &(&1.id == id))
   defp at_work(%{work: nil} = s, _change), do: s
