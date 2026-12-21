@@ -5,6 +5,9 @@ defmodule Cascode.SessionTest do
 
   @moduletag :tmp_dir
 
+  # an event of the monitor's cuts in at once
+  @alarms [%{"filter" => %{"exact" => %{"source" => "monitor"}}, "cut_in" => 0}]
+
   defmodule Says do
     # a tier that does what it is told to
     @behaviour Cascode.Tier
@@ -21,10 +24,13 @@ defmodule Cascode.SessionTest do
   defp model(ctx, replies, opts \\ []) do
     {gateway, requests} = StubGateway.start(replies, Cascode.System2.Loop)
     {own, opts} = Keyword.split(opts, [:ask, :wait, :input, :settings, :limit])
+    {hooks, opts} = Keyword.pop(opts, :hooks, [])
 
     base = [gateway: gateway, model: "m", local: ["m"], workspace: Path.join(ctx.tmp_dir, "files"), time: 20_000]
-    loop = fn -> [ledger_path: ctx.path, tiers: [{System2, Keyword.merge(base, opts)}]] end
-    {start_supervised!({Session, [loop: loop] ++ own}, id: make_ref(), restart: :temporary), requests}
+    loop = fn -> [ledger_path: ctx.path, tiers: [{System2, Keyword.merge(base, opts)}], hooks: hooks] end
+    session = start_supervised!({Session, [loop: loop] ++ own}, id: make_ref(), restart: :temporary)
+    Process.put(session, requests)
+    {session, requests}
   end
 
   defp says(ctx, does, own \\ []) do
@@ -176,6 +182,7 @@ defmodule Cascode.SessionTest do
     {:ok, two} = Session.say(session, "two")
     assert_receive {Session, _, {:turn, %{id: ^two, doing: "thinking"}}}, 5000
     waiting = Task.async(fn -> Session.await(session, two) end)
+    assert eventually(fn -> length(requests.()) == 2 end)
     Process.sleep(20)
     assert Session.new(session) == :ok
     assert_receive {Session, _, :new}
@@ -283,15 +290,20 @@ defmodule Cascode.SessionTest do
 
   # the quick levels (`Says`) and System 2 behind them, on a scripted model
   defp both(ctx, does, replies, own \\ []) do
-    {gateway, _} = StubGateway.start(replies, Cascode.System2.Loop)
+    {gateway, requests} = StubGateway.start(replies, Cascode.System2.Loop)
     base = [gateway: gateway, model: "m", local: ["m"], workspace: Path.join(ctx.tmp_dir, "files"), time: 20_000]
     loop = [ledger_path: ctx.path, version: "v7", tiers: [{Says, does: does}, {System2, base}]]
-    start_supervised!({Session, [loop: loop] ++ own}, id: make_ref(), restart: :temporary)
+    session = start_supervised!({Session, [loop: loop] ++ own}, id: make_ref(), restart: :temporary)
+    Process.put(session, requests)
+    session
   end
 
-  # the model has been asked, so its first reply is taken
-  defp thinking(session),
-    do: assert(eventually(fn -> Enum.any?(Session.view(session).turns, &(&1.doing == "thinking")) end))
+  # the model has been asked, so its first reply is taken. A turn says "thinking" just before its request leaves: one
+  # stopped in between leaves that reply for the next
+  defp thinking(session) do
+    assert eventually(fn -> Process.get(session).() != [] end)
+    assert Enum.any?(Session.view(session).turns, &(&1.doing == "thinking"))
+  end
 
   defp alert(source \\ "monitor", more \\ %{}), do: Map.merge(%{"type" => "alert", "source" => source}, more)
 
@@ -595,6 +607,35 @@ defmodule Cascode.SessionTest do
     assert length(entries(ctx, "outcome")) == length(entries(ctx, "decision"))
   end
 
+  test "wherever a stop finds the work before the model has it, it is interrupted and goes again", ctx do
+    test = self()
+
+    for stage <- ~w(UserPromptSubmit PreTier SessionStart PreModelCall) do
+      ctx = %{ctx | path: Path.join(ctx.tmp_dir, "#{stage}.jsonl")}
+      times = :counters.new(1, [])
+
+      # the first to come here waits until it has been stopped
+      hold = fn _ ->
+        :counters.add(times, 1, 1)
+        if :counters.get(times, 1) == 1, do: send(test, {:at, stage, self()}) && receive(do: (:go -> :ok)), else: :ok
+      end
+
+      own = [settings: %{"interrupt" => @alarms}, hooks: [{stage, hold}]]
+      {session, requests} = model(ctx, ["Seen.", "Answered."], own)
+      {:ok, _} = Session.say(session, "question")
+      assert_receive {:at, ^stage, pid}, 5000
+      {:ok, _} = Session.event(session, alert())
+      send(pid, :go)
+
+      assert [%{"ended" => "interrupted", "stopped_by" => "event", "again" => true}, _, _] = own(ctx, 3)
+      assert [%{"by" => %{"reason" => "interrupted"}}, _, _] = entries(ctx, "decision")
+      assert length(requests.()) == 2
+
+      assert [%{text: "question", why: "put back"}, %{reply: "Seen."}, %{text: "question", reply: "Answered."}] =
+               Session.view(session).turns
+    end
+  end
+
   test "a run that passed a cap, one that failed, and an input that nothing answered", ctx do
     {session, _} = model(ctx, [:hang], time: 100)
     assert %{state: :failed} = ask(session, "slow")
@@ -710,8 +751,6 @@ defmodule Cascode.SessionTest do
     :erlang.resume_process(pid)
     results
   end
-
-  @alarms [%{"filter" => %{"exact" => %{"source" => "monitor"}}, "cut_in" => 0}]
 
   test "a message that a person stopped stays stopped when an event cuts in too; the first stop is the one told of",
        ctx do
