@@ -312,20 +312,28 @@ defmodule Cascode.System2Test do
     session = %{"source" => "session", "ended" => "abstained"}
     env = %{"source" => "env", "result" => "bad"}
     person = %{"source" => "person", "result" => "good"}
+    # from before an outcome had to name its source: a person's
+    unnamed = %{"result" => "good"}
 
     loop =
-      for {order, outcomes} <- [{"apples", [person, env, session]}, {"pears", [env, session]}], reduce: loop do
+      for {order, outcomes} <- [
+            {"apples", [person, env, session]},
+            {"pears", [env, session]},
+            {"plums", [unnamed, env]}
+          ],
+          reduce: loop do
         loop ->
           {%{"seq" => seq}, loop} = Cascode.decide(loop, %{"order" => order})
           Enum.reduce(outcomes, loop, fn o, loop -> elem(Cascode.outcome(loop, seq, o), 1) end)
       end
 
     Cascode.close(loop)
-    asks = for order <- ["apples", "pears"], do: {"cascode_ledger", %{"words" => order}}
+    asks = for order <- ["apples", "pears", "plums"], do: {"cascode_ledger", %{"words" => order}}
     {_, _, requests} = decide(ctx, asks ++ ["Done."], outcomes: true)
-    [_, apples, pears] = Enum.map(requests, &result/1)
+    [_, apples, pears, plums] = Enum.map(requests, &result/1)
     assert apples =~ ~s|outcome: {"result":"good","source":"person"}|
     assert pears =~ ~s|outcome: {"result":"bad","source":"env"}|
+    assert plums =~ ~s|outcome: {"result":"good"}|
   end
 
   test "a gap is filed, and bad arguments and unknown tools get an answer", ctx do

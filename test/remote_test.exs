@@ -66,8 +66,8 @@ defmodule Cascode.RemoteTest do
 
   # what a session makes of these lines
   defp agents(decision, lines) do
-    agents = Enum.reduce(lines, %{}, &Outcome.hear(&2, &1["seq"], &1["entry"]))
-    Outcome.of(decision, %{agents: agents})["agents"]
+    runs = Enum.reduce(lines, %{}, &Outcome.hear(&2, &1["seq"], &1["entry"]))
+    Outcome.of(decision, %{runs: runs})["agents"]
   end
 
   defp hear(s) do

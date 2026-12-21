@@ -643,6 +643,107 @@ defmodule Cascode.SessionTest do
     assert %{"agent" => "reader", "run" => ^child, "ended" => "capped", "why" => "out of time" <> _, "ms" => _} = agent
   end
 
+  # a sub-agent that has asked the model twice when its tool, `recall`, does what it does
+  defp two_deep(ctx, recall) do
+    replies = [
+      {"delegate", %{"agent" => "reader", "brief" => "Find it."}},
+      {"read", %{"path" => "a.txt"}},
+      {"recall", %{"query" => "q"}}
+    ]
+
+    {session, _} = model(ctx, replies, delegates: %{"reader" => [description: "reads", recall: recall]})
+    {:ok, _} = Session.say(session, "The code?")
+    session
+  end
+
+  test "a sub-agent killed with the run above it is cut off, and what it took is counted", ctx do
+    test = self()
+    session = two_deep(ctx, fn _ -> send(test, :stuck) && Process.sleep(:infinity) end)
+    assert_receive :stuck, 5000
+    Session.interrupt(session)
+    assert [%{"ended" => "interrupted", "tokens" => 330, "agents" => [agent]}] = own(ctx, 1)
+    assert %{"agent" => "reader", "ended" => "cut off", "tokens" => 220} = agent
+  end
+
+  test "of a run that crashed, its own calls and its sub-agent's are counted", ctx do
+    two_deep(ctx, fn _ -> Process.exit(self(), :kill) end)
+    assert [%{"ended" => "failed", "why" => "the run crashed" <> _, "tokens" => 330, "agents" => [agent]}] = own(ctx, 1)
+    assert %{"ended" => "cut off", "tokens" => 220} = agent
+  end
+
+  test "what cuts in when the work is done and its result on its way does not have it done again", ctx do
+    test = self()
+    recall = fn _ -> send(test, {:at, self()}) && receive(do: (:go -> {:ok, "x"})) end
+    {session, _} = model(ctx, [{"recall", %{"query" => "q"}}, "Seen.", "Said."], recall: recall)
+    {:ok, event} = Session.event(session, alert())
+    assert_receive {:at, loop}, 5000
+    ref = Process.monitor(:sys.get_state(session).work.pid)
+
+    # the message is in the session's mailbox before the result is
+    :sys.suspend(session)
+    said = Task.async(fn -> Session.say(session, "hello") end)
+
+    assert eventually(fn ->
+             {:messages, all} = Process.info(session, :messages)
+             Enum.any?(all, &match?({:"$gen_call", _, {:say, _}}, &1))
+           end)
+
+    send(loop, :go)
+    assert_receive {:DOWN, ^ref, _, _, _}, 5000
+    :sys.resume(session)
+
+    {:ok, said} = Task.await(said)
+    assert %{state: :answered, reply: "Said."} = Session.await(session, said, 5000)
+    assert eventually(fn -> :sys.get_state(session).work == nil end)
+    assert %{state: :answered, reply: "Seen."} = Enum.find(Session.view(session).turns, &(&1.id == event))
+    assert [%{"action" => "reply"}, %{"input" => %{"text" => "hello"}}] = entries(ctx, "decision")
+    # it was not interrupted, so nothing stopped it and it does not go again
+    assert [%{"ended" => "answered"} = first, _] = own(ctx, 2)
+    refute Map.has_key?(first, "again") or Map.has_key?(first, "stopped_by")
+  end
+
+  # both stops reach what is being worked on before it can end
+  defp stopped_twice(session, one, two) do
+    pid = :sys.get_state(session).work.pid
+    :erlang.suspend_process(pid)
+    results = [one.(), two.()]
+    :erlang.resume_process(pid)
+    results
+  end
+
+  @alarms [%{"filter" => %{"exact" => %{"source" => "monitor"}}, "cut_in" => 0}]
+
+  test "a message that a person stopped stays stopped when an event cuts in too; the first stop is the one told of",
+       ctx do
+    {session, _} = model(ctx, [:hang, "Seen.", "Again."], settings: %{"interrupt" => @alarms})
+    {:ok, _} = Session.say(session, "one")
+    thinking(session)
+
+    [:ok, {:ok, alarm}] =
+      stopped_twice(session, fn -> Session.interrupt(session) end, fn -> Session.event(session, alert()) end)
+
+    assert %{reply: "Seen."} = Session.await(session, alarm, 5000)
+    assert eventually(fn -> :sys.get_state(session).work == nil end)
+    assert [%{text: "one", state: :interrupted}, %{state: :answered}] = Session.view(session).turns
+    assert [%{"ended" => "interrupted", "stopped_by" => "request"} = first, _] = own(ctx, 2)
+    refute Map.has_key?(first, "again")
+  end
+
+  test "a message that took another's place is answered, also when an event cuts in before that one has ended", ctx do
+    rules = [%{"filter" => %{"exact" => %{"source" => "person"}}, "cut_in" => 0} | @alarms]
+    {session, _} = model(ctx, [:hang, "Seen.", "Two."], settings: %{"interrupt" => rules})
+    {:ok, _} = Session.say(session, "one")
+    thinking(session)
+
+    [{:ok, two}, {:ok, alarm}] =
+      stopped_twice(session, fn -> Session.say(session, "two") end, fn -> Session.event(session, alert()) end)
+
+    assert %{reply: "Seen."} = Session.await(session, alarm, 5000)
+    assert %{state: :answered, reply: "Two."} = Session.await(session, two, 5000)
+    assert ["one", "two", _] = for(t <- Session.view(session).turns, do: t.text)
+    assert %{"stopped_by" => "message"} = hd(own(ctx, 3))
+  end
+
   test "a person's word is above any other's, whichever came last, also after a restart", ctx do
     session = says(ctx, fn _ -> {:answer, "ok", nil} end)
     %{id: id, decision: seq} = ask(session, "one")

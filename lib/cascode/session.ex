@@ -61,7 +61,8 @@ defmodule Cascode.Session do
 
   **What came of a decision** is told by whoever saw it (`rate/4`, `outcome/3`). What the session sees by itself it writes
   as soon as the decision is made (`Cascode.Session.Outcome`): how it ended, the time, the tokens. Nothing here learns from
-  an outcome. A decision that crashed, or that a stop cut off, is not in the ledger, so nothing is written of it.
+  an outcome. A decision that crashed, or was still being made when the session stopped, is not in the ledger, so nothing
+  is written of it; one that was made just before the session was killed may be there without its outcome.
   """
   use GenServer
   alias Cascode.{Event, Ledger}
@@ -414,7 +415,7 @@ defmodule Cascode.Session do
 
   # the rest is about what System 2 is working on
   def handle_info({Ledger, line}, s) do
-    s = if s.work, do: update_in(s.work.agents, &Outcome.hear(&1, line["seq"], line["entry"])), else: s
+    s = if s.work, do: update_in(s.work.runs, &Outcome.hear(&1, line["seq"], line["entry"])), else: s
     {:noreply, at_work(s, &Turn.see(&1, line))}
   end
 
@@ -443,7 +444,9 @@ defmodule Cascode.Session do
     Process.demonitor(ref, [:flush])
     came(s, decision, work)
     s = %{s | work: nil}
-    s = if work.again and find(s, work.id), do: again(s, work.id), else: %{s | events: Map.delete(s.events, work.id)}
+    # a stop may come when the work is done and only its result is on its way: that is not done twice
+    again? = work.again and decision["by"]["reason"] == "interrupted" and find(s, work.id) != nil
+    s = if again?, do: again(s, work.id), else: %{s | events: Map.delete(s.events, work.id)}
     {:noreply, next(s)}
   end
 
@@ -627,7 +630,7 @@ defmodule Cascode.Session do
   defp work(s, id, loop, input, opts) do
     # it has only the decision to give back: what it taught nobody is in the ledger
     task = Task.async(fn -> loop |> Cascode.decide(input, opts) |> elem(0) end)
-    %{s | work: %{id: id, ref: task.ref, pid: task.pid, again: false, stopped: nil, agents: %{}}}
+    %{s | work: %{id: id, ref: task.ref, pid: task.pid, again: false, stopped: nil, runs: %{}}}
   end
 
   # a newer event takes the place of one like it that has not been started
@@ -681,6 +684,8 @@ defmodule Cascode.Session do
   defp stop_work(s, again, by) do
     s = Enum.reduce(Map.keys(s.asking), s, &close(&2, &1, {:block, "interrupted"}, "session"))
     Cascode.interrupt(s.work.pid)
+    # it may be stopped twice before it ends: the first says what stopped it, and any may say that it does not go again
+    again = again and (s.work.stopped == nil or s.work.again)
     %{s | work: %{s.work | again: again, stopped: s.work.stopped || by}}
   end
 
