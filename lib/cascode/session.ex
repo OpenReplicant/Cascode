@@ -58,11 +58,16 @@ defmodule Cascode.Session do
   - `:new`: another conversation has begun.
 
   One that subscribed with a filter gets only the turns of the events it wants.
+
+  **What came of a decision** is told by whoever saw it (`rate/4`, `outcome/3`). What the session sees by itself it writes
+  as soon as the decision is made (`Cascode.Session.Outcome`): how it ended, the time, the tokens. Nothing here learns from
+  an outcome. A decision that crashed, or was still being made when the session stopped, is not in the ledger, so nothing
+  is written of it; one that was made just before the session was killed may be there without its outcome.
   """
   use GenServer
   alias Cascode.{Event, Ledger}
   alias Cascode.Event.Filter
-  alias Cascode.Session.Turn
+  alias Cascode.Session.{Outcome, Turn}
 
   @wait 300_000
   @no "the person said no. Do not ask again; go on without it"
@@ -118,8 +123,9 @@ defmodule Cascode.Session do
   What came of a decision, from whoever saw it: the environment, a monitor, a look-back, a person. `about` names the
   decision, `%{"decision" => seq}`, or the event it was about, `%{"event" => id, "source" => source}` (the event's own
   `id` and `source`; the latest such event, and its latest decision). `outcome` names who reports it, `"source"`, and
-  holds anything else, at most 4096 bytes as JSON; a `"result"`, when there is one, is `"good"` or `"bad"`. No level
-  reads it while deciding. `{:ok, seq}`, the decision's number; `{:error, {:missing, why}}` when there is no such decision
+  holds anything else, at most 4096 bytes as JSON; a `"result"`, when there is one, is `"good"` or `"bad"`. The source
+  `"person"` is a person's word, which no other replaces, and `"session"` is kept for the session's own. No level reads it
+  while deciding. `{:ok, seq}`, the decision's number; `{:error, {:missing, why}}` when there is no such decision
   yet; `{:error, why}` for an outcome that is not well formed.
   """
   @spec outcome(GenServer.server(), map, map) :: {:ok, pos_integer} | {:error, String.t() | {:missing, String.t()}}
@@ -129,6 +135,7 @@ defmodule Cascode.Session do
 
   defp check_outcome(%{"source" => source} = outcome) when is_binary(source) and source != "" do
     cond do
+      source == "session" -> {:error, ~s(the source "session" is the session's own)}
       outcome["result"] not in [nil, "good", "bad"] -> {:error, ~s(a "result" is "good" or "bad")}
       byte_size(JSON.encode!(outcome)) > 4096 -> {:error, "an outcome is at most 4096 bytes as JSON"}
       true -> :ok
@@ -321,7 +328,7 @@ defmodule Cascode.Session do
     end
   end
 
-  def handle_call(:interrupt, _from, s), do: {:reply, :ok, stop_work(s, false)}
+  def handle_call(:interrupt, _from, s), do: {:reply, :ok, stop_work(s, false, "request")}
 
   def handle_call(:new, _from, s) do
     {:ok, _, _} = Ledger.append(s.loop.ledger, %{"kind" => "conversation"})
@@ -329,7 +336,7 @@ defmodule Cascode.Session do
     gone = MapSet.new(gone, & &1.id)
     {forgot, waiting} = Enum.split_with(s.waiting, fn {id, _} -> id in gone end)
     for {_, from} <- forgot, do: GenServer.reply(from, nil)
-    s = if s.work && s.work.id in gone, do: stop_work(s, false), else: s
+    s = if s.work && s.work.id in gone, do: stop_work(s, false, "conversation"), else: s
     {:reply, :ok, tell(%{s | turns: kept, waiting: waiting}, :new)}
   end
 
@@ -407,7 +414,11 @@ defmodule Cascode.Session do
   end
 
   # the rest is about what System 2 is working on
-  def handle_info({Ledger, line}, s), do: {:noreply, at_work(s, &Turn.see(&1, line))}
+  def handle_info({Ledger, line}, s) do
+    s = if s.work, do: update_in(s.work.runs, &Outcome.hear(&1, line["seq"], line["entry"])), else: s
+    {:noreply, at_work(s, &Turn.see(&1, line))}
+  end
+
   def handle_info({:cascode, event}, s), do: {:noreply, at_work(s, &Turn.hear(&1, event))}
 
   def handle_info({ref, result}, %{quick: %{ref: ref, id: id}} = s) do
@@ -421,17 +432,21 @@ defmodule Cascode.Session do
           s = put(s, id, &%{&1 | state: :waiting, doing: "waiting for System 2"})
           arrived(s, find(s, id))
 
-        _decision ->
+        {decision, _loop} ->
+          came(s, decision, %{})
           %{s | events: Map.delete(s.events, id)}
       end
 
     {:noreply, next_quick(s)}
   end
 
-  def handle_info({ref, _decision}, %{work: %{ref: ref} = work} = s) do
+  def handle_info({ref, decision}, %{work: %{ref: ref} = work} = s) do
     Process.demonitor(ref, [:flush])
+    came(s, decision, work)
     s = %{s | work: nil}
-    s = if work.again and find(s, work.id), do: again(s, work.id), else: %{s | events: Map.delete(s.events, work.id)}
+    # a stop may come when the work is done and only its result is on its way: that is not done twice
+    again? = work.again and decision["by"]["reason"] == "interrupted" and find(s, work.id) != nil
+    s = if again?, do: again(s, work.id), else: %{s | events: Map.delete(s.events, work.id)}
     {:noreply, next(s)}
   end
 
@@ -537,10 +552,11 @@ defmodule Cascode.Session do
   defp cut(%{work: nil} = s, _by), do: s
 
   defp cut(s, by) do
+    kind = if Turn.person?(by), do: "message", else: "event"
     # what is no longer shown (another conversation began) does not go again
     at = find(s, s.work.id)
     taken = at == nil or (Turn.person?(at) and Turn.person?(by) and s.settings["messages"] == "last")
-    stop_work(%{s | first: by.id}, not taken)
+    stop_work(%{s | first: by.id}, not taken, kind)
   end
 
   # an event goes again in its own turn; a message as a new one, since the ledger has the first as interrupted
@@ -614,7 +630,7 @@ defmodule Cascode.Session do
   defp work(s, id, loop, input, opts) do
     # it has only the decision to give back: what it taught nobody is in the ledger
     task = Task.async(fn -> loop |> Cascode.decide(input, opts) |> elem(0) end)
-    %{s | work: %{id: id, ref: task.ref, pid: task.pid, again: false}}
+    %{s | work: %{id: id, ref: task.ref, pid: task.pid, again: false, stopped: nil, runs: %{}}}
   end
 
   # a newer event takes the place of one like it that has not been started
@@ -663,12 +679,14 @@ defmodule Cascode.Session do
   defp exchange(t), do: %{"text" => t.text, "reply" => "(no answer: #{t.why || "interrupted"})"}
 
   # the calls that wait are refused first: their run is stopped, and nobody would hear a later yes
-  defp stop_work(%{work: nil} = s, _again), do: s
+  defp stop_work(%{work: nil} = s, _again, _by), do: s
 
-  defp stop_work(s, again) do
+  defp stop_work(s, again, by) do
     s = Enum.reduce(Map.keys(s.asking), s, &close(&2, &1, {:block, "interrupted"}, "session"))
     Cascode.interrupt(s.work.pid)
-    %{s | work: %{s.work | again: again}}
+    # it may be stopped twice before it ends: the first says what stopped it, and any may say that it does not go again
+    again = again and (s.work.stopped == nil or s.work.again)
+    %{s | work: %{s.work | again: again, stopped: s.work.stopped || by}}
   end
 
   defp close(s, id, answer, who) do
@@ -680,6 +698,13 @@ defmodule Cascode.Session do
     {:ok, _, _} = Ledger.append(s.loop.ledger, Map.put(entry, "run", asked.call.run))
     GenServer.reply(asked.from, answer)
     tell_asking(s)
+  end
+
+  # what the session saw of it goes into the ledger beside the decision, before the next is begun
+  defp came(s, %{"seq" => seq} = decision, work) do
+    [from, to] = for n <- [decision["event"], seq], do: Ledger.at(s.loop.ledger, n)
+    waited = if from && to, do: max(DateTime.diff(to, from, :millisecond), 0)
+    {:ok, _} = Cascode.outcome(s.loop, seq, Outcome.of(decision, Map.put(work, :waited, waited)))
   end
 
   # the decision an outcome is about, by its number or by its event's id and source

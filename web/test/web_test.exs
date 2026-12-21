@@ -308,6 +308,16 @@ defmodule CascodeWeb.WebTest do
     assert %{"decision" => ^seq} =
              json(api("/api/outcome", %{event: "e-1", source: "monitor", outcome: %{source: "env", result: "good"}}))
 
+    # the session's own is in the ledger beside it, and only the session writes one; neither is a person's word
+    said = for %{"entry" => %{"kind" => "outcome", "decision" => ^seq} = e} <- Cascode.Ledger.read(ctx.path), do: e
+    assert [%{"source" => "session", "ended" => "answered"}, %{"source" => "env"}] = Enum.map(said, & &1["outcome"])
+    assert api("/api/outcome", %{decision: seq, outcome: %{source: "session"}}).status == 400
+    assert %{rating: nil, id: rated} = Enum.find(Session.view(ctx.name).turns, &(&1.decision == seq))
+    assert api("/api/rate", %{id: rated, good: false}).status == 200
+    assert api("/api/outcome", %{decision: seq, outcome: %{source: "env", result: "good"}}).status == 200
+    assert %{"turns" => turns} = json(get(auth(), "/api/view"))
+    assert Enum.find(turns, &(&1["id"] == rated))["rating"] == "bad"
+
     assert api("/api/outcome", %{decision: seq + 99, outcome: %{source: "env"}}).status == 404
     assert api("/api/outcome", %{decision: seq, outcome: %{result: "good"}}).status == 400
     assert api("/api/outcome", %{decision: seq}).status == 400

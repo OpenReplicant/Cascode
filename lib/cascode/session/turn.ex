@@ -9,7 +9,7 @@ defmodule Cascode.Session.Turn do
   - `reply`, or `why` there is none; `said`, the reply as far as it is written, and `doing`, what it is at, while it works;
   - `decision`, its number in the ledger, with the `tier` that answered and its `confidence`; `run`, System 2's run, if any;
     and `took`, what the decision's `by` says of the model, steps, tokens, cost and time;
-  - `rating`, a person's word on it: `"good"`, `"bad"` or `nil`;
+  - `rating`, a person's word on it: `"good"`, `"bad"` or `nil`; what anything else says of it is in the ledger only;
   - `steps`, oldest first: `%{id, kind, run, name, with, out, state, ms, tokens, child}`. `id` is the step's number in the
     ledger, which has it whole; `kind` is `:model`, `:tool`, `:agent`, `:changes`, `:gap` or `:blocked`; `run` is the run
     it belongs to, and an `:agent`'s `child` the run it is. `with` and `out` are cut.
@@ -221,8 +221,9 @@ defmodule Cascode.Session.Turn do
     end
   end
 
-  defp entry(t, "outcome", %{"outcome" => %{"result" => rating}}, _seq, _ms) when rating in ~w(good bad),
-    do: %{t | rating: rating}
+  # one that names no source is from before they had to
+  defp entry(t, "outcome", %{"outcome" => %{"result" => rating} = o}, _seq, _ms) when rating in ~w(good bad),
+    do: if(o["source"] in [nil, "person"], do: %{t | rating: rating}, else: t)
 
   defp entry(t, _kind, _e, _seq, _ms), do: t
 

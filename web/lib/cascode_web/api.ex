@@ -12,7 +12,7 @@ defmodule CascodeWeb.API do
   - `POST /api/rate` `{"id", "good", "note"}` and `POST /api/answer` `{"id", "yes", "note"}`;
   - `POST /api/outcome` `{"decision"}` or `{"event", "source"}`, with `{"outcome": {"source", "result", ...}}`: what came
     of a decision, from whoever saw it (`Cascode.Session.outcome/3`); `{"decision"}`, its number, or 404 when there is
-    none yet;
+    none yet. The session writes its own for each decision (`Cascode.Session.Outcome`), so its source, `"session"`, is 400;
   - `GET /api/view`: `{"turns", "asking"}`.
 
   A bad request is 400, an unknown number 404, a session that is not there 503, each with `{"message"}`.

@@ -925,9 +925,9 @@ defmodule Cascode.System2.Run do
 
   defp cost(reply, opts), do: Recipes.cost(opts, 0, tokens(reply))
 
-  # a server that reports no usage is counted by what it wrote, four characters to a token
-  defp tokens(%{"usage" => %{"prompt" => p, "completion" => c}}) when is_integer(p) and is_integer(c), do: p + c
-  defp tokens(reply), do: div(String.length(JSON.encode!(reply)), 4)
+  @doc "The tokens of one model reply. A server that reports no usage is counted by what it wrote, four characters to a token."
+  def tokens(%{"usage" => %{"prompt" => p, "completion" => c}}) when is_integer(p) and is_integer(c), do: p + c
+  def tokens(reply), do: div(String.length(JSON.encode!(reply)), 4)
 
   defp refuse(st, id, "session/request_permission", params) do
     outcome =

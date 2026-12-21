@@ -3,6 +3,7 @@ defmodule Cascode.RemoteTest do
   use ExUnit.Case, async: true
 
   alias Cascode.{JSON, Ledger, StubGateway}
+  alias Cascode.Session.Outcome
   alias Cascode.System2.Remote
 
   setup do
@@ -63,6 +64,12 @@ defmodule Cascode.RemoteTest do
     decide(ctx, [call, "Done."], delegates: %{"coder" => coder})
   end
 
+  # what a session makes of these lines
+  defp agents(decision, lines) do
+    runs = Enum.reduce(lines, %{}, &Outcome.hear(&2, &1["seq"], &1["entry"]))
+    Outcome.of(decision, %{runs: runs})["agents"]
+  end
+
   defp hear(s) do
     {:ok, line} = :gen_tcp.recv(s, 0)
     JSON.decode!(line)
@@ -116,6 +123,9 @@ defmodule Cascode.RemoteTest do
     assert last(List.last(requests)) =~ "All fixed."
     assert last(List.last(requests)) =~ "not applied (ledger entry"
     assert_received {:cascode, %{"event" => "PostToolUse", "tool" => "Grep in repos/cascode"}}
+
+    assert [%{"agent" => "coder", "ended" => "done", "tokens" => 110, "changed" => ["repos/x"]}] =
+             agents(decision, lines)
   end
 
   defp finish(s) do
@@ -134,16 +144,21 @@ defmodule Cascode.RemoteTest do
     end
 
     for {cap, why} <- [{[steps: 1], "out of steps"}, {[time: 500], "out of time"}] do
-      {_, lines, requests} = remote(ctx, script, cap)
+      {decision, lines, requests} = remote(ctx, script, cap)
       assert Enum.find(entries(lines, "step"), &(&1["step"] == "changes"))
       assert last(List.last(requests)) =~ why
+      # in one line, without the patch
+      assert %{"ended" => "capped", "why" => said, "changed" => ["repos/x"]} = List.last(agents(decision, lines))
+      assert said =~ why and byte_size(said) < 60
       assert_receive {:left, {:error, :closed}}
       File.rm(Path.join(ctx.dir, "a.sock"))
     end
   end
 
   test "one that hangs up, or is not there, is a report of that", ctx do
-    {_, _, requests} = remote(ctx, &:gen_tcp.close/1)
+    {decision, lines, requests} = remote(ctx, &:gen_tcp.close/1)
+    assert [%{"ended" => "failed", "why" => _} = agent] = agents(decision, lines)
+    refute Map.has_key?(agent, "changed")
     assert last(List.last(requests)) =~ "closed the connection"
     # its socket is still in the folder, and nobody listens
     backend = {Remote, socket: Path.join(ctx.dir, "a.sock"), cwd: "/", for: [:private]}

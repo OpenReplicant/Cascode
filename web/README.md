@@ -57,6 +57,8 @@ POST /api/outcome {"event": "a-1", "source": "monitor", "outcome": {"source": "e
 GET  /api/view
 ```
 
+An outcome's source `person` is a person's word, as `rate` is; `session` is the session's own and refused here.
+
 Bad input is 400, an unknown number 404, a source past its limit 429, a session that is not there 503; each has `{"message"}`.
 
 ## Tests

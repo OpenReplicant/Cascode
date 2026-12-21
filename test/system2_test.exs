@@ -307,6 +307,35 @@ defmodule Cascode.System2Test do
     assert taught =~ ~s|"action":"ship"|
   end
 
+  test "of several outcomes the ledger tool shows a person's before any other, and the session's own last", ctx do
+    {:ok, loop} = Cascode.new(ledger_path: ctx.path, tiers: [])
+    session = %{"source" => "session", "ended" => "abstained"}
+    env = %{"source" => "env", "result" => "bad"}
+    person = %{"source" => "person", "result" => "good"}
+    # from before an outcome had to name its source: a person's
+    unnamed = %{"result" => "good"}
+
+    loop =
+      for {order, outcomes} <- [
+            {"apples", [person, env, session]},
+            {"pears", [env, session]},
+            {"plums", [unnamed, env]}
+          ],
+          reduce: loop do
+        loop ->
+          {%{"seq" => seq}, loop} = Cascode.decide(loop, %{"order" => order})
+          Enum.reduce(outcomes, loop, fn o, loop -> elem(Cascode.outcome(loop, seq, o), 1) end)
+      end
+
+    Cascode.close(loop)
+    asks = for order <- ["apples", "pears", "plums"], do: {"cascode_ledger", %{"words" => order}}
+    {_, _, requests} = decide(ctx, asks ++ ["Done."], outcomes: true)
+    [_, apples, pears, plums] = Enum.map(requests, &result/1)
+    assert apples =~ ~s|outcome: {"result":"good","source":"person"}|
+    assert pears =~ ~s|outcome: {"result":"bad","source":"env"}|
+    assert plums =~ ~s|outcome: {"result":"good"}|
+  end
+
   test "a gap is filed, and bad arguments and unknown tools get an answer", ctx do
     replies = [
       {"cascode_file_gap", %{"gap" => "cannot send mail"}},
@@ -568,6 +597,10 @@ defmodule Cascode.System2Test do
 
     {:ok, loop} = Cascode.outcome(loop, 1, %{"result" => "good"})
     {:ok, loop} = Cascode.outcome(loop, 2, %{"result" => "bad"})
+    # what a session says of each changes neither
+    own = &Cascode.Session.Outcome.of(%{"by" => %{"reason" => &1}}, %{})
+    {:ok, loop} = Cascode.outcome(loop, 1, own.("interrupted"))
+    {:ok, loop} = Cascode.outcome(loop, 2, Cascode.Session.Outcome.of(%{"action" => "reply"}, %{}))
     assert_receive {:sent, true, _}, 2000
     assert_receive {:sent, false, form}, 2000
     assert form =~ ~r/On [-0-9]{10} [0-9:]{5} UTC Pat wrote: Port\?\nThe assistant answered: 8110\./

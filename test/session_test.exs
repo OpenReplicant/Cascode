@@ -5,6 +5,9 @@ defmodule Cascode.SessionTest do
 
   @moduletag :tmp_dir
 
+  # an event of the monitor's cuts in at once
+  @alarms [%{"filter" => %{"exact" => %{"source" => "monitor"}}, "cut_in" => 0}]
+
   defmodule Says do
     # a tier that does what it is told to
     @behaviour Cascode.Tier
@@ -21,10 +24,13 @@ defmodule Cascode.SessionTest do
   defp model(ctx, replies, opts \\ []) do
     {gateway, requests} = StubGateway.start(replies, Cascode.System2.Loop)
     {own, opts} = Keyword.split(opts, [:ask, :wait, :input, :settings, :limit])
+    {hooks, opts} = Keyword.pop(opts, :hooks, [])
 
     base = [gateway: gateway, model: "m", local: ["m"], workspace: Path.join(ctx.tmp_dir, "files"), time: 20_000]
-    loop = fn -> [ledger_path: ctx.path, tiers: [{System2, Keyword.merge(base, opts)}]] end
-    {start_supervised!({Session, [loop: loop] ++ own}, id: make_ref(), restart: :temporary), requests}
+    loop = fn -> [ledger_path: ctx.path, tiers: [{System2, Keyword.merge(base, opts)}], hooks: hooks] end
+    session = start_supervised!({Session, [loop: loop] ++ own}, id: make_ref(), restart: :temporary)
+    Process.put(session, requests)
+    {session, requests}
   end
 
   defp says(ctx, does, own \\ []) do
@@ -176,6 +182,7 @@ defmodule Cascode.SessionTest do
     {:ok, two} = Session.say(session, "two")
     assert_receive {Session, _, {:turn, %{id: ^two, doing: "thinking"}}}, 5000
     waiting = Task.async(fn -> Session.await(session, two) end)
+    assert eventually(fn -> length(requests.()) == 2 end)
     Process.sleep(20)
     assert Session.new(session) == :ok
     assert_receive {Session, _, :new}
@@ -283,15 +290,20 @@ defmodule Cascode.SessionTest do
 
   # the quick levels (`Says`) and System 2 behind them, on a scripted model
   defp both(ctx, does, replies, own \\ []) do
-    {gateway, _} = StubGateway.start(replies, Cascode.System2.Loop)
+    {gateway, requests} = StubGateway.start(replies, Cascode.System2.Loop)
     base = [gateway: gateway, model: "m", local: ["m"], workspace: Path.join(ctx.tmp_dir, "files"), time: 20_000]
     loop = [ledger_path: ctx.path, version: "v7", tiers: [{Says, does: does}, {System2, base}]]
-    start_supervised!({Session, [loop: loop] ++ own}, id: make_ref(), restart: :temporary)
+    session = start_supervised!({Session, [loop: loop] ++ own}, id: make_ref(), restart: :temporary)
+    Process.put(session, requests)
+    session
   end
 
-  # the model has been asked, so its first reply is taken
-  defp thinking(session),
-    do: assert(eventually(fn -> Enum.any?(Session.view(session).turns, &(&1.doing == "thinking")) end))
+  # the model has been asked, so its first reply is taken. A turn says "thinking" just before its request leaves: one
+  # stopped in between leaves that reply for the next
+  defp thinking(session) do
+    assert eventually(fn -> Process.get(session).() != [] end)
+    assert Enum.any?(Session.view(session).turns, &(&1.doing == "thinking"))
+  end
 
   defp alert(source \\ "monitor", more \\ %{}), do: Map.merge(%{"type" => "alert", "source" => source}, more)
 
@@ -533,7 +545,291 @@ defmodule Cascode.SessionTest do
     assert {:error, "an outcome is at most" <> _} =
              Session.outcome(session, %{"decision" => seq}, %{"source" => "e", "x" => String.duplicate("x", 5000)})
 
-    outcomes = for %{"entry" => %{"kind" => "outcome"} = e} <- Cascode.Ledger.read(ctx.path), do: e
-    assert [%{"decision" => ^seq, "outcome" => %{"source" => "env"}}, %{"outcome" => %{"result" => "bad"}}] = outcomes
+    # the session's own is kept apart from anyone else's
+    assert {:error, "the source" <> _} = Session.outcome(session, %{"decision" => seq}, %{"source" => "session"})
+
+    assert [%{"source" => "session"}, %{"source" => "env"}, %{"result" => "bad"}] = outcomes(ctx, seq)
+  end
+
+  defp outcomes(ctx, seq), do: for(%{"decision" => ^seq, "outcome" => o} <- entries(ctx, "outcome"), do: o)
+
+  # what the session itself wrote, once it has
+  defp own(ctx, count) do
+    look = fn -> for %{"outcome" => %{"source" => "session"} = o} <- entries(ctx, "outcome"), do: o end
+    assert eventually(fn -> length(look.()) >= count end)
+    look.()
+  end
+
+  test "each decision has one outcome of the session's: how it ended, the time and the tokens, and no verdict", ctx do
+    {session, _} = model(ctx, [{"read", %{"path" => "a.txt"}}, "It is 7421."])
+    turn = ask(session, "What is the code?")
+    assert [outcome] = own(ctx, 1)
+    assert %{"ended" => "answered", "tokens" => tokens, "waited_ms" => waited} = outcome
+    assert tokens == turn.took["tokens"] and tokens > 0
+    assert waited + 1 >= turn.took["ms"]
+    assert Map.keys(outcome) == ~w(ended source tokens waited_ms)
+    assert [%{"decision" => seq}] = entries(ctx, "outcome")
+    assert seq == turn.decision
+    # opening the ledger again adds none
+    stop_supervised!(session_id(session))
+    {session, _} = model(ctx, ["x"])
+    assert [%{state: :answered, rating: nil}] = Session.view(session).turns
+    assert length(entries(ctx, "outcome")) == 1
+  end
+
+  test "an interrupted answer says what stopped it, and whether it goes again", ctx do
+    {session, _} = model(ctx, [:hang, :hang, :hang])
+    {:ok, _} = Session.say(session, "one")
+    thinking(session)
+    {:ok, two} = Session.say(session, "two")
+    assert [%{"ended" => "interrupted", "stopped_by" => "message"} = first] = own(ctx, 1)
+    refute Map.has_key?(first, "again")
+    assert eventually(fn -> match?(%{doing: "thinking"}, List.last(Session.view(session).turns)) end)
+    Session.interrupt(session)
+    Session.await(session, two, 5000)
+    assert [_, %{"ended" => "interrupted", "stopped_by" => "request"}] = own(ctx, 2)
+    {:ok, _} = Session.say(session, "three")
+    assert eventually(fn -> match?(%{doing: "thinking"}, List.last(Session.view(session).turns)) end)
+    Session.new(session)
+    assert [_, _, %{"ended" => "interrupted", "stopped_by" => "conversation"}] = own(ctx, 3)
+  end
+
+  test "one put back for an event says so, and its next decision has an outcome of its own", ctx do
+    rules = [%{"filter" => %{"exact" => %{"source" => "monitor"}}, "cut_in" => 0}]
+    {session, _} = model(ctx, [:hang, "Seen.", "Answered."], settings: %{"interrupt" => rules})
+    {:ok, _} = Session.say(session, "question")
+    thinking(session)
+    {:ok, _} = Session.event(session, alert())
+
+    assert [%{"ended" => "interrupted", "stopped_by" => "event", "again" => true}, seen, answered] = own(ctx, 3)
+    assert %{"ended" => "answered"} = seen
+    assert %{"ended" => "answered"} = answered
+    assert length(entries(ctx, "outcome")) == length(entries(ctx, "decision"))
+  end
+
+  test "wherever a stop finds the work before the model has it, it is interrupted and goes again", ctx do
+    test = self()
+
+    for stage <- ~w(UserPromptSubmit PreTier SessionStart PreModelCall) do
+      ctx = %{ctx | path: Path.join(ctx.tmp_dir, "#{stage}.jsonl")}
+      times = :counters.new(1, [])
+
+      # the first to come here waits until it has been stopped
+      hold = fn _ ->
+        :counters.add(times, 1, 1)
+        if :counters.get(times, 1) == 1, do: send(test, {:at, stage, self()}) && receive(do: (:go -> :ok)), else: :ok
+      end
+
+      own = [settings: %{"interrupt" => @alarms}, hooks: [{stage, hold}]]
+      {session, requests} = model(ctx, ["Seen.", "Answered."], own)
+      {:ok, _} = Session.say(session, "question")
+      assert_receive {:at, ^stage, pid}, 5000
+      {:ok, _} = Session.event(session, alert())
+      send(pid, :go)
+
+      assert [%{"ended" => "interrupted", "stopped_by" => "event", "again" => true}, _, _] = own(ctx, 3)
+      assert [%{"by" => %{"reason" => "interrupted"}}, _, _] = entries(ctx, "decision")
+      assert length(requests.()) == 2
+
+      assert [%{text: "question", why: "put back"}, %{reply: "Seen."}, %{text: "question", reply: "Answered."}] =
+               Session.view(session).turns
+    end
+  end
+
+  test "a run that passed a cap, one that failed, and an input that nothing answered", ctx do
+    {session, _} = model(ctx, [:hang], time: 100)
+    assert %{state: :failed} = ask(session, "slow")
+    assert [%{"ended" => "capped", "why" => "out of time (100 ms)"}] = own(ctx, 1)
+    stop_supervised!(session_id(session))
+
+    does = fn
+      %{"text" => "die"} -> raise "no"
+      %{"text" => "wrong"} -> {:abstain, %{"reason" => "the model failed: 500\nmore"}}
+      _ -> :abstain
+    end
+
+    session = says(ctx, does)
+    ask(session, "wrong")
+    ask(session, "nothing")
+    assert [_, %{"ended" => "failed", "why" => "the model failed: 500"}, %{"ended" => "abstained"} = none] = own(ctx, 3)
+    refute Map.has_key?(none, "tokens")
+    # one that crashed has no decision, so there is nothing to say it of
+    ExUnit.CaptureLog.capture_log(fn -> assert %{state: :failed, decision: nil} = ask(session, "die") end)
+    assert length(own(ctx, 3)) == 3
+  end
+
+  test "an event that the quick levels answer has one too, and one passed on has it when it is decided", ctx do
+    does = fn input -> if input["type"] == "easy", do: {:answer, "quick", 0.9}, else: :abstain end
+    session = both(ctx, does, ["Slow answer."])
+    {:ok, easy} = Session.event(session, %{"type" => "easy", "source" => "s"})
+    easy = Session.await(session, easy, 5000)
+    assert [quick] = own(ctx, 1)
+    assert %{"ended" => "answered", "waited_ms" => _} = quick
+    refute Map.has_key?(quick, "tokens")
+    {:ok, hard} = Session.event(session, %{"type" => "hard", "source" => "s"})
+    hard = Session.await(session, hard, 5000)
+    assert [_, %{"ended" => "answered", "tokens" => _}] = own(ctx, 2)
+    assert [e, h] = for(o <- entries(ctx, "outcome"), do: o["decision"])
+    assert {e, h} == {easy.decision, hard.decision}
+  end
+
+  test "a sub-agent's end is in it", ctx do
+    replies = [{"delegate", %{"agent" => "reader", "brief" => "Find it."}}, :hang, "It is not there."]
+    {session, _} = model(ctx, replies, delegates: %{"reader" => [description: "reads", time: 200]})
+    turn = ask(session, "The code?")
+    assert turn.state == :answered
+    child = Enum.find_value(turn.steps, & &1.child)
+
+    assert [%{"ended" => "answered", "agents" => [agent]}] = own(ctx, 1)
+    assert %{"agent" => "reader", "run" => ^child, "ended" => "capped", "why" => "out of time" <> _, "ms" => _} = agent
+  end
+
+  # a sub-agent that has asked the model twice when its tool, `recall`, does what it does
+  defp two_deep(ctx, recall) do
+    replies = [
+      {"delegate", %{"agent" => "reader", "brief" => "Find it."}},
+      {"read", %{"path" => "a.txt"}},
+      {"recall", %{"query" => "q"}}
+    ]
+
+    {session, _} = model(ctx, replies, delegates: %{"reader" => [description: "reads", recall: recall]})
+    {:ok, _} = Session.say(session, "The code?")
+    session
+  end
+
+  test "a sub-agent killed with the run above it is cut off, and what it took is counted", ctx do
+    test = self()
+    session = two_deep(ctx, fn _ -> send(test, :stuck) && Process.sleep(:infinity) end)
+    assert_receive :stuck, 5000
+    Session.interrupt(session)
+    assert [%{"ended" => "interrupted", "tokens" => 330, "agents" => [agent]}] = own(ctx, 1)
+    assert %{"agent" => "reader", "ended" => "cut off", "tokens" => 220} = agent
+  end
+
+  test "of a run that crashed, its own calls and its sub-agent's are counted", ctx do
+    two_deep(ctx, fn _ -> Process.exit(self(), :kill) end)
+    assert [%{"ended" => "failed", "why" => "the run crashed" <> _, "tokens" => 330, "agents" => [agent]}] = own(ctx, 1)
+    assert %{"ended" => "cut off", "tokens" => 220} = agent
+  end
+
+  test "what cuts in when the work is done and its result on its way does not have it done again", ctx do
+    test = self()
+    recall = fn _ -> send(test, {:at, self()}) && receive(do: (:go -> {:ok, "x"})) end
+    {session, _} = model(ctx, [{"recall", %{"query" => "q"}}, "Seen.", "Said."], recall: recall)
+    {:ok, event} = Session.event(session, alert())
+    assert_receive {:at, loop}, 5000
+    ref = Process.monitor(:sys.get_state(session).work.pid)
+
+    # the message is in the session's mailbox before the result is
+    :sys.suspend(session)
+    said = Task.async(fn -> Session.say(session, "hello") end)
+
+    assert eventually(fn ->
+             {:messages, all} = Process.info(session, :messages)
+             Enum.any?(all, &match?({:"$gen_call", _, {:say, _}}, &1))
+           end)
+
+    send(loop, :go)
+    assert_receive {:DOWN, ^ref, _, _, _}, 5000
+    :sys.resume(session)
+
+    {:ok, said} = Task.await(said)
+    assert %{state: :answered, reply: "Said."} = Session.await(session, said, 5000)
+    assert eventually(fn -> :sys.get_state(session).work == nil end)
+    assert %{state: :answered, reply: "Seen."} = Enum.find(Session.view(session).turns, &(&1.id == event))
+    assert [%{"action" => "reply"}, %{"input" => %{"text" => "hello"}}] = entries(ctx, "decision")
+    # it was not interrupted, so nothing stopped it and it does not go again
+    assert [%{"ended" => "answered"} = first, _] = own(ctx, 2)
+    refute Map.has_key?(first, "again") or Map.has_key?(first, "stopped_by")
+  end
+
+  # both stops reach what is being worked on before it can end
+  defp stopped_twice(session, one, two) do
+    pid = :sys.get_state(session).work.pid
+    :erlang.suspend_process(pid)
+    results = [one.(), two.()]
+    :erlang.resume_process(pid)
+    results
+  end
+
+  test "a message that a person stopped stays stopped when an event cuts in too; the first stop is the one told of",
+       ctx do
+    {session, _} = model(ctx, [:hang, "Seen.", "Again."], settings: %{"interrupt" => @alarms})
+    {:ok, _} = Session.say(session, "one")
+    thinking(session)
+
+    [:ok, {:ok, alarm}] =
+      stopped_twice(session, fn -> Session.interrupt(session) end, fn -> Session.event(session, alert()) end)
+
+    assert %{reply: "Seen."} = Session.await(session, alarm, 5000)
+    assert eventually(fn -> :sys.get_state(session).work == nil end)
+    assert [%{text: "one", state: :interrupted}, %{state: :answered}] = Session.view(session).turns
+    assert [%{"ended" => "interrupted", "stopped_by" => "request"} = first, _] = own(ctx, 2)
+    refute Map.has_key?(first, "again")
+  end
+
+  test "a message that took another's place is answered, also when an event cuts in before that one has ended", ctx do
+    rules = [%{"filter" => %{"exact" => %{"source" => "person"}}, "cut_in" => 0} | @alarms]
+    {session, _} = model(ctx, [:hang, "Seen.", "Two."], settings: %{"interrupt" => rules})
+    {:ok, _} = Session.say(session, "one")
+    thinking(session)
+
+    [{:ok, two}, {:ok, alarm}] =
+      stopped_twice(session, fn -> Session.say(session, "two") end, fn -> Session.event(session, alert()) end)
+
+    assert %{reply: "Seen."} = Session.await(session, alarm, 5000)
+    assert %{state: :answered, reply: "Two."} = Session.await(session, two, 5000)
+    assert ["one", "two", _] = for(t <- Session.view(session).turns, do: t.text)
+    assert %{"stopped_by" => "message"} = hd(own(ctx, 3))
+  end
+
+  test "a person's word is above any other's, whichever came last, also after a restart", ctx do
+    session = says(ctx, fn _ -> {:answer, "ok", nil} end)
+    %{id: id, decision: seq} = ask(session, "one")
+    own(ctx, 1)
+    assert %{rating: nil} = hd(Session.view(session).turns)
+    {:ok, _} = Session.outcome(session, %{"decision" => seq}, %{"source" => "env", "result" => "bad"})
+    :ok = Session.rate(session, id, true)
+    {:ok, _} = Session.outcome(session, %{"decision" => seq}, %{"source" => "look-back", "result" => "bad"})
+    assert [%{rating: "good"}] = Session.view(session).turns
+    stop_supervised!(session_id(session))
+    assert [%{rating: "good"}] = Session.view(says(ctx, fn _ -> :abstain end)).turns
+  end
+
+  test "what the levels were taught is the same after outcomes, now and when the ledger is opened again", ctx do
+    tiers = [{Cascode.Tier.ExactCache, []}]
+    {:ok, loop} = Cascode.new(ledger_path: ctx.path, tiers: tiers)
+    {:ok, loop} = Cascode.teach(loop, %{"text" => "port?"}, %{"action" => "8110", "confidence" => 0.8}, "system2")
+    Cascode.close(loop)
+
+    open = fn ->
+      start_supervised!({Session, [loop: [ledger_path: ctx.path, tiers: tiers]]}, id: make_ref(), restart: :temporary)
+    end
+
+    session = open.()
+    taught = :sys.get_state(session).loop.tiers
+    assert %{state: :answered, reply: "8110", confidence: 0.8} = ask(session, "port?")
+    own(ctx, 1)
+    Session.interrupt(session)
+    assert :sys.get_state(session).loop.tiers == taught
+    stop_supervised!(session_id(session))
+    session = open.()
+    assert :sys.get_state(session).loop.tiers == taught
+    assert length(entries(ctx, "taught")) == 1
+  end
+
+  test "a ledger from before these outcomes opens as it was, and nothing is added to it", ctx do
+    {:ok, loop} = Cascode.new(ledger_path: ctx.path, tiers: [{Says, does: fn _ -> {:answer, "ok", 0.5} end}])
+    {%{"seq" => seq}, loop} = Cascode.decide(loop, %{"text" => "old"})
+    # from before an outcome had to name its source
+    {:ok, loop} = Cascode.outcome(loop, seq, %{"result" => "good"})
+    {_, loop} = Cascode.decide(loop, %{"text" => "older"})
+    Cascode.close(loop)
+    before = File.read!(ctx.path)
+
+    assert [%{text: "old", reply: "ok", rating: "good", decision: ^seq}, %{text: "older", rating: nil}] =
+             Session.view(says(ctx, fn _ -> :abstain end)).turns
+
+    assert File.read!(ctx.path) == before
   end
 end
