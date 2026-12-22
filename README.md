@@ -149,6 +149,28 @@ Cascode.Session.subscribe(:assistant, %{"exact" => %{"source" => "monitor"}})   
 Cascode.Session.configure(:assistant, %{"messages" => "each"})
 ```
 
+**The picture of now** (`Cascode.Now`) is the part of what is known that is active at this moment. A graph holds what is
+known ([Graphboard](https://github.com/OpenReplicant/Graphboard) is one; another is a module with six functions,
+`Cascode.Now.Graph`), Cascode holds what is happening, and only views and changes cross between them. What a message or an
+event names is lit; a part of that goes to what it is linked to, shared among all of that, so a decision with three links
+lights them and a project with three hundred lights none; an answer of the assistant's and a change in the graph count for
+less; and everything fades, with each new event and slowly with time. The arithmetic is one small module
+(`Cascode.Now.Activation`), its eight numbers options with a reason each, none of them fitted yet.
+
+```elixir
+{:ok, session} = Cascode.Session.start_link(loop: loop,
+                   now: [url: "http://127.0.0.1:8120", key: fn -> File.read!("graph.key") end, open: ["projects"]])
+{:ok, _} = Cascode.Session.say(session, "What did S-340 say about the picture of now?")
+[%{name: "S-340", activation: 0.8} | _] = Cascode.Now.lit(Cascode.Session.now(session), 10)
+```
+
+System 2 gets text on the most active things after the message, where memory's goes, with its sources and without what the
+conversation holds already: the start of the prompt stays the same, so the model server's cache is used again. Each
+decision records what was active (`lit`), but it is no part of the input, so the exact cache still knows an input again.
+All of the picture counts as private, except for the boards named in `open`; a task that is not private is told the names
+and titles of things on those, and nothing else. Without an answer from the graph the loop goes on: it waits for a second or
+two at most, logs that once, and looks again later. It is off unless `now` is given.
+
 **Its pages** are the package in [`web/`](web/README.md), `cascode_web`: the conversation as it happens, each run as a tree
 of its steps, and the decisions, with a person's word on each. They mount in a Phoenix app or run alone.
 

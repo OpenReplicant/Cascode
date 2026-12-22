@@ -23,6 +23,7 @@ defmodule Cascode do
     its version; a run and what it took) or, when every tier abstained, why one did; `tried`, what every level asked
     said, in order (its `tier`, its `action` and `confidence` if it answered, or `blocked`, and what its operators
     said, `asked`, and what it left System 2 to start, `start`); the loop's `version`;
+    `lit`, what was active when it was made (`Cascode.Now`: each thing's `id`, `name`, `type` and `activation`);
     and `event`, the number of the entry `event` it was about. `tried` and `version` are there so that what
     another policy would have done can be worked out later; no level reads them, except that System 2 starts what `start` names;
   - `run`, `step`, `gap`, `run_end` and `candidate`: what the System 2 tier did before its decision
@@ -88,6 +89,7 @@ defmodule Cascode do
   The decision records, besides the answer, what every level asked said (`"tried"`) and the loop's `"version"`. Options:
 
   - `event:`, the ledger number of the event the input came from (an entry `event`), recorded with the decision;
+  - `lit:`, what is active now (`Cascode.Now.record/1`), recorded with the decision. It is not part of the input;
   - `pass: true`: when no level answers, record nothing and return `{:pass, tried}`, for other levels to go on from;
   - `tried:`, what the levels before these said, when this goes on from a pass: the input is not offered again to the
     `UserPromptSubmit` hooks, and the decision records all of it.
@@ -115,7 +117,7 @@ defmodule Cascode do
       {:pass, tried}
     else
       entry = %{"kind" => "decision", "input" => input, "tier" => tier, "action" => action, "confidence" => confidence}
-      more = %{"by" => by, "event" => opts[:event], "version" => loop.version, "tried" => tried}
+      more = %{"by" => by, "event" => opts[:event], "lit" => opts[:lit], "version" => loop.version, "tried" => tried}
       entry = Map.merge(entry, for({k, v} when v not in [nil, []] <- more, into: %{}, do: {k, v}))
       {:ok, seq, ledger} = Ledger.append(ledger, entry)
       decision = Map.put(entry, "seq", seq)

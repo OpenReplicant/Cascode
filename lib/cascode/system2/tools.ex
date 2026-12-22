@@ -217,7 +217,8 @@ defmodule Cascode.System2.Tools do
     lines =
       for %{"seq" => seq, "at" => at, "entry" => %{"kind" => kind} = e} <- entries,
           kind in ["decision", "taught"],
-          text = JSON.encode!(e),
+          # what else was active is not what the decision was about
+          text = JSON.encode!(Map.delete(e, "lit")),
           words == [] or Enum.any?(words, &String.contains?(String.downcase(text), &1)) do
         came = if outcomes[seq], do: " outcome: #{outcomes[seq] |> JSON.encode!() |> String.slice(0, 200)}", else: ""
         "#{seq} #{at} #{String.slice(text, 0, 300)}#{came}"

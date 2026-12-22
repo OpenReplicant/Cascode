@@ -1,6 +1,6 @@
 defmodule CascodeWeb.Feed do
   @moduledoc """
-  What the pages share: the session's turns kept in a socket's assigns (`session`, `turns`, `asking`, `up`). When the
+  What the pages share: the session's turns kept in a socket's assigns (`session`, `turns`, `asking`, `now`, `up`). When the
   session is down, or goes down, it says so (`up` is false; nil until the page is connected) and looks again every 2 s; when it is back it subscribes again.
   """
   import Phoenix.Component, only: [assign: 2]
@@ -11,7 +11,7 @@ defmodule CascodeWeb.Feed do
 
   @doc "Starts from the session in the page's `session`; subscribes once the socket is connected."
   def join(socket, %{"cascode" => %{"server" => server, "base" => base, "title" => title}}) do
-    socket = assign(socket, session: server, base: base, title: title, turns: [], asking: [], up: nil)
+    socket = assign(socket, session: server, base: base, title: title, turns: [], asking: [], now: nil, up: nil)
     socket = assign(socket, pid: nil, ref: nil, retrying: false)
 
     if Phoenix.LiveView.connected?(socket) do
@@ -46,7 +46,7 @@ defmodule CascodeWeb.Feed do
     end
   end
 
-  defp view(%{turns: turns, asking: asking}), do: [turns: turns, asking: asking, up: true]
+  defp view(%{turns: turns, asking: asking, now: now}), do: [turns: turns, asking: asking, now: now, up: true]
 
   defp down(socket) do
     if socket.assigns.retrying, do: assign(socket, up: false), else: wait(assign(socket, up: false))
@@ -73,6 +73,7 @@ defmodule CascodeWeb.Feed do
   end
 
   defp change(socket, {:asking, calls}), do: assign(socket, asking: calls)
+  defp change(socket, {:now, things}), do: assign(socket, now: things)
   # what other sources sent and still waits is not of the conversation, and stays
   defp change(socket, :new),
     do: assign(socket, turns: Enum.reject(socket.assigns.turns, &(Turn.person?(&1) or Turn.ended?(&1))), asking: [])

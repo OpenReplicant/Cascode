@@ -57,18 +57,21 @@ defmodule Cascode.Tier.System2 do
   - `:remind`, a function like `:recall`, asked with the input's `"text"` (a sub-agent's: its brief) before the model's
     first turn. What it returns goes with the task, as a step `remind` in the ledger; `{:ok, ""}` adds nothing. It needs a
     backend that is a loop in Elixir, and `:recall` in `:open` covers it too;
+  - `:now`, a function of `[private:, said:]` that returns text on what is active now (`Cascode.Now.text/2`), which goes with
+    the task as `:remind`'s does, as a step `now`. A session with a picture of now sets it. Asked for a task that is not private, it must
+    give nothing that is; `said` is what the model has from the conversation. A sub-agent gets none unless given one;
   - `:delegates`, `%{"researcher" => [description: "...", ...]}`, each with any option of this
     part; the model, the backend, `:open` and `:outcomes` are this tier's unless given. One sees only its brief, in a
     context of its own. With `in_place: true` it goes on from the conversation instead: its prompt, its tools and its brief
     are put after the call that started it, and when it has reported all of that is taken away again and only the report
     stays. A model server with one slot then reads nothing twice, but what it reads fills the same context. Its tools are
     named in that text and called through `use_tool`, so that the list at the start of the prompt stays as it is. It has
-    this tier's model and `:request`, and Cascode's own loop, and no `:remind`, `:catalog` or `:delegates`;
+    this tier's model and `:request`, and Cascode's own loop, and no `:remind`, `:now`, `:catalog` or `:delegates`;
   - `:catalog`, the tools behind `find_tools`: `%{name:, description:, parameters:, example:, for:, run:}`, where `run`
     takes the arguments and returns `{:ok, text}` or `{:error, text}`. `for` lists the tasks that may use it:
     `:private` when it sends nothing outside this machine, `:open` when it returns nothing private. With
     `sends: true`, a tool for private tasks does send what it is given outside, such as a web search; a run that has one
-    may have no other tool but `file_gap`, and no `:remind`, or the tier does not start. So all that can leave is the
+    may have no other tool but `file_gap`, and no `:remind` or `:now`, or the tier does not start. So all that can leave is the
     task it was given: make it a delegate, whose task is its brief. A tool that `:tools` or the recipe names is
     advertised by itself, and needs no `find_tools`. `Cascode.System2.MCP` makes an entry from a tool of an MCP server;
   - the caps of a run: `:steps` (model calls, default 20; the last is told to answer), `:tokens` (read and written, all

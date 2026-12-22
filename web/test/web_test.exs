@@ -16,9 +16,9 @@ defmodule CascodeWeb.WebTest do
     %{name: name, path: path}
   end
 
-  defp start_session(ctx, tier) do
+  defp start_session(ctx, tier, own \\ []) do
     loop = [ledger_path: ctx.path, tiers: [tier]]
-    start_supervised!({Session, [loop: loop, name: ctx.name]}, id: :session)
+    start_supervised!({Session, [loop: loop, name: ctx.name] ++ own}, id: :session)
   end
 
   defp start_web(ctx), do: start_supervised!({CascodeWeb, session: ctx.name, password: fn -> @password end, port: 0})
@@ -128,6 +128,21 @@ defmodule CascodeWeb.WebTest do
     assert render(other) =~ "hello"
     view |> element("button", "New conversation") |> render_click()
     shows(other, "Ask something")
+  end
+
+  test "what is active shows as a message lights it, and nothing of it without a picture of now", ctx do
+    start_session(ctx, says(&answer/1), now: [graph: CascodeWeb.Test.Graph])
+    start_web(ctx)
+    view = open()
+    assert view |> element("#now") |> render() =~ "nothing yet"
+    say(view, "is there tea?")
+    shows(view, "Tea &lt;i&gt; <small>Drink</small>")
+    assert view |> element("#now meter") |> render() =~ "80%"
+    assert [%{"name" => "Tea <i>"}] = json(get(auth(), "/api/view"))["now"]
+
+    stop_supervised!(:session)
+    start_session(ctx, says(&answer/1))
+    refute has_element?(open(), "#now")
   end
 
   test "how a message cuts in is chosen on the page; the rules for other sources stay", ctx do
