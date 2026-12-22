@@ -26,12 +26,15 @@ defmodule Cascode.Operator do
   A field that is missing, an answer outside `output`, a crash and more than `:time` ms (5000) are all not sure, so a tree
   goes on by its `else`. What was asked and said, with the scores, goes to the ledger: those are the cases the next filler
   is made from.
+
+  Cuts hold for inputs like those they were fitted on. `:check` has a share of the answers judged again later, and stops
+  those that no longer keep what was promised (`Cascode.Operator.Check`).
   """
 
   alias Cascode.Condition
 
   @enforce_keys [:name, :input, :output, :run]
-  defstruct [:name, :input, :output, :run, :by, cuts: %{}, time: 5_000]
+  defstruct [:name, :input, :output, :run, :by, :check, cuts: %{}, time: 5_000]
 
   @type t :: %__MODULE__{}
 
@@ -62,7 +65,7 @@ defmodule Cascode.Operator do
     unless is_map(op.cuts) and Enum.all?(op.cuts, fn {v, c} -> v in op.output and is_number(c) end),
       do: raise(ArgumentError, "operator #{name}: :cuts are numbers by output #{inspect(op.output)}")
 
-    op
+    if op.check, do: %{op | check: Cascode.Operator.Check.new!(op, op.check)}, else: op
   end
 
   @doc "Asks it: one of its outputs, or `nil` when it is not sure, and what to record."

@@ -159,6 +159,12 @@ defmodule Cascode.Session do
   @doc "Entry `seq` of the ledger, whole: a step's `id`, a turn's `run` or its `decision`."
   def entry(session, seq), do: GenServer.call(session, {:entry, seq})
 
+  @doc """
+  The loop it runs, for what the calling process does beside it on the same ledger, such as `Cascode.Operator.Check.run/2`,
+  which would hold up the session here. It holds the loop's keys.
+  """
+  def loop(session), do: GenServer.call(session, :loop)
+
   @doc "How it cuts in, as `configure/2` takes it."
   def settings(session), do: GenServer.call(session, :settings)
 
@@ -385,6 +391,7 @@ defmodule Cascode.Session do
 
   def handle_call({:entry, seq}, _from, s), do: {:reply, Ledger.fetch(s.loop.ledger, seq), s}
 
+  def handle_call(:loop, _from, s), do: {:reply, s.loop, s}
   def handle_call(:settings, _from, s), do: {:reply, s.settings, s}
 
   def handle_call({:configure, settings}, _from, s) do

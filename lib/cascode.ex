@@ -22,14 +22,16 @@ defmodule Cascode do
   - `decision`: `input`, `tier`, `action`, `confidence`, and `by` when the tier says what in it answered (a skill and
     its version; a run and what it took) or, when every tier abstained, why one did; `tried`, what every level asked
     said, in order (its `tier`, its `action` and `confidence` if it answered, or `blocked`, and what its operators
-    said, `asked`); the loop's `version`;
+    said, `asked`, and what it left System 2 to start, `start`); the loop's `version`;
     and `event`, the number of the entry `event` it was about. `tried` and `version` are there so that what
-    another policy would have done can be worked out later; no level reads them;
+    another policy would have done can be worked out later; no level reads them, except that System 2 starts what `start` names;
   - `run`, `step`, `gap`, `run_end` and `candidate`: what the System 2 tier did before its decision
     (`Cascode.System2.Run`, `Cascode.Tier.System2`);
   - `taught`: `input`, `answer` (`action`, `confidence`) and `source` (`"system2"` or `"person"`), which tiers that
     learn take in, now and whenever a loop opens the ledger again;
   - `blocked`: the `event` at which a hook said no, and the `reason` (`Cascode.Hooks`);
+  - `check`, `stopped` and `resumed`: what a judge said later of an operator's answer, and that an operator may no longer
+    say something, or may again (`Cascode.Operator.Check`);
   - `conversation` and `permission`: a conversation begins, and a person's word on a call (`Cascode.Session`);
   - `outcome`: `decision` (its seq) and `outcome`, what came of a decision, with the `source` that says so (a session writes
     one of its own for each: `Cascode.Session.Outcome`). No tier reads outcomes: reward, labels
@@ -66,7 +68,7 @@ defmodule Cascode do
       for {module, tier_opts} <- Keyword.get(opts, :tiers, @default_tiers) do
         Code.ensure_loaded!(module)
 
-        Enum.any?([2, 3], &function_exported?(module, :decide, &1)) ||
+        Enum.any?([2, 3, 4], &function_exported?(module, :decide, &1)) ||
           raise ArgumentError, "#{inspect(module)} is not a Cascode.Tier"
 
         {:ok, state} = module.init(with_hooks(tier_opts, hooks), taught)
@@ -100,11 +102,14 @@ defmodule Cascode do
 
     {{tier, action, confidence, by}, ledger, tried} =
       case submitted do
-        {:ok, ledger} -> Enum.reduce_while(loop.tiers, {none, ledger, []}, &next(&1, &2, input, loop.hooks))
-        {{:block, reason}, ledger} -> {put_elem(none, 3, %{"reason" => "blocked: " <> reason}), ledger, :blocked}
+        {:ok, ledger} ->
+          Enum.reduce_while(loop.tiers, {none, ledger, Enum.reverse(before || [])}, &next(&1, &2, input, loop.hooks))
+
+        {{:block, reason}, ledger} ->
+          {put_elem(none, 3, %{"reason" => "blocked: " <> reason}), ledger, :blocked}
       end
 
-    tried = if tried == :blocked, do: [], else: (before || []) ++ Enum.reverse(tried)
+    tried = if tried == :blocked, do: [], else: Enum.reverse(tried)
 
     if opts[:pass] && action == nil && submitted |> elem(0) == :ok do
       {:pass, tried}
@@ -124,7 +129,7 @@ defmodule Cascode do
     about = %{"input" => input, "tier" => name}
 
     with {:ok, ledger} <- guard(hooks, "PreTier", about, ledger) do
-      {answer, ledger} = ask(module, input, state, ledger)
+      {answer, ledger} = ask(module, input, state, ledger, Enum.reverse(tried))
 
       {action, confidence, by} =
         case answer do
@@ -144,7 +149,7 @@ defmodule Cascode do
         if action, do: %{"tier" => name, "action" => action, "confidence" => confidence}, else: %{"tier" => name}
 
       # kept here too, since a later level may answer: what an operator said then lies beside what was right
-      offered = if by["asked"], do: Map.put(offered, "asked", by["asked"]), else: offered
+      offered = Map.merge(offered, Map.take(by || %{}, ["asked", "start"]))
       tried = [offered | tried]
 
       cond do
@@ -168,10 +173,12 @@ defmodule Cascode do
   end
 
   # a tier that records what it does on the way takes the ledger and gives it back
-  defp ask(module, input, state, ledger) do
-    if function_exported?(module, :decide, 3),
-      do: module.decide(input, state, ledger),
-      else: {module.decide(input, state), ledger}
+  defp ask(module, input, state, ledger, tried) do
+    cond do
+      function_exported?(module, :decide, 4) -> module.decide(input, state, ledger, tried)
+      function_exported?(module, :decide, 3) -> module.decide(input, state, ledger)
+      true -> {module.decide(input, state), ledger}
+    end
   end
 
   @doc """

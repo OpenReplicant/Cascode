@@ -19,6 +19,12 @@ defmodule Cascode.Tier.System2 do
   the model as the conversation it is, when there are no `:actions` and the loop is Cascode's own. Any other input is one
   message: its `"text"` when it has nothing else, or the whole of it as JSON.
 
+  **A sub-agent that is started first.** When a tier before this one says so (`Cascode.Tier.Skills`, `:starts`), the run
+  begins with the call of `delegate` that the model would have made, with the message as the brief: same hooks, caps, privacy
+  and records, and only if the run has that tool. The model then goes on from its report; a program gets it in its task.
+  When it failed, the model starts as if nothing had been. A private message is not handed to a delegate that has a tool which `sends`: a model writes that
+  brief so that it holds nothing private, and a step cannot.
+
   **Private tasks.** A task is private unless its input says `"private" => false`. A private task, and every sub-agent
   it starts, is held to the models of local providers: each call to a model is checked as it leaves, and goes with a
   key of its own that the gateway should hold to them too. No profile, recipe or delegate can change that. A task that
@@ -80,12 +86,12 @@ defmodule Cascode.Tier.System2 do
   def init(opts, _taught), do: {:ok, Run.options!(opts)}
 
   @impl true
-  def decide(input, opts, ledger) do
+  def decide(input, opts, ledger, tried \\ []) do
     class = if opts.recipes, do: input["class"]
 
     case Run.for_task(%{opts | ledger_path: ledger.path}, Recipes.private?(input, opts.unmarked), class) do
       {:ok, opts} ->
-        run(input, opts, ledger)
+        run(input, opts, ledger, put(%{"input" => input}, "start", Enum.find_value(tried, & &1["start"])))
 
       {:error, reason} ->
         {:ok, _, ledger} = Ledger.append(ledger, %{"kind" => "run_end", "reason" => reason})
@@ -93,13 +99,13 @@ defmodule Cascode.Tier.System2 do
     end
   end
 
-  defp run(input, opts, ledger) do
+  defp run(input, opts, ledger, about) do
     {task, before} = task(Map.drop(input, if(opts.recipes, do: ["private", "class"], else: ["private"])), opts, ledger)
     owner = self()
     record = fn entry -> Run.ask(owner, {:record, entry}) end
 
     {pid, ref} =
-      spawn_monitor(fn -> exit({:ran, Run.run(task, opts, %{"input" => input}, record, %{messages: before})}) end)
+      spawn_monitor(fn -> exit({:ran, Run.run(task, opts, about, record, %{messages: before})}) end)
 
     {result, ends, ledger} = serve(pid, ref, ledger, [])
     by = %{"model" => opts.model} |> Map.merge(took(ends)) |> put("class", opts.class)

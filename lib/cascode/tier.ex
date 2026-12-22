@@ -24,9 +24,11 @@ defmodule Cascode.Tier do
               | {:abstain, by :: map}
   @doc "In place of `decide/2`, for a tier that appends what it does on the way to the ledger; returns the ledger too."
   @callback decide(input, state :: term, Cascode.Ledger.t()) :: {tuple | :abstain, Cascode.Ledger.t()}
+  @doc "As `decide/3`, for a tier that also takes up what the ones before it said (the decision's `tried`, in order)."
+  @callback decide(input, state :: term, Cascode.Ledger.t(), tried :: [map]) :: {tuple | :abstain, Cascode.Ledger.t()}
   @doc "Told an answer (`%{\"action\" => a, \"confidence\" => c}`) taught by `source`; returns the new state."
   @callback learn(input, answer, source :: String.t(), state :: term) :: {:ok, state :: term}
-  @optional_callbacks decide: 2, decide: 3, learn: 4
+  @optional_callbacks decide: 2, decide: 3, decide: 4, learn: 4
 
   @doc "An input's canonical key: its JSON with sorted keys."
   def key(input), do: Cascode.JSON.encode!(input)

@@ -3,7 +3,7 @@
 An ordinary Agent Skill plus an optional `system1/` folder that decides some of the skill's inputs without a model.
 An agent that knows nothing of System 1 uses the skill as before. This replaces the draft in
 [skill-spec.md](skill-spec.md), which the Python line was built from; what changed is at the end. The code is
-`lib/cascode/skill.ex`, `triggers.ex`, `fast_path.ex`, `operator.ex`, `operator/linear.ex`, `condition.ex` and `tier/skills.ex`.
+`lib/cascode/skill.ex`, `triggers.ex`, `fast_path.ex`, `operator.ex`, `operator/linear.ex`, `operator/check.ex`, `condition.ex` and `tier/skills.ex`.
 
 ```
 order-desk/
@@ -87,7 +87,8 @@ Rules, where the first that holds answers, or a tree:
 
 A node is another `if`, an answer (`{"action": a, "confidence": c}`, with a confidence from 0 to 1, 1.0 unless given)
 `{"abstain": true}`, or a question (below). An action is a name: v0.1 has no parameters, so whoever carries out `pick_item` still has to
-choose the item.
+choose the item. A deployment may have an action start a sub-agent (`Cascode.Tier.Skills`, `:starts`); the skill does not say so,
+and where its tree should leave an input to System 2 as it is, it abstains.
 
 Both compile at load to the match clauses of one Elixir module. The interpreter is the reference, and the compiled
 module must decide exactly as it does.
@@ -114,6 +115,25 @@ filler, are fitted on labelled cases (`Cascode.Operator.cuts/2`) and turn a scor
 reaches the tree. What was asked, said and scored goes to the ledger, also when a later level decides.
 
 `test/fixtures/skills/look-up` is an example.
+
+### Checking an operator in use
+
+Cuts hold for inputs like the labelled cases, and nothing in a score says that the inputs have changed. So a deployment may
+have a share of a filler's answers judged again (`Cascode.Operator.Check`), by a second filler of the same contract or by a
+person. The skill has no part in it.
+
+- **After the answer.** The check reads the ledger, in a process of the caller's. All that comes back to the tree is "not
+  sure", for an output that is stopped. What the judge said stays in the ledger (`check`), and no level reads it.
+- **Chosen by the decision's number**, hashed, and never by score: an operator that has gone stale is wrong with high
+  scores too. The same ledger gives the same choice.
+- **Each output has its own record**, as it has its own cut, for one filler (its `by`). After each check a tally goes up
+  by ln 2 for a disagreement, or down for an agreement (by ln 1.125 at a target of 0.9), never below 0. At ln 1000 the
+  output is stopped. This is a CUSUM: it may be looked at after every check, and stops an operator that just keeps its
+  target once in 1000 checks or more, on average. In simulation, one right 7 times in 10 was stopped after 51 checks
+  (the median), one right 5 times in 10 after 23.
+- **A private input reaches only a judge on this machine**; the others wait for a person. If the judge is elsewhere, the
+  record speaks only for what is not private.
+- **A stop holds** over restarts, until another filler takes the place or someone says it may go on (`resumed`).
 
 ## data/
 

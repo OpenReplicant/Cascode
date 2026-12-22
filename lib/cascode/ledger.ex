@@ -58,6 +58,10 @@ defmodule Cascode.Ledger do
   @spec run_end(t, integer) :: map | nil
   def run_end(%__MODULE__{pid: pid}, run), do: GenServer.call(pid, {:run_end, run}, :infinity)
 
+  @doc "Whether what an operator says is stopped (`Cascode.Operator.Check`): `{operator, by, said}`."
+  @spec stopped?(t, {String.t(), String.t() | nil, String.t()}) :: boolean
+  def stopped?(%__MODULE__{pid: pid}, said), do: GenServer.call(pid, {:stopped?, said}, :infinity)
+
   @doc """
   Sends the calling process every line from now on, as `{Cascode.Ledger, line}`, until it ends. What it appends itself has
   arrived by the time `append/2` returns.
@@ -81,7 +85,7 @@ defmodule Cascode.Ledger do
       lines = read_lines(path)
 
       with {:ok, seq} <- check_chain(lines), {:ok, io} <- :file.open(path, [:read, :append, :binary, :raw]) do
-        s = %{io: io, seq: seq, prev: @genesis, at: 0, lines: %{}, ends: %{}, followers: %{}}
+        s = %{io: io, seq: seq, prev: @genesis, at: 0, lines: %{}, ends: %{}, stopped: MapSet.new(), followers: %{}}
         {:ok, path |> sizes() |> Enum.zip(lines) |> Enum.reduce(s, fn {size, line}, s -> keep(s, line, size) end)}
       end
     end
@@ -123,6 +127,8 @@ defmodule Cascode.Ledger do
   def handle_call({:line, seq}, _from, s), do: {:reply, line(s, seq), s}
   def handle_call({:run_end, run}, _from, s), do: {:reply, entry(s, s.ends[run]), s}
 
+  def handle_call({:stopped?, said}, _from, s), do: {:reply, said in s.stopped, s}
+
   def handle_call(:follow, {pid, _}, s),
     do: {:reply, :ok, put_in(s.followers[Process.monitor(pid)], pid)}
 
@@ -140,8 +146,17 @@ defmodule Cascode.Ledger do
     s = %{s | lines: Map.put(s.lines, line["seq"], {s.at, size}), at: s.at + size, prev: line["hash"]}
 
     case line["entry"] do
-      %{"kind" => "run_end", "run" => run} -> put_in(s.ends[run], line["seq"])
-      _ -> s
+      %{"kind" => "run_end", "run" => run} ->
+        put_in(s.ends[run], line["seq"])
+
+      %{"kind" => "stopped", "operator" => o, "by" => by, "said" => v} ->
+        update_in(s.stopped, &MapSet.put(&1, {o, by, v}))
+
+      %{"kind" => "resumed", "operator" => o, "by" => by, "said" => v} ->
+        update_in(s.stopped, &MapSet.delete(&1, {o, by, v}))
+
+      _ ->
+        s
     end
   end
 
