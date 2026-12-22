@@ -3,7 +3,7 @@
 An ordinary Agent Skill plus an optional `system1/` folder that decides some of the skill's inputs without a model.
 An agent that knows nothing of System 1 uses the skill as before. This replaces the draft in
 [skill-spec.md](skill-spec.md), which the Python line was built from; what changed is at the end. The code is
-`lib/cascode/skill.ex`, `triggers.ex`, `fast_path.ex`, `operator.ex`, `condition.ex` and `tier/skills.ex`.
+`lib/cascode/skill.ex`, `triggers.ex`, `fast_path.ex`, `operator.ex`, `operator/linear.ex`, `condition.ex` and `tier/skills.ex`.
 
 ```
 order-desk/
@@ -132,6 +132,8 @@ a better kind of model can be trained later from the same file. `source` says wh
 - **A public skill ships only what may be public.** Examples from a person's real messages stay in their deployment, which
   can train on both.
 - **Model weights are not in the skill.** They are the deployment's, named by the filler's `by`.
+
+`Cascode.Operator.Linear` makes a filler from these examples alone when the loop starts, given an embedding server.
 
 ## evals/cases.jsonl
 
