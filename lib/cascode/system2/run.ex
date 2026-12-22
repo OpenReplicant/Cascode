@@ -294,7 +294,11 @@ defmodule Cascode.System2.Run do
       loaded: %{},
       text: "",
       seen: %{},
-      remote: connects?(opts.backend)
+      remote: connects?(opts.backend),
+      # an agent we start that asks a model of its own
+      own_model: false,
+      session: %{},
+      spent: nil
     }
 
     cond do
@@ -439,10 +443,24 @@ defmodule Cascode.System2.Run do
       token: token,
       prompt: st.prompt,
       home: run.home,
-      time: opts.time
+      time: opts.time,
+      steps: opts.steps
     }
 
-    acp = ACP.open(backend.launch(about, backend_opts), run.cwd)
+    program = backend.launch(about, backend_opts)
+    kind = if opts.private, do: :private, else: :open
+
+    if kind in (program[:for] || [kind]) do
+      st = %{st | own_model: program[:for] != nil, session: program[:session] || %{}}
+      outside(st, run, program, server, {url, token})
+    else
+      HTTP.stop(server)
+      {{:error, "the agent is not for a task that is #{kind}"}, st}
+    end
+  end
+
+  defp outside(st, run, program, server, {url, token}) do
+    acp = ACP.open(Map.take(program, [:cmd, :args, :env]), run.cwd)
     headers = [%{"name" => "Authorization", "value" => "Bearer " <> token}]
     mcp = %{"type" => "http", "name" => "cascode", "url" => url <> "/mcp", "headers" => headers}
 
@@ -770,10 +788,10 @@ defmodule Cascode.System2.Run do
     with {{:ok, hello}, st} <- call(st, "initialize", hello),
          {:ok, st} <- check(st, hello),
          {{:ok, %{"sessionId" => session}}, st} <-
-           call(st, "session/new", %{"cwd" => cwd, "mcpServers" => servers}),
+           call(st, "session/new", Map.merge(st.session, %{"cwd" => cwd, "mcpServers" => servers})),
          prompt = %{"sessionId" => session, "prompt" => [%{"type" => "text", "text" => st.task}]},
          {{:ok, result}, st} <- call(st, "session/prompt", prompt) do
-      st = settle(st)
+      st = st |> settle() |> spent(result["usage"])
       text = String.trim(st.text)
 
       cond do
@@ -842,6 +860,18 @@ defmodule Cascode.System2.Run do
     do: {{:error, "out of tokens (#{opts.tokens})"}, st}
 
   defp capped(st, id), do: wait(st, id)
+
+  # what an agent with a model of its own says it used, for all its calls together, with what its server had cached
+  defp spent(%{own_model: true} = st, %{"inputTokens" => p, "outputTokens" => c} = usage)
+       when is_integer(p) and is_integer(c) do
+    cached = (usage["cachedReadTokens"] || 0) + (usage["cachedWriteTokens"] || 0)
+    reply = %{"usage" => %{"prompt" => p + cached, "completion" => c}, "cost" => st.spent}
+    st = %{st | steps: st.steps + 1, tokens: st.tokens + p + cached + c, cost: st.spent}
+    st.record.(Map.merge(%{"step" => "model", "turn" => st.steps}, reply))
+    st
+  end
+
+  defp spent(st, _usage), do: st
 
   # the backend may finish before the last reply has been recorded
   defp settle(%{open: 0} = st), do: st
@@ -954,6 +984,10 @@ defmodule Cascode.System2.Run do
     st.record.(Map.merge(%{"step" => "model", "turn" => st.steps}, reply))
     st
   end
+
+  defp update(%{own_model: true} = st, %{"sessionUpdate" => "usage_update", "cost" => %{"amount" => usd}})
+       when is_number(usd),
+       do: %{st | spent: usd}
 
   # what it says after its last tool call is its answer
   defp update(st, %{"sessionUpdate" => "agent_message_chunk", "content" => %{"type" => "text", "text" => text}}),

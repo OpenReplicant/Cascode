@@ -8,6 +8,9 @@ defmodule Cascode.System2.Backend do
     returns the answer, and reaches the model and the tools only through the two functions it is given.
   - `launch/2` names a program that speaks the Agent Client Protocol on its standard input and output, such as
     `Cascode.System2.OpenCode`. It is told where the model is and gets the tools as an MCP server.
+    One that asks a model of its own instead, such as `Cascode.System2.ClaudeCode`, says so with `:for`, the tasks it may be
+    given (`[:open]`: none that is private), since the run cannot check its calls to the model. `:session` is added to the
+    request that opens its session.
   - `connect/1` names the Unix socket of an agent that runs elsewhere with tools and a model of its own:
     `Cascode.System2.Remote`, which says what the run still holds.
   """
@@ -37,11 +40,18 @@ defmodule Cascode.System2.Backend do
           token: String.t(),
           prompt: String.t(),
           home: String.t(),
-          time: integer
+          time: integer,
+          steps: integer
         }
 
   @callback run(run, opts :: keyword) :: {:ok, String.t()} | {:error, String.t()}
-  @callback launch(about, opts :: keyword) :: %{cmd: String.t(), args: [String.t()], env: %{String.t() => String.t()}}
+  @callback launch(about, opts :: keyword) :: %{
+              required(:cmd) => String.t(),
+              required(:args) => [String.t()],
+              required(:env) => %{String.t() => String.t()},
+              optional(:session) => map,
+              optional(:for) => [:private | :open]
+            }
   @callback connect(opts :: keyword) :: %{socket: String.t(), cwd: String.t(), for: [:private | :open]}
   @optional_callbacks run: 2, launch: 2, connect: 1
 end

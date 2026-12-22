@@ -25,10 +25,14 @@ defmodule StubAgent do
     state
   end
 
-  defp handle(%{"method" => "session/new", "id" => id, "params" => %{"cwd" => cwd, "mcpServers" => [mcp]}}, state) do
+  defp handle(
+         %{"method" => "session/new", "id" => id, "params" => %{"cwd" => cwd, "mcpServers" => [mcp]} = params},
+         state
+       ) do
     # an empty folder, as the run promises
     [] = File.ls!(cwd)
     result(id, %{"sessionId" => "s1"})
+    state = Map.put(state, :meta, params["_meta"])
     Map.merge(state, %{url: mcp["url"], headers: for(h <- mcp["headers"], do: {h["name"], h["value"]})})
   end
 
@@ -50,7 +54,16 @@ defmodule StubAgent do
 
     system = %{"role" => "system", "content" => "the backend's own prompt"}
     stop = turn([system, %{"role" => "user", "content" => text}], tools, state, 1)
-    result(id, %{"stopReason" => stop})
+
+    # as an agent with a model of its own reports what it used, once, with what it was told when its session was opened
+    if state.meta do
+      update(%{"sessionUpdate" => "usage_update", "used" => 1, "cost" => %{"amount" => 0.25, "currency" => "USD"}})
+      usage = %{"inputTokens" => state.meta["steps"], "cachedReadTokens" => 1000, "outputTokens" => 7}
+      result(id, %{"stopReason" => stop, "usage" => usage})
+    else
+      result(id, %{"stopReason" => stop})
+    end
+
     state
   end
 
