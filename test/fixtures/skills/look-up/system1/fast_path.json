@@ -1,0 +1,5 @@
+{"tree": {"if": {"field": "text", "matches": "(?i)^(hi|hello|thanks)\\b"},
+          "then": {"action": "answer"},
+          "else": {"ask": "needs-lookup",
+                   "then": {"lookup": {"action": "lookup"}, "answer": {"action": "answer"}},
+                   "else": {"abstain": true}}}}

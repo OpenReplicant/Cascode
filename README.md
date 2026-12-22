@@ -25,7 +25,8 @@ ExactCache and NearestCase (`scripts/replay/record_python_ledger.py`, at the tag
 
 **Skills** follow the [skill standard v0.1](s1-specs/skill-standard.md): an Agent Skill plus an optional `system1/`
 folder with its triggers, a rule or tree fast-path and the hashes of both. The skills tier compiles them to match
-clauses when the loop opens, and leaves out a skill whose files have changed since they were reviewed:
+clauses when the loop opens, and leaves out a skill whose files have changed since they were reviewed. A tree may also ask
+an operator (`Cascode.Operator`): a bounded question that a rule, a classifier or a model answers, or is not sure of:
 
 ```elixir
 {:ok, loop} = Cascode.new(ledger_path: "var/ledger.jsonl",
