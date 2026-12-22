@@ -30,6 +30,8 @@ defmodule Cascode do
   - `taught`: `input`, `answer` (`action`, `confidence`) and `source` (`"system2"` or `"person"`), which tiers that
     learn take in, now and whenever a loop opens the ledger again;
   - `blocked`: the `event` at which a hook said no, and the `reason` (`Cascode.Hooks`);
+  - `check`, `stopped` and `resumed`: what a judge said later of an operator's answer, and that an operator may no longer
+    say something, or may again (`Cascode.Operator.Check`);
   - `conversation` and `permission`: a conversation begins, and a person's word on a call (`Cascode.Session`);
   - `outcome`: `decision` (its seq) and `outcome`, what came of a decision, with the `source` that says so (a session writes
     one of its own for each: `Cascode.Session.Outcome`). No tier reads outcomes: reward, labels

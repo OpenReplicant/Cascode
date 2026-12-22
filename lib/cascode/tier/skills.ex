@@ -17,10 +17,14 @@ defmodule Cascode.Tier.Skills do
 
   An answer names the skill and its version in the ledger: `"by" => %{"skill" => name, "sha256" => manifest hash}`,
   and `"asked"` when it asked operators: what each said, its scores and its time. An abstention that asked says so too.
+
+  What an operator says may have been stopped, because its checks no longer bear it out (`Cascode.Operator.Check`). It is
+  not sure then, with the `"reason"` `"stopped"` and what it would have said under `"stopped"`. That is all of the checks
+  that comes here.
   """
   @behaviour Cascode.Tier
 
-  alias Cascode.{FastPath, Operator, Skill, Triggers}
+  alias Cascode.{FastPath, Ledger, Operator, Skill, Triggers}
   require Logger
 
   @impl true
@@ -44,13 +48,21 @@ defmodule Cascode.Tier.Skills do
      }}
   end
 
+  @doc "The operators its skills ask, `[{name, operator}]`."
+  def operators(%{skills: skills}), do: for({_, {_, operators, _}} <- skills, op <- operators, do: op)
+
   @impl true
-  def decide(input, %{index: index, skills: skills}) do
+  def decide(input, state), do: decide_with(input, state, fn _ -> false end)
+
+  @impl true
+  def decide(input, state, ledger), do: {decide_with(input, state, &Ledger.stopped?(ledger, &1)), ledger}
+
+  defp decide_with(input, %{index: index, skills: skills}, stopped?) do
     with {:ok, name} <- Triggers.match(index, input),
          {fast_path, operators, by} = Map.fetch!(skills, name) do
       step = FastPath.decide(fast_path, input)
 
-      case FastPath.finish(step, &Operator.ask(Map.fetch!(operators, &1), input)) do
+      case FastPath.finish(step, &ask(Map.fetch!(operators, &1), input, stopped?)) do
         {:abstain, []} -> :abstain
         {:abstain, asked} -> {:abstain, Map.put(by, "asked", asked)}
         {{:answer, action, confidence}, []} -> {:answer, action, confidence, by}
@@ -59,6 +71,14 @@ defmodule Cascode.Tier.Skills do
     else
       _ -> :abstain
     end
+  end
+
+  defp ask(operator, input, stopped?) do
+    {said, record} = Operator.ask(operator, input)
+
+    if said != nil and stopped?.({operator.name, operator.by, said}),
+      do: {nil, Map.merge(record, %{"said" => nil, "reason" => "stopped", "stopped" => said})},
+      else: {said, record}
   end
 
   defp operator(skill, name, fillers), do: Operator.new!(name, skill.operators[name], fillers[name])
