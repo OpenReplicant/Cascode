@@ -87,7 +87,8 @@ Rules, where the first that holds answers, or a tree:
 
 A node is another `if`, an answer (`{"action": a, "confidence": c}`, with a confidence from 0 to 1, 1.0 unless given)
 `{"abstain": true}`, or a question (below). An action is a name: v0.1 has no parameters, so whoever carries out `pick_item` still has to
-choose the item.
+choose the item. A deployment may have an action start a sub-agent (`Cascode.Tier.Skills`, `:starts`); the skill does not say so,
+and where its tree should leave an input to System 2 as it is, it abstains.
 
 Both compile at load to the match clauses of one Elixir module. The interpreter is the reference, and the compiled
 module must decide exactly as it does.

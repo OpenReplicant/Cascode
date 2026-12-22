@@ -10,6 +10,17 @@ defmodule Cascode.Tier.Skills do
 
   A skill that asks one nothing fills is left out with a warning, as a stale one is.
 
+  **An action can start a sub-agent.** An answer is the decision, and nothing is carried out. `:starts` names the actions
+  that are work for System 2 to begin with instead, each with the delegate that does it (`Cascode.Tier.System2`, `:delegates`):
+
+      {Cascode.Tier.Skills, dirs: ["skills/look-up"], operators: %{...}, starts: %{"lookup" => "reader"}}
+
+  The tier then abstains and says so (`"start"`, in the decision's `tried`), and System 2 starts that delegate with the
+  message as its brief before the model's first turn. The model gets the report with the message. With
+  `{"reader", :answer}` the report is the answer, and the model is asked only when the delegate failed. Either way the
+  model keeps every tool it had. An action that is not named here is the decision, as ever, so where the tree should leave
+  a message to the model, it abstains.
+
   `init/2` loads the folders (`Cascode.Skill`) and compiles their triggers and fast-paths. A stale skill, or a folder
   that is not a v0.1 skill, is left out with a logged warning: its inputs go on to the next tier, and the other skills
   keep running. A skill with no fast-path has nothing to decide with and is passed over. When two skills apply at the
@@ -26,6 +37,7 @@ defmodule Cascode.Tier.Skills do
   @impl true
   def init(opts, _taught) do
     fillers = Keyword.get(opts, :operators, %{})
+    starts = Map.new(Keyword.get(opts, :starts, %{}), &start!/1)
 
     skills =
       opts |> Keyword.fetch!(:dirs) |> Enum.flat_map(&live/1) |> Enum.filter(&(&1.fast_path && filled?(&1, fillers)))
@@ -35,6 +47,7 @@ defmodule Cascode.Tier.Skills do
 
     {:ok,
      %{
+       starts: starts,
        index: Triggers.index(for s <- skills, do: {s.name, s.triggers}),
        skills:
          Map.new(skills, fn s ->
@@ -45,21 +58,32 @@ defmodule Cascode.Tier.Skills do
   end
 
   @impl true
-  def decide(input, %{index: index, skills: skills}) do
+  def decide(input, %{index: index, skills: skills, starts: starts}) do
     with {:ok, name} <- Triggers.match(index, input),
          {fast_path, operators, by} = Map.fetch!(skills, name) do
       step = FastPath.decide(fast_path, input)
 
-      case FastPath.finish(step, &Operator.ask(Map.fetch!(operators, &1), input)) do
-        {:abstain, []} -> :abstain
-        {:abstain, asked} -> {:abstain, Map.put(by, "asked", asked)}
-        {{:answer, action, confidence}, []} -> {:answer, action, confidence, by}
-        {{:answer, action, confidence}, asked} -> {:answer, action, confidence, Map.put(by, "asked", asked)}
+      {answer, asked} = FastPath.finish(step, &Operator.ask(Map.fetch!(operators, &1), input))
+      by = if asked == [], do: by, else: Map.put(by, "asked", asked)
+
+      case answer do
+        :abstain when asked == [] -> :abstain
+        :abstain -> {:abstain, by}
+        {:answer, action, _} when is_map_key(starts, action) -> {:abstain, Map.put(by, "start", starts[action])}
+        {:answer, action, confidence} -> {:answer, action, confidence, by}
       end
     else
       _ -> :abstain
     end
   end
+
+  defp start!({action, agent}) when is_binary(action) and is_binary(agent),
+    do: {action, %{"action" => action, "agent" => agent}}
+
+  defp start!({action, {agent, :answer}}) when is_binary(action) and is_binary(agent),
+    do: {action, %{"action" => action, "agent" => agent, "answer" => true}}
+
+  defp start!(other), do: raise(ArgumentError, ":starts is %{action => agent or {agent, :answer}}: #{inspect(other)}")
 
   defp operator(skill, name, fillers), do: Operator.new!(name, skill.operators[name], fillers[name])
 
