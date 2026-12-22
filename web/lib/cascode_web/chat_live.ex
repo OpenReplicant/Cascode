@@ -105,6 +105,8 @@ defmodule CascodeWeb.ChatLive do
       <button :if={@turns != []} type="button" phx-click="new">New conversation</button>
     </.header>
 
+    <.now :if={@now} things={@now} />
+
     <main id="turns" phx-hook="Follow">
       <p :if={@turns == []} class="hint">Ask something. What it does shows here as it works.</p>
       <article :for={t <- @turns} id={"turn-#{t.id}"}>
@@ -142,6 +144,24 @@ defmodule CascodeWeb.ChatLive do
       <button type="submit">Send</button>
       <button :if={working?(@turns)} id="stop" type="button" phx-click="interrupt">Stop</button>
     </form>
+    """
+  end
+
+  attr :things, :list, required: true, doc: "what is active, the most active first"
+
+  @doc "What is active now (`Cascode.Now`), as it changes."
+  def now(assigns) do
+    ~H"""
+    <section id="now" class="now" aria-label="Active now">
+      <h2>Active now</h2>
+      <p :if={@things == []}>nothing yet</p>
+      <ol :if={@things != []}>
+        <li :for={t <- @things} title={t[:title]}>
+          {t.name} <small>{t.type}</small>
+          <meter min="0" max="1" value={Float.round(t.activation, 2)}>{round(t.activation * 100)}%</meter>
+        </li>
+      </ol>
+    </section>
     """
   end
 

@@ -48,6 +48,9 @@ defmodule Cascode.Session do
   - `:ask`, names of tools whose calls wait for a person's yes (`answer/4`), in the ledger as `permission`, and `:wait`, how
     long (ms, default five minutes) until no answer is a no. The time counts in the run's own;
   - `:settings`, as `configure/2` takes them;
+  - `:now`, the options of `Cascode.Now`: the session then keeps a picture of now. Every event and every answer of System 2
+    lights what it names, System 2 is given text on what is active, and every decision records what was (`lit`). Without
+    it there is none;
   - `:limit`, `{count, ms}`: how many events one source may send in that time (default `{60, 60_000}`); more are refused;
   - `:name`, as `GenServer.start_link/3` takes it.
 
@@ -55,6 +58,7 @@ defmodule Cascode.Session do
 
   - `{:turn, turn}`: a turn is new or has changed (`Cascode.Session.Turn` says what one holds);
   - `{:asking, calls}`: the calls that wait for a yes, each `%{id, run, tool, arguments}`;
+  - `{:now, things}`: what is active has changed, the most active first (`Cascode.Now`);
   - `:new`: another conversation has begun.
 
   One that subscribed with a filter gets only the turns of the events it wants.
@@ -65,9 +69,10 @@ defmodule Cascode.Session do
   is written of it; one that was made just before the session was killed may be there without its outcome.
   """
   use GenServer
-  alias Cascode.{Event, Ledger}
+  alias Cascode.{Event, Ledger, Now}
   alias Cascode.Event.Filter
   alias Cascode.Session.{Outcome, Turn}
+  alias Cascode.System2.Recipes
 
   @wait 300_000
   @no "the person said no. Do not ask again; go on without it"
@@ -144,7 +149,10 @@ defmodule Cascode.Session do
 
   defp check_outcome(_), do: {:error, ~s(an outcome is an object that names its "source")}
 
-  @doc "How things stand: `%{turns, asking}`, the turns oldest first."
+  @doc "The process that keeps its picture of now (`Cascode.Now`), or `nil`."
+  def now(session), do: GenServer.call(session, :now)
+
+  @doc "How things stand: `%{turns, asking, now}`, the turns oldest first; `now` is what is active, `nil` without a picture of now."
   def view(session), do: GenServer.call(session, :view)
 
   @doc """
@@ -209,7 +217,11 @@ defmodule Cascode.Session do
     watcher = {:all, self()}
     hooks = [watcher | guard(self(), opts[:ask] || [], opts[:wait] || @wait)] ++ Keyword.get(loop, :hooks, [])
 
+    tiers = Keyword.get(loop, :tiers, [])
+    loop = if opts[:now], do: Keyword.put(loop, :tiers, tell_now(tiers, self())), else: loop
+
     with {:ok, settings} <- check_settings(opts[:settings] || %{}),
+         {:ok, now} <- start_now(opts[:now]),
          {:ok, loop} <- Cascode.new(Keyword.put(loop, :hooks, hooks)) do
       :ok = Ledger.follow(loop.ledger)
       lines = Ledger.read(loop.ledger.path)
@@ -226,6 +238,11 @@ defmodule Cascode.Session do
         loop: loop,
         lanes: lanes(loop, watcher),
         input: opts[:input] || %{},
+        now: now,
+        lit: if(now, do: []),
+        # how System 2 takes an input that does not say whether it is private
+        unmarked: Enum.find_value(tiers, :private, fn {m, o} -> m == Cascode.Tier.System2 && o[:unmarked] end),
+        opts: Keyword.take(opts, [:now]),
         turns: turns,
         next: first + length(turns),
         settings: settings,
@@ -259,6 +276,15 @@ defmodule Cascode.Session do
     else
       {:error, reason} -> {:stop, reason}
     end
+  end
+
+  defp start_now(nil), do: {:ok, nil}
+  defp start_now(opts), do: Now.start_link(Keyword.put(opts, :tell, self()))
+
+  # asked for by the session's name for it, since it may be started again
+  defp tell_now(tiers, session) do
+    text = fn about -> if now = now(session), do: Now.text(now, about), else: {:ok, ""} end
+    for {m, o} <- tiers, do: {m, if(m == Cascode.Tier.System2, do: Keyword.put(o, :now, text), else: o)}
   end
 
   # the levels before System 2 make the quick lane; it is all of them when there is no System 2, and none when there is
@@ -296,6 +322,8 @@ defmodule Cascode.Session do
     {:ok, seq, _} =
       Ledger.append(s.loop.ledger, %{"kind" => "event", "event" => Event.new("message", "person", %{"text" => text})})
 
+    if s.now, do: Now.event(s.now, text)
+
     turn = %{Turn.new(s.next, text) | event: seq}
     s = put(%{s | next: s.next + 1, turns: s.turns ++ [turn]}, turn.id, & &1)
     {:reply, {:ok, turn.id}, arrived(s, turn)}
@@ -306,6 +334,7 @@ defmodule Cascode.Session do
       {:ok, s} ->
         s = if replace?, do: replace(s, event), else: s
         {:ok, seq, _} = Ledger.append(s.loop.ledger, %{"kind" => "event", "event" => event})
+        if s.now, do: Now.event(s.now, event)
         turn = %{Turn.new(s.next, Event.label(event), event) | event: seq}
 
         s = %{
@@ -392,6 +421,7 @@ defmodule Cascode.Session do
   def handle_call({:entry, seq}, _from, s), do: {:reply, Ledger.fetch(s.loop.ledger, seq), s}
 
   def handle_call(:loop, _from, s), do: {:reply, s.loop, s}
+  def handle_call(:now, _from, s), do: {:reply, s.now, s}
   def handle_call(:settings, _from, s), do: {:reply, s.settings, s}
 
   def handle_call({:configure, settings}, _from, s) do
@@ -488,6 +518,14 @@ defmodule Cascode.Session do
     {:noreply, if(turn && cut_in(s, turn) != "never", do: cut(s, turn), else: s)}
   end
 
+  def handle_info({Now, pid, things}, %{now: pid} = s), do: {:noreply, tell(%{s | lit: things}, {:now, things})}
+
+  # the loop goes on without what was active, and with a new picture
+  def handle_info({:EXIT, pid, _}, %{now: pid} = s) when is_pid(pid) do
+    {:ok, now} = start_now(s.opts[:now])
+    {:noreply, tell(%{s | now: now, lit: []}, {:now, []})}
+  end
+
   # a decision that crashes is told of by its monitor; without its ledger, or a hook's process, a session is not whole
   def handle_info({:EXIT, pid, reason}, s) do
     ours = Enum.any?([s.work, s.quick], &(&1 && &1.pid == pid))
@@ -524,7 +562,8 @@ defmodule Cascode.Session do
         e = s.events[turn.id]
         s = put(s, turn.id, &%{&1 | state: :working, doing: "looking at it"})
         input = Map.merge(s.input, Event.input(e.event))
-        task = Task.async(fn -> Cascode.decide(quick, input, event: e.seq, pass: lanes.pass) end)
+        now = {s.now, s.unmarked}
+        task = Task.async(fn -> Cascode.decide(quick, input, event: e.seq, pass: lanes.pass, lit: lit(now, input)) end)
         %{s | quick: %{id: turn.id, ref: task.ref, pid: task.pid}}
     end
   end
@@ -635,10 +674,18 @@ defmodule Cascode.Session do
   end
 
   defp work(s, id, loop, input, opts) do
+    now = {s.now, s.unmarked}
     # it has only the decision to give back: what it taught nobody is in the ledger
-    task = Task.async(fn -> loop |> Cascode.decide(input, opts) |> elem(0) end)
+    task = Task.async(fn -> loop |> Cascode.decide(input, [lit: lit(now, input)] ++ opts) |> elem(0) end)
     %{s | work: %{id: id, ref: task.ref, pid: task.pid, again: false, stopped: nil, runs: %{}}}
   end
+
+  # what is active once the event has been taken in, for the ledger. The entry of a decision that is not private is shown to runs
+  # that are not, so it holds no private thing either
+  defp lit({nil, _}, _input), do: nil
+
+  defp lit({now, unmarked}, input),
+    do: now |> Now.lit(20, private: Recipes.private?(input, unmarked)) |> Now.record()
 
   # a newer event takes the place of one like it that has not been started
   defp replace(s, event) do
@@ -711,6 +758,7 @@ defmodule Cascode.Session do
   defp came(s, %{"seq" => seq} = decision, work) do
     [from, to] = for n <- [decision["event"], seq], do: Ledger.at(s.loop.ledger, n)
     waited = if from && to, do: max(DateTime.diff(to, from, :millisecond), 0)
+    if s.now && is_binary(decision["by"]["text"]), do: Now.answer(s.now, decision["by"]["text"])
     {:ok, _} = Cascode.outcome(s.loop, seq, Outcome.of(decision, Map.put(work, :waited, waited)))
   end
 
@@ -782,6 +830,6 @@ defmodule Cascode.Session do
   defp show(s, filter) do
     turns = for t <- s.turns, Filter.matches?(filter, Turn.about(t)), do: t
     asking = if filter, do: [], else: for({_, a} <- Enum.sort_by(s.asking, &elem(&1, 0)), do: a.call)
-    %{turns: turns, asking: asking}
+    %{turns: turns, asking: asking, now: if(filter, do: nil, else: s.lit)}
   end
 end

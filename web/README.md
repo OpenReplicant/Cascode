@@ -4,6 +4,9 @@ Pages for a `Cascode.Session`: the chat, a table of its decisions, and each run 
 things happen. It also has a small JSON API for scripts. It is a library; nothing starts unless you start it. It needs no
 Node and no build step.
 
+When the session has a picture of now (`now:` among its options, `Cascode.Now`), a line above the chat lists what is active,
+as each message lights it and as it fades.
+
 ## Mounting in a Phoenix app
 
 Add `{:cascode_web, path: "..."}`, make sure your endpoint has `socket "/live", Phoenix.LiveView.Socket`, and in your

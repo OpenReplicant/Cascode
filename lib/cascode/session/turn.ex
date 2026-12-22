@@ -237,6 +237,7 @@ defmodule Cascode.Session.Turn do
   def hear(t, %{"event" => "PreToolUse", "tool" => tool} = e) do
     case {tool, e["arguments"]} do
       {"remind", _} -> %{t | doing: "looking in memory"}
+      {"now", _} -> %{t | doing: "looking at what this touches on"}
       {"delegate", %{"agent" => agent}} -> %{t | doing: "handing over to the #{agent}"}
       {"use_tool", %{"name" => name}} when is_binary(name) -> %{t | doing: "using #{name}"}
       _ -> %{t | doing: "using #{tool}"}

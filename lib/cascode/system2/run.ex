@@ -58,6 +58,7 @@ defmodule Cascode.System2.Run do
     skills: nil,
     recall: nil,
     remind: nil,
+    now: nil,
     note: nil,
     delegates: %{},
     catalog: [],
@@ -109,11 +110,14 @@ defmodule Cascode.System2.Run do
     if opts.remind && not loop?(opts.backend),
       do: raise(ArgumentError, ":remind needs a backend that is a loop in Elixir")
 
+    if opts.now && not loop?(opts.backend),
+      do: raise(ArgumentError, ":now needs a backend that is a loop in Elixir")
+
     if opts.in_place do
       opts.backend == {Loop, []} || raise ArgumentError, "a sub-agent works in place only in Cascode's own loop"
 
-      (opts.remind || opts.catalog != [] || opts.delegates != %{}) &&
-        raise ArgumentError, "a sub-agent that works in place may have no :remind, :catalog or :delegates"
+      (opts.remind || opts.now || opts.catalog != [] || opts.delegates != %{}) &&
+        raise ArgumentError, "a sub-agent that works in place may have no :remind, :now, :catalog or :delegates"
     end
 
     if connects?(opts.backend), do: elem(opts.backend, 0).connect(elem(opts.backend, 1))
@@ -152,7 +156,7 @@ defmodule Cascode.System2.Run do
     for {who, tools} <- own ++ named,
         names = Tools.names(%{opts | tools: tools}),
         Enum.any?(sending, &(&1 in names)) or (sending != [] and "use_tool" in names),
-        others = (names -- ["file_gap" | sending]) ++ if(opts.remind, do: ["remind"], else: []),
+        others = (names -- ["file_gap" | sending]) ++ for(k <- [:remind, :now], opts[k], do: to_string(k)),
         others != [],
         do: {who, Enum.join(others, ", ")}
   end
@@ -389,7 +393,7 @@ defmodule Cascode.System2.Run do
     {backend, backend_opts} = opts.backend
 
     apart(%{st | start: length(before.messages) + 1}, fn ask ->
-      task = st.task <> remind(query, tools, ask)
+      task = st.task <> now(before.messages, tools, ask) <> remind(query, tools, ask)
 
       run = %{
         task: task,
@@ -467,6 +471,27 @@ defmodule Cascode.System2.Run do
   end
 
   defp remind(_query, _tools, _ask), do: ""
+
+  # what is active now, in the same place and way: it changes from message to message, so it may not come before anything.
+  # What the conversation has of it already is in the messages before this one
+  defp now(messages, %{now: f} = tools, ask) when is_function(f) do
+    said = for %{"content" => text} when is_binary(text) <- messages, into: "", do: text <> "\n"
+    look = fn _ -> f.(private: tools.private, said: said) end
+
+    case Tools.call("recall", %{"query" => "what is active"}, %{tools | recall: look, tools: ["recall"]}, ask, "now") do
+      {true, "\n[ledger" <> _} ->
+        ""
+
+      {true, found} ->
+        "\n\n[What is known of what this touches on, looked up for you; it may be old, or about something else]\n" <>
+          found
+
+      {false, _} ->
+        ""
+    end
+  end
+
+  defp now(_messages, _tools, _ask), do: ""
 
   defp function(%{"name" => name, "description" => description, "inputSchema" => schema}) do
     function = %{"name" => name, "description" => description, "parameters" => schema}
@@ -645,6 +670,7 @@ defmodule Cascode.System2.Run do
       :skills,
       :recall,
       :remind,
+      :now,
       :note,
       :delegates,
       :catalog,

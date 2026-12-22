@@ -60,3 +60,17 @@ defmodule CascodeWeb.Test.HostEndpoint do
   plug Plug.Session, store: :cookie, key: "_host", signing_salt: "host"
   plug CascodeWeb.Test.HostRouter
 end
+
+defmodule CascodeWeb.Test.Graph do
+  @moduledoc "A graph for the picture of now that knows one thing, by the word `tea`, and never changes."
+  @behaviour Cascode.Now.Graph
+  @tea %{id: "1", name: "Tea <i>", type: "Drink", board: "b", title: "at four"}
+
+  def named(_opts, text), do: {:ok, if(text =~ "tea", do: [@tea], else: [])}
+  def links(_opts, _id), do: {:ok, []}
+  def things(_opts, _ids), do: {:ok, [@tea]}
+  def view(_opts, _id, _max), do: {:ok, "**Tea**"}
+  def boards(_opts), do: {:ok, %{}}
+  def changes(_opts, nil, _ms), do: {:ok, [], "0"}
+  def changes(_opts, _cursor, _ms), do: Process.sleep(:infinity)
+end
