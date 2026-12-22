@@ -38,8 +38,8 @@ an operator (`Cascode.Operator`): a bounded question that a rule, a classifier o
 
 **System 2** is the last tier: an LLM agent, asked when every tier before it abstained. Its loop (ask the model, run the
 tools it calls, ask again) is Cascode's own by default, and needs nothing but a gateway. A harness can run it instead,
-over the [Agent Client Protocol](https://agentclientprotocol.com): OpenCode (checked with 1.19.6) and Qwen Code (0.30.6)
-are there, and another is a module with one function (`Cascode.System2.Backend`). A sub-agent can also be an agent that runs elsewhere
+over the [Agent Client Protocol](https://agentclientprotocol.com): OpenCode (checked with 1.19.6), Qwen Code (0.30.6)
+and Claude Code (2.1.355, on a model of its own, so never for a private task) are there, and another is a module with one function (`Cascode.System2.Backend`). A sub-agent can also be an agent that runs elsewhere
 with tools and a model of its own, such as a coding harness in a container, reached over the same protocol at a Unix socket
 (`Cascode.System2.Remote`): its steps and its patch go into the ledger, and nothing is applied.
 

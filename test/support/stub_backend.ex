@@ -11,7 +11,11 @@ defmodule Cascode.StubBackend do
       "STUB_MODE" => opts[:mode] || ""
     }
 
-    %{cmd: "elixir", args: ["-pa", ebin, Path.expand("test/support/stub_agent.exs")], env: env}
+    program = %{cmd: "elixir", args: ["-pa", ebin, Path.expand("test/support/stub_agent.exs")], env: env}
+    # as an agent that has a model of its own; the stub's is the run's all the same, so only its report is tried
+    if opts[:for],
+      do: Map.merge(program, %{for: opts[:for], session: %{"_meta" => %{"steps" => run.steps}}}),
+      else: program
   end
 end
 
