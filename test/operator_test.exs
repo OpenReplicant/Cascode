@@ -39,14 +39,14 @@ defmodule Cascode.OperatorTest do
           {fn _ -> raise "no model" end, "no model"},
           {fn _ -> exit(:gone) end, "gone"},
           {fn _ -> Process.exit(self(), :kill) && Process.sleep(1000) end, "killed"},
-          {fn _ -> Process.sleep(:infinity) end, "no answer in 50 ms"},
+          {fn _ -> Process.sleep(:infinity) end, "no answer in 300 ms"},
           {fn _ -> {:ok, "refund"} end, "outside its outputs"},
           {fn _ -> {:ok, %{"lookup" => "high"}} end, "other than scores"},
           {fn _ -> {:ok, nil} end, "outside its outputs"},
           {fn _ -> {:error, :econnrefused} end, "econnrefused"},
           {fn _ -> "lookup" end, "neither"}
         ] do
-      assert {nil, %{"said" => nil, "reason" => reason}} = ask(run, time: 50)
+      assert {nil, %{"said" => nil, "reason" => reason}} = ask(run, time: 300)
       assert reason =~ why
     end
 

@@ -12,7 +12,8 @@ defmodule Cascode.System2.ClaudeCode do
   **It reaches its model by itself**, signed in as the user this runs as, and not through the gateway. So the run cannot
   check a call as it leaves: a private task is refused, unless `:for` says otherwise. It counts what Claude Code reports when
   it has answered (one step `model` for the whole run; the cost is Claude Code's own figure at list prices, also on a
-  subscription). The cap on steps is handed to Claude Code; the cap on tokens is only seen afterwards; the time is the run's.
+  subscription). The cap on steps is handed to Claude Code; the cap on tokens is only seen afterwards, and a run past it fails; the time is
+  the run's. Of a run that was stopped it knows the cost and the least it can have read.
 
   Options: `:cmd` (default `claude-agent-acp`), `:claude` (Claude Code's program, when it is not the adapter's own), `:for`
   (default `[:open]`) and `:effort`.
@@ -25,9 +26,9 @@ defmodule Cascode.System2.ClaudeCode do
       "model" => run.model,
       "tools" => [],
       "allowedTools" => ["mcp__cascode"],
-      # what is not allowed above is refused without a question
-      "permissionMode" => "dontAsk",
       "allowDangerouslySkipPermissions" => false,
+      # `@path` in a message is read by the program itself, without a tool: only this keeps it from any file of the user's
+      "settings" => %{"permissions" => %{"deny" => ["Read"]}},
       "settingSources" => [],
       "strictMcpConfig" => true,
       "persistSession" => false,

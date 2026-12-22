@@ -298,7 +298,7 @@ defmodule Cascode.System2.Run do
       # an agent we start that asks a model of its own
       own_model: false,
       session: %{},
-      spent: nil
+      spent: %{usd: nil, used: 0}
     }
 
     cond do
@@ -448,7 +448,7 @@ defmodule Cascode.System2.Run do
     }
 
     program = backend.launch(about, backend_opts)
-    kind = if opts.private, do: :private, else: :open
+    kind = kind(opts)
 
     if kind in (program[:for] || [kind]) do
       st = %{st | own_model: program[:for] != nil, session: program[:session] || %{}}
@@ -472,11 +472,14 @@ defmodule Cascode.System2.Run do
     end
   end
 
+  # for an agent whose calls to its model we do not see: a task that may only go to local models is as a private one
+  defp kind(opts), do: if(Recipes.confined?(opts), do: :private, else: :open)
+
   # an agent that something else runs, at a socket
   defp elsewhere(%{opts: opts} = st) do
     {backend, backend_opts} = opts.backend
     %{socket: socket, cwd: cwd, for: tasks} = backend.connect(backend_opts)
-    kind = if opts.private, do: :private, else: :open
+    kind = kind(opts)
 
     with {_, true} <- {:for, kind in tasks}, {:ok, acp} <- ACP.connect(socket) do
       try do
@@ -789,18 +792,26 @@ defmodule Cascode.System2.Run do
          {:ok, st} <- check(st, hello),
          {{:ok, %{"sessionId" => session}}, st} <-
            call(st, "session/new", Map.merge(st.session, %{"cwd" => cwd, "mcpServers" => servers})),
-         prompt = %{"sessionId" => session, "prompt" => [%{"type" => "text", "text" => st.task}]},
-         {{:ok, result}, st} <- call(st, "session/prompt", prompt) do
+         prompt = %{"sessionId" => session, "prompt" => [%{"type" => "text", "text" => said(st)}]},
+         {{:ok, result}, st} <- st |> call("session/prompt", prompt) |> cut_off() do
       st = st |> settle() |> spent(result["usage"])
       text = String.trim(st.text)
 
       cond do
+        st.own_model and st.tokens > st.opts.tokens -> {{:error, "out of tokens (#{st.opts.tokens})"}, st}
         result["stopReason"] != "end_turn" -> {{:error, "the backend stopped: #{result["stopReason"]}"}, st}
         text == "" -> {{:error, "the backend ended without an answer"}, st}
         true -> {{:ok, text}, st}
       end
     end
   end
+
+  # a program may take a message that starts with "/" as a command to itself, and do it without asking a model
+  defp said(%{remote: true} = st), do: st.task
+  defp said(st), do: "Task: " <> st.task
+
+  defp cut_off({{:error, _} = error, st}), do: {error, spent(st, nil)}
+  defp cut_off(answered), do: answered
 
   defp check(st, hello) do
     cond do
@@ -865,9 +876,16 @@ defmodule Cascode.System2.Run do
   defp spent(%{own_model: true} = st, %{"inputTokens" => p, "outputTokens" => c} = usage)
        when is_integer(p) and is_integer(c) do
     cached = (usage["cachedReadTokens"] || 0) + (usage["cachedWriteTokens"] || 0)
-    reply = %{"usage" => %{"prompt" => p + cached, "completion" => c}, "cost" => st.spent}
-    st = %{st | steps: st.steps + 1, tokens: st.tokens + p + cached + c, cost: st.spent}
+    reply = %{"usage" => %{"prompt" => p + cached, "completion" => c}, "cost" => st.spent.usd}
+    st = %{st | steps: st.steps + 1, tokens: st.tokens + p + cached + c, cost: st.spent.usd}
     st.record.(Map.merge(%{"step" => "model", "turn" => st.steps}, reply))
+    st
+  end
+
+  # it was stopped before it said: at least what its last call read
+  defp spent(%{own_model: true} = st, _usage) do
+    st = %{st | steps: st.steps + 1, tokens: st.tokens + st.spent.used, cost: st.spent.usd}
+    st.record.(%{"step" => "model", "turn" => st.steps, "usage" => nil, "cost" => st.spent.usd})
     st
   end
 
@@ -985,9 +1003,11 @@ defmodule Cascode.System2.Run do
     st
   end
 
-  defp update(%{own_model: true} = st, %{"sessionUpdate" => "usage_update", "cost" => %{"amount" => usd}})
-       when is_number(usd),
-       do: %{st | spent: usd}
+  defp update(%{own_model: true} = st, %{"sessionUpdate" => "usage_update"} = u) do
+    used = if is_integer(u["used"]), do: max(u["used"], st.spent.used), else: st.spent.used
+    usd = if is_number(u["cost"]["amount"]), do: u["cost"]["amount"], else: st.spent.usd
+    %{st | spent: %{usd: usd, used: used}}
+  end
 
   # what it says after its last tool call is its answer
   defp update(st, %{"sessionUpdate" => "agent_message_chunk", "content" => %{"type" => "text", "text" => text}}),
