@@ -154,6 +154,9 @@ defmodule Cascode.Session.Turn do
   defp said(_), do: nil
 
   @doc "The turn after one more line of the ledger that is about it."
+  # checks are written beside whatever is being worked on, and are no step of it
+  def see(turn, %{"entry" => %{"kind" => kind}}) when kind in ~w(check stopped resumed), do: turn
+
   def see(turn, %{"seq" => seq, "at" => at, "entry" => entry}) do
     {:ok, at, _} = DateTime.from_iso8601(at)
     at = DateTime.to_unix(at, :millisecond)

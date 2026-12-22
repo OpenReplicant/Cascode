@@ -39,6 +39,20 @@ report (or, with `{"reader", :answer}`, the report is the answer), and keeps eve
 time and takes nothing away. It is the call the model would have made: the same hooks, caps, privacy and ledger entries,
 under whichever backend.
 
+A classifier's cuts were set on examples, and inputs change. With `check` a set share of what an operator says is judged again
+later, by a second operator, a language model or a person, and an output that no longer agrees often enough is not said
+any more, so the levels after it take over until someone sets it right (`Cascode.Operator.Check`, and the standard's
+[section on it](s1-specs/skill-standard.md#checking-an-operator-in-use)):
+
+```elixir
+check = [share: 0.1, target: 0.9, judge: [run: {MyLLM, :ask, []}, by: "qwen-27b", for: [:private, :open]]]
+{Cascode.Tier.Skills, dirs: ["skills/look-up"], operators: %{"needs-lookup" => filler ++ [check: check]}}
+
+%{judged: 12, stopped: []} = Cascode.Operator.Check.run(loop)      # now and then, beside the loop
+[%{"decision" => 41, "input" => _} | _] = Cascode.Operator.Check.waiting(loop)     # what waits for a person's word
+:ok = Cascode.Operator.Check.resume(loop, "needs-lookup", "lookup", "person")      # after a stop
+```
+
 `priv/skills/` holds System 2's starter skills (`brief`, `recall`, `note`, `plan-then-check`, `report`,
 `propose-capability`). They are plain Agent Skills, written for System 2's tools.
 
