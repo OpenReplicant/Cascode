@@ -365,7 +365,8 @@ defmodule Cascode.System2Test do
     assert [%{"tool" => "read", "run" => 3}, %{"tool" => "delegate", "run" => 1}] = steps(lines, "tool")
     assert result(List.last(requests)) =~ "Report from reader (run 3):\n7421"
     # it saw only its brief
-    assert [_, %{"content" => "Read a.txt and report the code."}] = Enum.at(requests, 1)["messages"]
+    assert [_, %{"content" => brief}] = Enum.at(requests, 1)["messages"]
+    assert String.replace_prefix(brief, "Task: ", "") == "Read a.txt and report the code."
   end
 
   test "a sub-agent in place goes on from the conversation, and only its report stays", ctx do
@@ -485,7 +486,8 @@ defmodule Cascode.System2Test do
   test "an input to decide on stays one message, with what came before it", ctx do
     input = %{"text" => "yes", "earlier" => [%{"text" => "ship it?", "reply" => "Shall I?"}]}
     {_, _, [first]} = decide(ctx, [~s({"action": "go", "confidence": 1})], [actions: ["go"]], input)
-    assert [%{"role" => "system"}, %{"role" => "user", "content" => "{" <> _}] = first["messages"]
+    assert [%{"role" => "system"}, %{"role" => "user", "content" => content}] = first["messages"]
+    assert String.replace_prefix(content, "Task: ", "") =~ ~r/^{/
   end
 
   test "skills are listed by description and read like files", ctx do

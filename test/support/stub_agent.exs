@@ -41,6 +41,7 @@ defmodule StubAgent do
       "hang" -> Process.sleep(:infinity)
       "exit" -> System.halt(3)
       "permission" -> ask_permission()
+      "limit" -> limit(id)
       _ -> :ok
     end
 
@@ -68,6 +69,13 @@ defmodule StubAgent do
   end
 
   defp handle(_, state), do: state
+
+  # as Claude Code at its cap on turns: what it cost, then an error in place of an answer
+  defp limit(id) do
+    update(%{"sessionUpdate" => "usage_update", "used" => 4000, "cost" => %{"amount" => 0.5, "currency" => "USD"}})
+    say(%{"id" => id, "error" => %{"code" => -32603, "message" => "too many turns"}})
+    Process.sleep(:infinity)
+  end
 
   defp ask_permission do
     options = [%{"optionId" => "yes", "kind" => "allow_once"}, %{"optionId" => "no", "kind" => "reject_once"}]

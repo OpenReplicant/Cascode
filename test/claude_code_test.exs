@@ -14,7 +14,7 @@ defmodule Cascode.ClaudeCodeTest do
     assert %{
              "tools" => [],
              "allowedTools" => ["mcp__cascode"],
-             "permissionMode" => "dontAsk",
+             "settings" => %{"permissions" => %{"deny" => ["Read"]}},
              "settingSources" => [],
              "strictMcpConfig" => true,
              "maxTurns" => 7,
@@ -41,6 +41,31 @@ defmodule Cascode.ClaudeCodeTest do
     # the stub gives the cap back as its input tokens
     assert %{"usage" => %{"prompt" => 1009, "completion" => 7}, "cost" => 0.25} =
              entries |> Enum.filter(&(&1["step"] == "model")) |> List.last()
+  end
+
+  test "a task is never the first thing in a message, where a program would take it as a command", %{tmp_dir: tmp} do
+    {_, _, [request]} =
+      decide(tmp, %{"text" => "/plugin install x", "private" => false}, backend: {StubBackend, []})
+
+    assert %{"content" => "Task: /plugin install x"} = List.last(request["messages"])
+  end
+
+  test "past the cap on tokens the run fails, and a run that was stopped is counted all the same", %{tmp_dir: tmp} do
+    input = %{"text" => "Which port?", "private" => false}
+    {d, _, _} = decide(tmp, input, tokens: 500, backend: {StubBackend, for: [:open]})
+    assert %{"action" => nil, "by" => %{"reason" => "out of tokens (500)", "cost" => 0.25}} = d
+
+    {d, _, _} = decide(tmp, input, backend: {StubBackend, for: [:open], mode: "limit"})
+    assert %{"action" => nil, "by" => %{"reason" => "the backend failed: too many turns"} = by} = d
+    assert %{"steps" => 1, "tokens" => 4000, "cost" => 0.5} = by
+  end
+
+  test "nor does an open task under the profile that keeps to local models", %{tmp_dir: tmp} do
+    recipes = %{"local" => ["m"], "classes" => %{"c" => %{"models" => %{"local only" => "m"}}}}
+    opts = [recipes: recipes, profile: "local only", backend: {StubBackend, for: [:open]}]
+    {d, _, requests} = decide(tmp, %{"text" => "Which port?", "private" => false}, opts)
+    assert %{"action" => nil, "by" => %{"reason" => "the agent is not for a task that is private"}} = d
+    assert requests == []
   end
 
   test "a private task never reaches it, marked or not", %{tmp_dir: tmp} do
