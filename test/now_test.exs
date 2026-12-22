@@ -70,6 +70,11 @@ defmodule Cascode.NowTest do
     assert_receive {:stream, ^stream}
     send(stream, {:changes, [{:removed, "p"}]})
     assert_receive {Now, ^now, []}
+
+    # what waits for changes ends with it
+    ref = Process.monitor(stream)
+    GenServer.stop(now)
+    assert_receive {:DOWN, ^ref, _, _, _}
   end
 
   test "the text is of the most active, each with a part of the room, and not what was said before", ctx do

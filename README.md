@@ -168,8 +168,8 @@ System 2 gets text on the most active things after the message, where memory's g
 conversation holds already: the start of the prompt stays the same, so the model server's cache is used again. Each
 decision records what was active (`lit`), but it is no part of the input, so the exact cache still knows an input again.
 All of the picture counts as private, except for the boards named in `open`; a task that is not private is told the names
-and titles of things on those, and nothing else. Without an answer from the graph the loop goes on: it waits half a second
-at most, logs that once, and looks again later. It is off unless `now` is given.
+and titles of things on those, and nothing else. Without an answer from the graph the loop goes on: it waits for a second or
+two at most, logs that once, and looks again later. It is off unless `now` is given.
 
 **Its pages** are the package in [`web/`](web/README.md), `cascode_web`: the conversation as it happens, each run as a tree
 of its steps, and the decisions, with a person's word on each. They mount in a Phoenix app or run alone.
