@@ -5,8 +5,16 @@ defmodule Cascode.FastPath do
       %{"rules" => [%{"when" => condition, "action" => "ship", "confidence" => 0.9}, ...]}   # the first that holds
       %{"tree" => %{"if" => condition, "then" => node, "else" => node}}
 
-  A tree's node is another `if`, an answer (`%{"action" => a, "confidence" => c}`, confidence 1.0 unless given) or
-  `%{"abstain" => true}`. Rules abstain when none holds. Conditions are `Cascode.Condition`'s.
+  A tree's node is another `if`, an answer (`%{"action" => a, "confidence" => c}`, confidence 1.0 unless given),
+  `%{"abstain" => true}`, or a question for an operator (`Cascode.Operator`), whose `else` is taken when it is not sure:
+
+      %{"ask" => "needs-lookup", "then" => %{"lookup" => node, "answer" => node}, "else" => node}
+
+  Rules abstain when none holds. Conditions are `Cascode.Condition`'s.
+
+  A fast-path asks nobody itself. Where a tree comes to a question, deciding stops at `{:ask, name, next}`, and `next`,
+  given what the operator said (`nil`: not sure), goes on. `finish/2` does that to the end. So only the questions on the
+  way are asked, and data with no question in it decides at once.
 
   `interpret/2` walks the data and is the reference. `compile/1` turns the same data into one module, whose clauses
   the BEAM compiler checks and optimises, and `decide/2` runs that. The data never becomes code by itself: only the
@@ -24,6 +32,7 @@ defmodule Cascode.FastPath do
 
   @type t :: %__MODULE__{module: module, regexes: tuple}
   @type answer :: {:answer, String.t(), number} | :abstain
+  @type step :: answer | {:ask, String.t(), (String.t() | nil -> step)}
 
   @doc "Raises `ArgumentError` unless `data` is a well-formed fast-path."
   def check!(%{"rules" => rules} = d) when is_list(rules) and map_size(d) == 1, do: Enum.each(rules, &check_rule!/1)
@@ -44,6 +53,16 @@ defmodule Cascode.FastPath do
     check_node!(no)
   end
 
+  defp check_node!(%{"ask" => name, "then" => arms, "else" => no} = n)
+       when map_size(n) == 3 and is_binary(name) and is_map(arms) and map_size(arms) > 0 do
+    for {value, node} <- arms do
+      is_binary(value) || raise ArgumentError, "what an operator says is a string: #{inspect(value)}"
+      check_node!(node)
+    end
+
+    check_node!(no)
+  end
+
   defp check_node!(%{"abstain" => true} = n) when map_size(n) == 1, do: :ok
   defp check_node!(n), do: check_answer!(n)
 
@@ -55,10 +74,10 @@ defmodule Cascode.FastPath do
       else: raise(ArgumentError, "an answer is an action and a confidence from 0 to 1: #{inspect(n)}")
   end
 
-  defp check_answer!(n), do: raise(ArgumentError, "not an if, an answer or an abstain: #{inspect(n)}")
+  defp check_answer!(n), do: raise(ArgumentError, "not an if, an ask, an answer or an abstain: #{inspect(n)}")
 
   @doc "Decides by walking the data."
-  @spec interpret(map, map) :: answer
+  @spec interpret(map, map) :: step
   def interpret(%{"rules" => rules}, input) do
     Enum.find_value(rules, :abstain, fn r -> if Condition.matches?(input, r["when"]), do: answer(r) end)
   end
@@ -66,6 +85,7 @@ defmodule Cascode.FastPath do
   def interpret(%{"tree" => node}, input), do: walk(node, input)
 
   defp walk(%{"if" => c} = n, input), do: walk(if(Condition.matches?(input, c), do: n["then"], else: n["else"]), input)
+  defp walk(%{"ask" => name} = n, input), do: {:ask, name, &walk(Map.get(n["then"], &1, n["else"]), input)}
   defp walk(n, _), do: answer(n)
 
   defp answer(%{"abstain" => true}), do: :abstain
@@ -92,13 +112,35 @@ defmodule Cascode.FastPath do
   end
 
   @doc "Decides by the compiled clauses."
-  @spec decide(t, map) :: answer
+  @spec decide(t, map) :: step
   def decide(%__MODULE__{module: module, regexes: regexes}, input), do: module.decide(input, regexes)
+
+  @doc "Goes on from `step` to an answer; `ask`, given an operator's name, returns what it says and its record. The records come too."
+  @spec finish(step, (String.t() -> {String.t() | nil, map})) :: {answer, [map]}
+  def finish(step, ask), do: finish(step, ask, [])
+
+  defp finish({:ask, name, next}, ask, asked) do
+    {said, record} = ask.(name)
+    finish(next.(said), ask, [record | asked])
+  end
+
+  defp finish(answer, _ask, asked), do: {answer, Enum.reverse(asked)}
+
+  @doc "What a fast-path may ask, and the answers it branches on: `[{name, [value]}]`."
+  @spec asks(map) :: [{String.t(), [String.t()]}]
+  def asks(%{"tree" => node}), do: asks(node)
+  def asks(%{"if" => _, "then" => yes, "else" => no}), do: asks(yes) ++ asks(no)
+
+  def asks(%{"ask" => name, "then" => arms, "else" => no}),
+    do: [{name, Map.keys(arms)} | Enum.flat_map(Map.values(arms), &asks/1)] ++ asks(no)
+
+  def asks(_), do: []
 
   # every field condition in the data
   defp leaves(%{"rules" => rules}), do: Enum.flat_map(rules, &leaves(&1["when"]))
   defp leaves(%{"tree" => node}), do: leaves(node)
   defp leaves(%{"if" => c, "then" => yes, "else" => no}), do: leaves(c) ++ leaves(yes) ++ leaves(no)
+  defp leaves(%{"ask" => _, "then" => arms, "else" => no}), do: Enum.flat_map(Map.values(arms), &leaves/1) ++ leaves(no)
   defp leaves(%{"all" => cs}), do: Enum.flat_map(cs, &leaves/1)
   defp leaves(%{"any" => cs}), do: Enum.flat_map(cs, &leaves/1)
   defp leaves(%{"not" => c}), do: leaves(c)
@@ -151,6 +193,14 @@ defmodule Cascode.FastPath do
 
   defp clauses(%{"if" => c} = n, env),
     do: branch([{guard(c, env), clauses(n["then"], env)}], clauses(n["else"], env))
+
+  defp clauses(%{"ask" => name} = n, env) do
+    arms = for {value, node} <- Enum.sort(n["then"]), do: {:->, [generated: true], [[value], clauses(node, env)]}
+    last = {:->, [generated: true], [[{:_, [], nil}], clauses(n["else"], env)]}
+    said = Macro.var(:said, __MODULE__)
+    next = {:case, [generated: true], [said, [do: arms ++ [last]]]}
+    quote(generated: true, do: {:ask, unquote(name), fn unquote(said) -> unquote(next) end})
+  end
 
   defp clauses(n, _env), do: Macro.escape(answer(n))
 

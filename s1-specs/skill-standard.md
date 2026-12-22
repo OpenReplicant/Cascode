@@ -3,7 +3,7 @@
 An ordinary Agent Skill plus an optional `system1/` folder that decides some of the skill's inputs without a model.
 An agent that knows nothing of System 1 uses the skill as before. This replaces the draft in
 [skill-spec.md](skill-spec.md), which the Python line was built from; what changed is at the end. The code is
-`lib/cascode/skill.ex`, `triggers.ex`, `fast_path.ex`, `condition.ex` and `tier/skills.ex`.
+`lib/cascode/skill.ex`, `triggers.ex`, `fast_path.ex`, `operator.ex`, `condition.ex` and `tier/skills.ex`.
 
 ```
 order-desk/
@@ -12,6 +12,8 @@ order-desk/
     ├── manifest.json        required: the hashes
     ├── triggers.json        required with a fast path: when the skill applies
     ├── fast_path.json       optional: rules or a tree that decide
+    ├── operators.json       required when the tree asks: what is asked, and what may be said
+    ├── data/<operator>.jsonl  optional: labelled examples to make a filler from
     ├── evals/cases.jsonl    optional: inputs and what is expected of them
     ├── calibration.json     a deployment's own record, not hashed
     └── ledger.jsonl         a deployment's own record, not hashed
@@ -84,11 +86,52 @@ Rules, where the first that holds answers, or a tree:
 ```
 
 A node is another `if`, an answer (`{"action": a, "confidence": c}`, with a confidence from 0 to 1, 1.0 unless given)
-or `{"abstain": true}`. An action is a name: v0.1 has no parameters, so whoever carries out `pick_item` still has to
+`{"abstain": true}`, or a question (below). An action is a name: v0.1 has no parameters, so whoever carries out `pick_item` still has to
 choose the item.
 
 Both compile at load to the match clauses of one Elixir module. The interpreter is the reference, and the compiled
 module must decide exactly as it does.
+
+## operators.json
+
+A tree may also ask what no condition on a field can tell:
+
+```json
+{"ask": "needs-lookup", "then": {"lookup": node, "answer": node}, "else": node}
+```
+
+`else` is taken when the operator is not sure, or says something that has no branch. The question is a contract:
+
+```json
+{"needs-lookup": {"question": "Must this be looked up before it is answered?",
+                  "input": ["text"], "output": ["lookup", "answer"]}}
+```
+
+The skill never says who answers. The deployment fills it (`Cascode.Tier.Skills`, `:operators`) with whatever takes that
+input and gives that output: a rule, a lookup, a classifier, a decision model, a language model. So one can replace another
+without a change to the skill. A filler that gives scores needs cuts, one for each output it may say; they belong to that
+filler, are fitted on labelled cases (`Cascode.Operator.cuts/2`) and turn a score into an answer or "not sure". No score
+reaches the tree. What was asked, said and scored goes to the ledger, also when a later level decides.
+
+`test/fixtures/skills/look-up` is an example.
+
+## data/
+
+A skill ships what its fillers are made from (Pete, 2026-12-22), one file for each operator, one example a line:
+
+```json
+{"input": {"text": "Which port has the gateway?"}, "output": "lookup", "source": "written"}
+```
+
+`input` holds the contract's fields and `output` one of its answers, so the examples fit whatever fills the operator, and
+a better kind of model can be trained later from the same file. `source` says where the label is from: `written`,
+`person` (someone's own word on a real case), `system2` (what the model did, not checked). They are hashed like the rest.
+
+- **They are for training, never for the verdict.** Whoever makes a filler reads them. The cases that decide whether it
+  takes over stay with the judge, outside the skill.
+- **A public skill ships only what may be public.** Examples from a person's real messages stay in their deployment, which
+  can train on both.
+- **Model weights are not in the skill.** They are the deployment's, named by the filler's `by`.
 
 ## evals/cases.jsonl
 
@@ -104,6 +147,8 @@ hand them to a tier, because what is expected must never reach a decision.
 3. **`triggers.json` is flat.** The draft's layer 1 is `on`, layer 2 is `when`, and anti-triggers are `unless`. Layer 3
    (a model's yes or no) was never evaluated, and is gone.
 4. **`fast_path.json` is new.** The draft's reflex was a decision model's configuration.
-5. **Not carried over until a skill needs them:** `config.yaml`, `observer.py`, `actuator.py` and `model/` (code and
+5. **`operators.json` is new (2026-12-22).** A tree could test fields only; the draft put one decision model behind the
+   whole skill. Now any joint may be a question, and what answers it is the deployment's. `data/` ships its examples.
+6. **Not carried over until a skill needs them:** `config.yaml`, `observer.py`, `actuator.py` and `model/` (code and
    models run behind a port, later in the plan), the manifest's `risk`, `environments` and `decision`, the conformance
    levels, and the minimum numbers of eval cases.

@@ -8,6 +8,8 @@ defmodule Cascode.Skill do
           manifest.json      the hashes of SKILL.md and of every other file here
           triggers.json      when the skill applies (Cascode.Triggers)
           fast_path.json     rules or a tree that decide (Cascode.FastPath)
+          operators.json     what the tree may ask, and what may be answered (Cascode.Operator)
+          data/<operator>.jsonl  labelled examples a filler of that operator can be made from
           evals/cases.jsonl  inputs and the answers expected of it
 
   A skill whose files are not the ones its manifest was written for is **stale**: `live/1` refuses it, and so does
@@ -20,7 +22,7 @@ defmodule Cascode.Skill do
   @unlisted [@manifest, "calibration.json", "ledger.jsonl"]
 
   @enforce_keys [:dir, :name, :sha256]
-  defstruct [:dir, :name, :sha256, :triggers, :fast_path, stale: []]
+  defstruct [:dir, :name, :sha256, :triggers, :fast_path, operators: %{}, stale: []]
 
   @typedoc "`sha256` is the manifest's hash, which names this version; nil without `system1/`. `stale` says why it is."
   @type t :: %__MODULE__{
@@ -29,6 +31,7 @@ defmodule Cascode.Skill do
           sha256: String.t() | nil,
           triggers: map | nil,
           fast_path: map | nil,
+          operators: map,
           stale: [String.t()]
         }
 
@@ -51,8 +54,11 @@ defmodule Cascode.Skill do
 
       triggers = files["triggers.json"] && json!(files["triggers.json"], "triggers.json")
       fast_path = files["fast_path.json"] && json!(files["fast_path.json"], "fast_path.json")
+      operators = if files["operators.json"], do: json!(files["operators.json"], "operators.json"), else: %{}
+      Cascode.Operator.check!(operators)
       triggers && Cascode.Triggers.check!(triggers)
       fast_path && Cascode.FastPath.check!(fast_path)
+      fast_path && asks!(fast_path, operators)
       if fast_path && !triggers, do: raise(ArgumentError, "a fast path needs triggers.json to say when it applies")
 
       {:ok,
@@ -62,11 +68,21 @@ defmodule Cascode.Skill do
          sha256: sha256(raw),
          triggers: triggers,
          fast_path: fast_path,
+         operators: operators,
          stale: stale(manifest, md_sha256(md), Map.drop(files, @unlisted))
        }}
     end
   rescue
     e in ArgumentError -> {:error, "#{dir}: #{Exception.message(e)}"}
+  end
+
+  # a tree may ask only what operators.json holds, and branch only on what it may say
+  defp asks!(fast_path, operators) do
+    for {name, values} <- Cascode.FastPath.asks(fast_path) do
+      contract = operators[name] || raise(ArgumentError, "the tree asks #{name}, which operators.json does not hold")
+      other = values -- contract["output"]
+      other == [] || raise ArgumentError, "the tree branches on #{inspect(other)}, which #{name} never says"
+    end
   end
 
   @doc "The skill, if it may run live: a stale one may not."
@@ -110,6 +126,29 @@ defmodule Cascode.Skill do
       {:error, :enoent} -> []
     end
   end
+
+  @doc """
+  The labelled examples the skill ships for `operator`: `%{"input" => _, "output" => _, "source" => _}`, the input by the
+  contract's paths. For whoever makes a filler (`Cascode.Operator`); like the eval cases, no tier is given them. Raises
+  `ArgumentError` at one that does not fit the contract, since a filler made from it would not either.
+  """
+  @spec examples(t, String.t()) :: [map]
+  def examples(%__MODULE__{dir: dir, operators: operators}, operator) do
+    contract = operators[operator] || raise(ArgumentError, "operators.json does not hold #{operator}")
+
+    case File.read(Path.join([dir, "system1", "data", operator <> ".jsonl"])) do
+      {:ok, data} -> for l <- String.split(data, "\n", trim: true), do: example!(Cascode.JSON.decode!(l), contract)
+      {:error, :enoent} -> []
+    end
+  end
+
+  defp example!(%{"input" => %{} = input, "output" => output, "source" => source} = e, contract)
+       when is_binary(source) do
+    fits = Enum.sort(Map.keys(input)) == Enum.sort(contract["input"]) and output in contract["output"]
+    if fits, do: e, else: raise(ArgumentError, "an example that does not fit its operator: #{inspect(e)}")
+  end
+
+  defp example!(e, _), do: raise(ArgumentError, "an example has an input, an output and a source: #{inspect(e)}")
 
   defp stale(manifest, md, files) do
     listed = manifest["files"]

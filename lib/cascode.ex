@@ -21,7 +21,8 @@ defmodule Cascode do
 
   - `decision`: `input`, `tier`, `action`, `confidence`, and `by` when the tier says what in it answered (a skill and
     its version; a run and what it took) or, when every tier abstained, why one did; `tried`, what every level asked
-    said, in order (its `tier`, and its `action` and `confidence` if it answered, or `blocked`); the loop's `version`;
+    said, in order (its `tier`, its `action` and `confidence` if it answered, or `blocked`, and what its operators
+    said, `asked`); the loop's `version`;
     and `event`, the number of the entry `event` it was about. `tried` and `version` are there so that what
     another policy would have done can be worked out later; no level reads them;
   - `run`, `step`, `gap`, `run_end` and `candidate`: what the System 2 tier did before its decision
@@ -142,6 +143,8 @@ defmodule Cascode do
       offered =
         if action, do: %{"tier" => name, "action" => action, "confidence" => confidence}, else: %{"tier" => name}
 
+      # kept here too, since a later level may answer: what an operator said then lies beside what was right
+      offered = if by["asked"], do: Map.put(offered, "asked", by["asked"]), else: offered
       tried = [offered | tried]
 
       cond do
