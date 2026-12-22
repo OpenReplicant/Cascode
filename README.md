@@ -33,6 +33,12 @@ an operator (`Cascode.Operator`): a bounded question that a rule, a classifier o
                           tiers: [{Cascode.Tier.ExactCache, []}, {Cascode.Tier.Skills, dirs: ["path/to/order-desk"]}])
 ```
 
+An action can also be work: with `starts: %{"lookup" => "reader"}` that answer does not end the decision, but has System 2
+start its sub-agent `reader` with the message as the brief, before the model's first turn. The model goes on from the
+report (or, with `{"reader", :answer}`, the report is the answer), and keeps every tool it had, so a wrong step costs
+time and takes nothing away. It is the call the model would have made: the same hooks, caps, privacy and ledger entries,
+under whichever backend.
+
 `priv/skills/` holds System 2's starter skills (`brief`, `recall`, `note`, `plan-then-check`, `report`,
 `propose-capability`). They are plain Agent Skills, written for System 2's tools.
 
