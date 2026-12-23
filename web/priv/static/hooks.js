@@ -15,6 +15,7 @@ window.liveHooks = {
   // keeps to the newest, unless you have scrolled up
   CascodeFollow: {
     mounted() { this.el.scrollTop = this.el.scrollHeight; },
+    reconnected() { this.mounted(); },
     beforeUpdate() { this.atEnd = this.el.scrollHeight - this.el.scrollTop - this.el.clientHeight < 60; },
     updated() { if (this.atEnd) this.el.scrollTop = this.el.scrollHeight; },
   },
