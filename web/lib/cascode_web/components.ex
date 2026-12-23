@@ -133,7 +133,7 @@ defmodule CascodeWeb.Components do
 
   attr :text, :string, required: true
 
-  @doc "A reply: paragraphs, blocks of code, and code and bold in a line. The rest stays as it was written."
+  @doc "A reply: paragraphs, blocks of code, and code, bold and emphasis in a line. The rest stays as it was written."
   def said(assigns) do
     ~H"""
     <%= for {kind, part} <- blocks(@text) do %>
@@ -152,6 +152,7 @@ defmodule CascodeWeb.Components do
         :text -> {:safe, part}
         :code -> {:safe, ["<code>", part, "</code>"]}
         :bold -> {:safe, ["<strong>", part, "</strong>"]}
+        :em -> {:safe, ["<em>", part, "</em>"]}
       end
     end
   end
@@ -167,13 +168,20 @@ defmodule CascodeWeb.Components do
     end)
   end
 
+  # code, **bold**, *emphasis* and _emphasis_. A single mark opens only after a space or a bracket or quote, and closes
+  # only before a space or punctuation, with no space inside: `2 * 3`, `a*b`, `snake_case`, `lib/*.ex` and the `* ` of a
+  # list line stay as they are
+  @parts ~r/`[^`\n]+`|\*\*[^*\n]+\*\*|(?<![^\s(\[{"'“‘—–])(?:\*(?![\s*])[^*`\n]+(?<!\s)\*|_(?![\s_])[^`\n]+?(?<![\s_])_)(?![^\s.,;:!?)\]}"'”’…—–])/u
+
   @doc "The parts of a line."
   def in_line(text) do
-    for part <- Regex.split(~r/`[^`\n]+`|\*\*[^*\n]+\*\*/, text, include_captures: true), part != "" do
+    # what matched is at the odd places; the rest is text, whatever it begins with
+    for {part, i} <- Enum.with_index(Regex.split(@parts, text, include_captures: true)), part != "" do
       case part do
-        "`" <> _ when byte_size(part) > 2 -> {:code, String.trim(part, "`")}
-        "**" <> _ when byte_size(part) > 4 -> {:bold, String.trim(part, "*")}
-        _ -> {:text, part}
+        _ when rem(i, 2) == 0 -> {:text, part}
+        "`" <> _ -> {:code, String.trim(part, "`")}
+        "**" <> _ -> {:bold, String.trim(part, "*")}
+        _ -> {:em, binary_part(part, 1, byte_size(part) - 2)}
       end
     end
   end

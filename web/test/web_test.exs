@@ -130,6 +130,35 @@ defmodule CascodeWeb.WebTest do
     shows(other, "Ask something")
   end
 
+  test "emphasis in a line, and marks that are not emphasis" do
+    in_line = &CascodeWeb.Components.in_line/1
+
+    assert [{:text, "a "}, {:em, "very"}, {:text, " "}, {:em, "good one"}, {:text, ", "}, {:bold, "no"}] =
+             in_line.("a *very* _good one_, **no**")
+
+    assert [{:text, "("}, {:em, "snake_case"}, {:text, ")."}] = in_line.("(_snake_case_).")
+    assert [{:text, "* a "}, {:em, "list"}, {:text, " line"}] = in_line.("* a *list* line")
+    assert [{:code, "*not*"}, {:text, " "}, {:code, "_this_"}] = in_line.("`*not*` `_this_`")
+
+    for text <- [
+          "2 * 3 * 4",
+          "snake_case_name and __init__",
+          "a*b and c*d",
+          "* one\n* two",
+          "lib/*.ex and test/*",
+          "*.ex and *.exs",
+          "an *unfinished",
+          "an _unfinished",
+          "`open and **open"
+        ] do
+      assert in_line.(text) == [{:text, text}]
+    end
+
+    said = &Phoenix.LiveViewTest.render_component(fn a -> CascodeWeb.Components.said(a) end, text: &1)
+    assert said.("*<b>*") =~ "<p><em>&lt;b&gt;</em></p>"
+    assert said.("```\n*x*\n```") =~ "<code>*x*</code>"
+  end
+
   test "what is active shows as a message lights it, and nothing of it without a picture of now", ctx do
     start_session(ctx, says(&answer/1), now: [graph: CascodeWeb.Test.Graph])
     start_web(ctx)
