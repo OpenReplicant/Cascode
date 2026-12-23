@@ -126,7 +126,8 @@ defmodule Cascode.NowTest do
           assert Now.text(now) == {:ok, ""}
         end)
 
-      assert length(String.split(log, "goes on without the graph")) == 2
+      # as lines, so that a failure shows what was said twice
+      assert [_] = Regex.scan(~r/.*goes on without the graph.*/, log)
       # it was asked once, not for each event
       assert_receive {:named, "S-1"}
       refute_received {:named, "S-1"}
