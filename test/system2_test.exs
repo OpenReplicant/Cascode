@@ -431,6 +431,11 @@ defmodule Cascode.System2Test do
     assert result(List.last(requests)) =~ "reader did not finish"
     assert result(List.last(requests)) =~ "not its own, 3 times in a row"
 
+    File.rm!(ctx.path)
+    opts = put_in(opts, [:delegates, "reader"], [strays: 1] ++ reader)
+    {_, _, requests} = decide(ctx, [again, again, "I could not look it up."], opts, %{"text" => "?"})
+    assert result(List.last(requests)) =~ "not its own, 1 times in a row"
+
     # one in between that is its own starts the count again
     own = {"use_tool", %{"name" => "read", "arguments" => %{"path" => "a.txt"}}}
 
@@ -632,6 +637,19 @@ defmodule Cascode.System2Test do
     assert Cascode.System2.Recipes.load!(table)
   end
 
+  test "how much of a tool's result the messages after see is a setting", ctx do
+    long = String.duplicate("m", 5000)
+
+    for {more, most} <- [{[], 3000}, {[exchange_chars: 100], 100}] do
+      File.rm(ctx.path)
+      opts = [recall: fn _ -> {:ok, long} end] ++ more
+      replies = [{"recall", %{"query" => "x"}}, "Done."]
+      {_, lines, _} = decide(%{ctx | backend: Loop}, replies, opts, %{"text" => "x"})
+      [told] = for %{"messages" => all} <- entries(lines, "run_end"), %{"role" => "tool", "content" => c} <- all, do: c
+      assert told == String.duplicate("m", most) <> " [cut]"
+    end
+  end
+
   # a Graphboard that holds nothing of its own: what it is sent goes to the test, and `answer` says what it says
   defp graphboard(answer) do
     test = self()
@@ -683,7 +701,7 @@ defmodule Cascode.System2Test do
 
   test "Graphboard is given answers once the loop is idle, and one called bad later is taken back" do
     memory = graphboard(fn _, _ -> {200, %{}} end)
-    [{_, pid} | _] = Graphboard.keep([idle: 50, person: "Pat"] ++ memory)
+    [{_, pid} | _] = Graphboard.keep([idle: 50, person: "Pat", said_chars: 6] ++ memory)
     tell = &send(pid, {:cascode, &1})
 
     said =
@@ -704,6 +722,7 @@ defmodule Cascode.System2Test do
     assert %{"type" => "Turn", "key" => "a/1", "name" => "Port?"} = turn
     assert %{"uri" => "ledger:a/1", "about" => ["Turn", "a/1"], "text" => text} = document
     assert text =~ ~r/\AOn [-0-9]{10} [0-9:]{5} UTC Pat wrote: Port\?\nThe assistant answered: 8110\.\z/
+    assert document["title"] == "Port?"
 
     refute_receive {"/api/add", _, _}, 200
     tell.(bad.(1))

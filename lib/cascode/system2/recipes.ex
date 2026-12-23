@@ -16,7 +16,7 @@ defmodule Cascode.System2.Recipes do
   - `profile`: the one in force, unless the option `:profile` names another. The names are the table's own, but for
     `local only`, which every class may name local models under, and nothing else;
   - `classes`: for each, `models` (one for each profile it can be done under) and any of `tools`, `steps`, `tokens`,
-    `time`, `result_chars`, `remind_chars` and `request`, which take the place of the tier's options. A tool named there must have
+    `time`, `result_chars`, `remind_chars`, `exchange_chars`, `strays` and `request`, which take the place of the tier's options. A tool named there must have
     something behind it, or the tier does not start;
   - `prices`: dollars for a million tokens read and written. With one, a run's end says what it cost.
 
@@ -27,7 +27,7 @@ defmodule Cascode.System2.Recipes do
   alias Cascode.JSON
 
   @local_only "local only"
-  @settings ~w(tools steps tokens time result_chars remind_chars request)
+  @settings ~w(tools steps tokens time result_chars remind_chars exchange_chars strays request)
 
   @doc "Reads and checks a table; raises when it is wrong."
   def load!(nil), do: nil

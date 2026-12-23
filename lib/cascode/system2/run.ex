@@ -31,9 +31,6 @@ defmodule Cascode.System2.Run do
   # ms between two looks at a reply that is still being written
   @show_every 150
 
-  # characters of a tool's result that later messages still see
-  @exchange_chars 3_000
-
   @defaults [
     gateway: nil,
     model: nil,
@@ -67,6 +64,9 @@ defmodule Cascode.System2.Run do
     in_place: false,
     result_chars: 8000,
     remind_chars: nil,
+    exchange_chars: 3_000,
+    strays: 3,
+    find: [],
     context: [],
     hooks: [],
     steps: 20,
@@ -82,8 +82,6 @@ defmodule Cascode.System2.Run do
 
   # what comes with a message unasked is in the way when it does not help, so it is less than a tool's result unless `:remind_chars` says otherwise
   @remind_chars 4000
-  # so many calls in a row of tools that are not its own end a run: a small model goes on with them until its turns are used
-  @strays 3
   @changes_time 60_000
   # a report that is the answer is not cut
   @whole 1_000_000_000
@@ -270,9 +268,11 @@ defmodule Cascode.System2.Run do
   # the exchange as the model had it, for the next message to go on from: with only what was said, it would seem to have
   # known what it looked up, and the next time it would not look
   defp exchange(%{start: start} = st, said) when is_integer(start) do
+    most = st.opts.exchange_chars
+
     cut = fn
-      %{"role" => "tool", "content" => text} = m when byte_size(text) > @exchange_chars ->
-        %{m | "content" => String.slice(text, 0, @exchange_chars) <> " [cut]"}
+      %{"role" => "tool", "content" => text} = m when byte_size(text) > most ->
+        %{m | "content" => String.slice(text, 0, most) <> " [cut]"}
 
       m ->
         m
@@ -681,6 +681,7 @@ defmodule Cascode.System2.Run do
       :outcomes,
       :result_chars,
       :remind_chars,
+      :find,
       :ledger_path,
       :hooks
     ])
@@ -1047,8 +1048,9 @@ defmodule Cascode.System2.Run do
 
   defp stray(st, _entry), do: st
 
-  defp turn(_request, %{strays: @strays} = st),
-    do: {:stop, "it called tools that are not its own, #{@strays} times in a row", st}
+  # a small model goes on with them until its turns are used
+  defp turn(_request, %{strays: n, opts: %{strays: most}} = st) when n >= most,
+    do: {:stop, "it called tools that are not its own, #{most} times in a row", st}
 
   defp turn(request, before) do
     st = %{before | steps: before.steps + 1, open: before.open + 1}

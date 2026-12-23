@@ -407,7 +407,7 @@ defmodule Cascode.System2.Tools do
 
   defp find(file, path, text, cfg) do
     with {:ok, _} <- File.stat(file) do
-      case file |> under(path, cfg) |> Enum.to_list() |> Find.search(text, cfg.result_chars) do
+      case file |> under(path, cfg) |> Enum.to_list() |> Find.search(text, cfg.result_chars, cfg[:find] || []) do
         nil -> {:ok, "Nothing in #{path} holds it."}
         :none -> {:error, "Give find a word to look for."}
         found -> {:ok, found}

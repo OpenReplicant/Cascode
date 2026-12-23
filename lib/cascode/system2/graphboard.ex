@@ -8,7 +8,9 @@ defmodule Cascode.System2.Graphboard do
       {:ok, loop} = Cascode.new(ledger_path: path, tiers: [system2], hooks: Graphboard.keep(memory))
 
   Options of all: `:url`, `:key` (or a function that returns it, so that no report of a crash holds it) and `:board`, where what was said is
-  kept; `:boards`, where to look (default: only there); and `:name`, whose memory it is, which begins the key of each thing it writes.
+  kept; `:boards`, where to look (default: only there); `:name`, whose memory it is, which begins the
+  key of each thing it writes; `:timeout` (ms, default 10,000), how long the graph may take; and `:ranking`, how it ranks, for whoever compares
+  (a map; Graphboard's `Graphboard.Graph.recall/3` says what of).
 
   An exchange is a `Turn` with the words as its document, under the decision's number in the ledger. Graphboard's own reader of a ledger
   (`bin/graphboard-load URL ledger FILE NAME PERSON`) names and writes it the same, so what was said just before a stop can be read from
@@ -18,7 +20,7 @@ defmodule Cascode.System2.Graphboard do
   alias Cascode.{HTTP, JSON}
   alias Cascode.System2.Keep
 
-  @doc "For `:recall`: the passages that fit best, one of an exchange. Option `:top_k` (default 10), how many."
+  @doc "For `:recall`: the passages that fit best, `:per_document` (default 1) of an exchange. Option `:top_k` (default 10), how many."
   def recall(opts), do: search(opts, opts[:top_k] || 10, "Nothing in memory about that.")
 
   @doc "For `:remind`: the passages nearest to a message. Options as `recall/1`'s; `:top_k` is 4."
@@ -28,7 +30,8 @@ defmodule Cascode.System2.Graphboard do
     fn query ->
       boards = opts[:boards] || [Keyword.fetch!(opts, :board)]
 
-      body = %{query: query, boards: boards, limit: limit, per_document: 1}
+      body = %{query: query, boards: boards, limit: limit, per_document: opts[:per_document] || 1}
+      body = if opts[:ranking], do: Map.put(body, :ranking, opts[:ranking]), else: body
 
       with {:ok, %{"passages" => passages}} <- post(opts, "recall", body),
            do: {:ok, if(passages == [], do: nothing, else: Enum.map_join(passages, "\n\n", &passage/1))}
@@ -94,7 +97,13 @@ defmodule Cascode.System2.Graphboard do
     key = if is_function(opts[:key], 0), do: opts[:key].(), else: opts[:key]
     headers = [{"content-type", "application/json"} | if(key, do: [{"authorization", "Bearer #{key}"}], else: [])]
 
-    case HTTP.fetch("POST", "#{Keyword.fetch!(opts, :url)}/api/#{path}", headers, JSON.encode!(body), 10_000) do
+    case HTTP.fetch(
+           "POST",
+           "#{Keyword.fetch!(opts, :url)}/api/#{path}",
+           headers,
+           JSON.encode!(body),
+           opts[:timeout] || 10_000
+         ) do
       {:ok, 200, body} -> JSON.decode(body)
       {:ok, status, body} -> {:error, "Memory answered #{status}: #{String.slice(body, 0, 300)}"}
       {:error, reason} -> {:error, "Memory did not answer: #{inspect(reason)}"}

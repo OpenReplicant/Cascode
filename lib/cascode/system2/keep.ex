@@ -6,10 +6,9 @@ defmodule Cascode.System2.Keep do
   An answer whose outcome has the `"result"` `"bad"` by then is left out; one that is called bad later is taken back, where the memory can. That
   is all an outcome does here, and the text does not hold it.
 
-  Options: `:idle` (ms, default 300,000) and `:person` (who writes, default `"The person"`).
+  Options: `:idle` (ms, default 300,000), `:person` (who writes, default `"The person"`) and `:said_chars`, the most that is kept of each side
+  (default 3000; whoever reads the same ledger into Graphboard gives that the same number).
   """
-
-  @said_chars 3000
 
   @typedoc "`text` is the exchange in words, `asked` what the person wrote, `at` when, `seq` the decision's place in the ledger."
   @type turn :: %{seq: integer, at: DateTime.t(), asked: String.t(), text: String.t()}
@@ -25,6 +24,7 @@ defmodule Cascode.System2.Keep do
     s = %{
       idle: opts[:idle] || 300_000,
       person: opts[:person] || "The person",
+      most: opts[:said_chars] || 3000,
       remember: remember,
       forget: forget,
       said: %{},
@@ -41,7 +41,7 @@ defmodule Cascode.System2.Keep do
         loop(s, :infinity)
 
       {:cascode, %{"event" => "PostDecision"} = decision} ->
-        loop(%{s | said: Map.merge(s.said, turn(decision, s.person))}, s.idle)
+        loop(%{s | said: Map.merge(s.said, turn(decision, s))}, s.idle)
 
       {:cascode, %{"event" => "PostOutcome", "decision" => seq, "outcome" => %{"result" => "bad"}}} ->
         if is_map_key(s.said, seq),
@@ -71,19 +71,19 @@ defmodule Cascode.System2.Keep do
 
   defp forgotten(s), do: %{s | bad: Enum.filter(s.bad, &match?({:error, _}, s.forget.(&1)))}
 
-  defp turn(%{"seq" => seq, "input" => %{"text" => asked}, "by" => %{"text" => answer}, "action" => action}, person)
+  defp turn(%{"seq" => seq, "input" => %{"text" => asked}, "by" => %{"text" => answer}, "action" => action}, s)
        when is_binary(action) and is_binary(asked) and is_binary(answer) do
     at = DateTime.utc_now()
-    %{seq => %{seq: seq, at: at, asked: asked, text: text(at, person, asked, answer)}}
+    %{seq => %{seq: seq, at: at, asked: asked, text: text(at, s.person, asked, answer, s.most)}}
   end
 
-  defp turn(_, _person), do: %{}
+  defp turn(_, _s), do: %{}
 
   @doc "An exchange in the words that a memory is given. Graphboard's reader of a ledger writes the same, so what is read from there again is the same document."
-  def text(at, person, asked, answer),
+  def text(at, person, asked, answer, most \\ 3000),
     do:
-      "On #{Calendar.strftime(at, "%Y-%m-%d %H:%M UTC")} #{person} wrote: #{cut(asked)}\nThe assistant answered: #{cut(answer)}"
+      "On #{Calendar.strftime(at, "%Y-%m-%d %H:%M UTC")} #{person} wrote: #{cut(asked, most)}\nThe assistant answered: #{cut(answer, most)}"
 
-  defp cut(text),
-    do: if(String.length(text) > @said_chars, do: String.slice(text, 0, @said_chars) <> " [cut]", else: text)
+  defp cut(text, most),
+    do: if(String.length(text) > most, do: String.slice(text, 0, most) <> " [cut]", else: text)
 end
