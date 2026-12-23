@@ -267,6 +267,14 @@ defmodule Cascode.SessionTest do
     for i <- 1..13, do: ask(session, "q#{i}")
     counts = for _ <- 1..13, do: assert_received({:asked, %{"class" => "c"} = input}) && length(input["earlier"] || [])
     assert counts == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 6]
+
+    stop_supervised!(session_id(session))
+    File.rm!(ctx.path)
+    session = says(ctx, does, exchanges: 2)
+    for i <- 1..6, do: ask(session, "q#{i}")
+    assert [0, 1, 2, 3, 2, 3] = for(_ <- 1..6, do: assert_received({:asked, input}) && length(input["earlier"] || []))
+    Process.flag(:trap_exit, true)
+    assert {:error, _} = Session.start_link(loop: [ledger_path: ctx.path], exchanges: 0)
   end
 
   test "a ledger has one writer: a second session on the file does not start, and one that lost its ledger ends", ctx do

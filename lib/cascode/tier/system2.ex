@@ -78,8 +78,10 @@ defmodule Cascode.Tier.System2 do
   - the caps of a run: `:steps` (model calls, default 20; the last is told to answer), `:tokens` (read and written, all
     calls together, default 200,000) and `:time` (ms, default 900,000). A delegate has caps of its own, within the time
     of the run that started it;
-  - `:result_chars` (the most of a tool's result the model sees, default 8000) and `:context`, the context manager's
-    settings (`Cascode.System2.Context`).
+  - `:result_chars` (the most of a tool's result the model sees, default 8000), `:exchange_chars` (the most of one that is
+    left of it for the messages after, default 3000) and `:context`, the context manager's settings (`Cascode.System2.Context`);
+  - `:find`, how `read` searches (`Cascode.System2.Find`), such as `[places: 14, each: 4]`;
+  - `:strays` (default 3): so many calls in a row of tools that are not its own end the run.
   """
   @behaviour Cascode.Tier
 

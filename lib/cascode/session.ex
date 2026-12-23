@@ -51,6 +51,8 @@ defmodule Cascode.Session do
   - `:now`, the options of `Cascode.Now`: the session then keeps a picture of now. Every event and every answer of System 2
     lights what it names, System 2 is given text on what is active, and every decision records what was (`lit`). Without
     it there is none;
+  - `:exchanges`, how many of the last ones go with a message at the least (default 6; with it up to 11 do, since the oldest are left
+    out six at a time);
   - `:limit`, `{count, ms}`: how many events one source may send in that time (default `{60, 60_000}`); more are refused;
   - `:name`, as `GenServer.start_link/3` takes it.
 
@@ -82,8 +84,8 @@ defmodule Cascode.Session do
   # the most ended turns of other sources that are kept to be shown; the ledger has them all
   @kept 100
 
-  # the last 6 to 11 exchanges go with a message. The oldest go six at a time, so that most messages begin as the one
-  # before them did, and the model server has read that already
+  # the oldest go so many at a time, so that most messages begin as the one before them did, and the model server has read that
+  # already
   @exchanges 6
 
   def start_link(opts) do
@@ -213,6 +215,8 @@ defmodule Cascode.Session do
     # the ledger and the decisions being made are linked to this process; only the second may crash alone
     Process.flag(:trap_exit, true)
     {loop, opts} = Keyword.pop!(opts, :loop)
+    exchanges = opts[:exchanges] || @exchanges
+    (is_integer(exchanges) and exchanges > 0) || raise ArgumentError, ":exchanges is a whole number above 0"
     loop = if is_function(loop, 0), do: loop.(), else: loop
     watcher = {:all, self()}
     hooks = [watcher | guard(self(), opts[:ask] || [], opts[:wait] || @wait)] ++ Keyword.get(loop, :hooks, [])
@@ -247,6 +251,7 @@ defmodule Cascode.Session do
         next: first + length(turns),
         settings: settings,
         limit: opts[:limit] || @limit,
+        exchanges: exchanges,
         counts: %{},
         events: %{},
         work: nil,
@@ -659,7 +664,12 @@ defmodule Cascode.Session do
     s = put(s, turn.id, &%{&1 | state: :working, doing: "reading your message"})
     earlier = Enum.map(said, &find(s, &1))
     input = Map.put(s.input, "text", turn.text)
-    input = if earlier == [], do: input, else: Map.put(input, "earlier", earlier |> recent() |> Enum.map(&exchange/1))
+
+    input =
+      if earlier == [],
+        do: input,
+        else: Map.put(input, "earlier", earlier |> recent(s.exchanges) |> Enum.map(&exchange/1))
+
     work(s, turn.id, s.loop, input, event: turn.event)
   end
 
@@ -726,7 +736,7 @@ defmodule Cascode.Session do
     Enum.reject(turns, &(&1.id in gone))
   end
 
-  defp recent(turns), do: Enum.drop(turns, max(div(length(turns), @exchanges) - 1, 0) * @exchanges)
+  defp recent(turns, n), do: Enum.drop(turns, max(div(length(turns), n) - 1, 0) * n)
 
   # the loop has it in its ledger, with what was looked up for it
   defp exchange(%{decision: seq}) when is_integer(seq), do: seq

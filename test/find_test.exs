@@ -22,6 +22,20 @@ defmodule Cascode.System2.FindTest do
              String.split(found, "\n")
   end
 
+  test "how much is shown is a setting, and a setting that there is not is refused", %{search: _} do
+    file = Path.join(System.tmp_dir!(), "find-settings-#{System.unique_integer([:positive])}")
+    on_exit(fn -> File.rm(file) end)
+    File.write!(file, Enum.map_join(1..20, "\n\n\n", &"port #{&1}"))
+
+    count = fn opts ->
+      [{file, "a"}] |> Find.search("port", 5000, opts) |> String.split("\n") |> Enum.count(&(&1 =~ "port"))
+    end
+
+    assert count.([]) == 14
+    assert count.(places: 3) == 3
+    assert_raise ArgumentError, fn -> count.(place: 3) end
+  end
+
   test "a word counts where a word begins, whatever its capitals", %{search: search} do
     assert search.([{"a", "a report\nimportant"}], "port", 2000) == nil
     assert search.([{"a", "PORTS"}], "port", 2000) == "a:1: PORTS"
