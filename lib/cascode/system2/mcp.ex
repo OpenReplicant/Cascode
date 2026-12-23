@@ -22,7 +22,8 @@ defmodule Cascode.System2.MCP do
   @version "2026-07-28"
 
   @doc """
-  `server`: `:url` (`http://`), and optionally `:headers` and `:timeout` (ms without a byte, default 60,000).
+  `server`: `:url` (`http://`), and optionally `:headers` (or a function that returns them, so that no report of a crash holds a key
+  among them) and `:timeout` (ms without a byte, default 60,000).
 
   `tool`: the fields of a catalog entry but `:run` (`Cascode.Tier.System2`), and optionally `:as`, the server's name for
   it, and `:always`, arguments of every call, which the model can neither see nor change.
@@ -40,6 +41,7 @@ defmodule Cascode.System2.MCP do
 
   defp call(server, name, arguments) do
     id = System.unique_integer([:positive])
+    own = if is_function(server[:headers], 0), do: server[:headers].(), else: server[:headers] || []
 
     meta = %{
       "io.modelcontextprotocol/protocolVersion" => @version,
@@ -55,7 +57,7 @@ defmodule Cascode.System2.MCP do
       {"accept", "application/json, text/event-stream"},
       {"mcp-protocol-version", @version},
       {"mcp-method", "tools/call"},
-      {"mcp-name", name} | server[:headers] || []
+      {"mcp-name", name} | own
     ]
 
     case HTTP.fetch("POST", Keyword.fetch!(server, :url), headers, JSON.encode!(request), server[:timeout] || 60_000) do

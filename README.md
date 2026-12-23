@@ -161,6 +161,14 @@ of its own, so that a recipe without tools can answer it from that alone.
  wants: [%{"what" => "node", "type" => "Discrepancy", "op" => ["added"]}]}
 ```
 
+**Doing something about it** is a tool, `Cascode.System2.Graphboard.act/1`: what may be done about a thing is said in the graph, the source tells it with
+`:actions`, and what the model chooses waits in the graph for the yes of a person. Give the loop's key there no more than to read, and that is all it can do.
+
+```elixir
+{Cascode.Tier.System2, catalog: [Cascode.System2.Graphboard.act(url: "http://127.0.0.1:8120", key: key)], recipes: recipes, ...}
+# in the recipes, for the class that the source gives its events: "graph change": {"tools": ["act"], ...}
+```
+
 **The picture of now** (`Cascode.Now`) is the part of what is known that is active at this moment. A graph holds what is
 known ([Graphboard](https://github.com/OpenReplicant/Graphboard) is one; another is a module with six functions,
 `Cascode.Now.Graph`), Cascode holds what is happening, and only views and changes cross between them. What a message or an

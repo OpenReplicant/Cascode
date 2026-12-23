@@ -20,7 +20,8 @@ defmodule Cascode.Source.Graph do
   view of the things that the event tells of, so that a decision needs no tool to look them up. It is read as the event
   is made. When that fails the event goes without it, which is logged. Whoever may write to the graph, or sends what is read
   into it, chooses words of it: `:attributes` can name a class (`%{"class" => "graph change"}`) whose recipe has no tool that could
-  do harm with them.
+  do harm with them. With `:actions` the text also says what may be done about each thing, for the tool of
+  `Cascode.System2.Graphboard.act/1`: the harm that this can do is a proposal that a person says no to.
 
   **Many at once** are one event, since each event may cost a turn of a language model. A first import writes hundreds,
   often one at a time, so one answer of the graph does not hold them all. After a wanted change the source therefore waits
@@ -38,7 +39,7 @@ defmodule Cascode.Source.Graph do
 
   - `:key`, a function that returns the bearer key, so that no report of a crash holds it;
   - `:after` and `:on_cursor`, as above;
-  - `:text` (default 0: none), as above;
+  - `:text` (default 0: none) and `:actions` (default false), as above;
   - `:attributes`, a map that each event has too, before the session's `:input`: `"class"` picks a recipe for these events alone;
   - `:quiet` (default 2,000 ms: longer than the gap between the writes of an import, short for a person; 0: each answer
     by itself) and `:longest` (default 30,000 ms: an import of minutes is then a few events);
@@ -60,6 +61,7 @@ defmodule Cascode.Source.Graph do
 
   @defaults [
     text: 0,
+    actions: false,
     attributes: %{},
     quiet: 2_000,
     longest: 30_000,
@@ -94,6 +96,9 @@ defmodule Cascode.Source.Graph do
     for {name, least} <- @least,
         not (is_integer(opts[name]) and opts[name] >= least),
         do: raise(ArgumentError, ":#{name} must be a number of at least #{least}")
+
+    (is_boolean(opts[:actions]) and not (opts[:actions] and opts[:text] == 0)) ||
+      raise ArgumentError, ":actions is true or false, and is told in the :text, which must then be more than 0"
 
     # the source's own say what happened, so none of these may
     (is_map(opts[:attributes]) and
@@ -324,7 +329,7 @@ defmodule Cascode.Source.Graph do
   end
 
   defp view(s, ids) do
-    Graphboard.view([url: s.url, key: s.opts[:key]], ids, s.opts.text)
+    Graphboard.view([url: s.url, key: s.opts[:key], actions: s.opts.actions], ids, s.opts.text)
   rescue
     _ -> :error
   catch
