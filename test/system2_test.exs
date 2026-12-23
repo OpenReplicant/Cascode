@@ -699,6 +699,39 @@ defmodule Cascode.System2Test do
     assert_received {"/api/recall", _, %{"boards" => ["talk", "projects"]}}
   end
 
+  test "what may be done about a thing in Graphboard is a tool, and what it answers is told", ctx do
+    said =
+      &%{
+        "jsonrpc" => "2.0",
+        "id" => &1,
+        "result" => %{"content" => [%{"type" => "text", "text" => &2}], "isError" => &3}
+      }
+
+    memory =
+      graphboard(fn
+        "/mcp", %{"id" => id, "params" => %{"arguments" => %{"inputs" => %{"day" => _}}}} ->
+          {200, said.(id, "Proposed.", false)}
+
+        "/mcp", %{"id" => id} ->
+          {200, said.(id, "Nothing was done: day is missing", true)}
+      end)
+
+    call = &{"act", %{"action" => "expect it later", "thing" => "t1", "inputs" => &1}}
+    opts = [catalog: [Graphboard.act(memory)], tools: ["act"]]
+
+    {_, lines, requests} =
+      decide(%{ctx | backend: Loop}, [call.(%{}), call.(%{"day" => "2026-12-31"}), "I proposed it."], opts)
+
+    assert [%{"function" => %{"name" => "act", "parameters" => %{"required" => ["action", "thing", "inputs"]}}}] =
+             hd(requests)["tools"]
+
+    assert ["Nothing was done: day is missing", "Proposed."] =
+             for(e <- entries(lines, "step"), e["step"] == "tool", do: e["result"])
+
+    assert_received {"/mcp", "Bearer k", %{"method" => "tools/call", "params" => %{"name" => "act"}}}
+    refute inspect(Graphboard.act(memory)) =~ "Bearer"
+  end
+
   test "Graphboard is given answers once the loop is idle, and one called bad later is taken back" do
     memory = graphboard(fn _, _ -> {200, %{}} end)
     [{_, pid} | _] = Graphboard.keep([idle: 50, person: "Pat", said_chars: 6] ++ memory)

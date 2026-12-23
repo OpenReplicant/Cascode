@@ -7,6 +7,8 @@ defmodule Cascode.System2.Graphboard do
                  remind: Graphboard.remind(memory), ...}
       {:ok, loop} = Cascode.new(ledger_path: path, tiers: [system2], hooks: Graphboard.keep(memory))
 
+  And one that Cognee has not: `act/1`, a tool by which the model does or proposes what may be done about a thing in the graph.
+
   Options of all: `:url`, `:key` (or a function that returns it, so that no report of a crash holds it) and `:board`, where what was said is
   kept; `:boards`, where to look (default: only there); `:name`, whose memory it is, which begins the
   key of each thing it writes; `:timeout` (ms, default 10,000), how long the graph may take; and `:ranking`, how it ranks, for whoever compares
@@ -18,7 +20,7 @@ defmodule Cascode.System2.Graphboard do
   """
 
   alias Cascode.{HTTP, JSON}
-  alias Cascode.System2.Keep
+  alias Cascode.System2.{Keep, MCP}
 
   @doc "For `:recall`: the passages that fit best, `:per_document` (default 1) of an exchange. Option `:top_k` (default 10), how many."
   def recall(opts), do: search(opts, opts[:top_k] || 10, "Nothing in memory about that.")
@@ -52,6 +54,40 @@ defmodule Cascode.System2.Graphboard do
       document = %{uri: "note:#{name(opts)}/#{key}", title: title(text), text: text, said_at: now}
       with {:ok, _} <- add(opts, %{documents: [document]}), do: {:ok, "Noted."}
     end
+  end
+
+  @doc """
+  For `:catalog`: the tool `act`, Graphboard's own over MCP. What may be done is said in the graph, once for people and agents, and what an agent
+  does waits there for the yes of a person, as its board has it. The model has to be told what may be done, and to what: `Cascode.Source.Graph`
+  with `:actions` puts that in the event. A call that is wrong is answered with it too. Of the options it takes `:url`, `:key` and `:timeout`; the key's holder
+  needs no more than to read, where the board lets those propose.
+
+      {Cascode.Tier.System2, catalog: [Graphboard.act(graph)], tools: ["act"], ...}
+  """
+  def act(opts) do
+    server = [
+      url: "#{Keyword.fetch!(opts, :url)}/mcp",
+      headers: fn -> bearer(opts) end,
+      timeout: opts[:timeout] || 10_000
+    ]
+
+    MCP.tool(server,
+      name: "act",
+      description:
+        "Do, or propose, something about a thing in the graph: one of what you were told may be done about it, with its inputs. What is " <>
+          "proposed waits for the yes of a person, so it is not done yet. Take the inputs from what you were told, never from a guess.",
+      parameters: %{
+        "type" => "object",
+        "properties" => %{
+          "action" => %{"type" => "string", "description" => "its name, as you were told"},
+          "thing" => %{"type" => "string", "description" => "the thing's id, such as the event's subject, or its name"},
+          "inputs" => %{"type" => "object", "description" => "what the action is given, by name"}
+        },
+        "required" => ["action", "thing", "inputs"]
+      },
+      example: %{"action" => "expect it later", "thing" => "INV-7", "inputs" => %{"day" => "2026-12-31"}},
+      for: [:private]
+    )
   end
 
   @doc "Hooks for a loop that remembers what was said (`Cascode.System2.Keep`, whose options these are too). An answer called bad later is forgotten."
@@ -93,9 +129,13 @@ defmodule Cascode.System2.Graphboard do
   defp add(opts, what),
     do: post(opts, "add", Map.merge(what, %{board: Keyword.fetch!(opts, :board), origin: "conversation"}))
 
-  defp post(opts, path, body) do
+  defp bearer(opts) do
     key = if is_function(opts[:key], 0), do: opts[:key].(), else: opts[:key]
-    headers = [{"content-type", "application/json"} | if(key, do: [{"authorization", "Bearer #{key}"}], else: [])]
+    if key, do: [{"authorization", "Bearer #{key}"}], else: []
+  end
+
+  defp post(opts, path, body) do
+    headers = [{"content-type", "application/json"} | bearer(opts)]
 
     case HTTP.fetch(
            "POST",

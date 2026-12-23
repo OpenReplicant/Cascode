@@ -26,8 +26,9 @@ defmodule Cascode.Source.GraphTest do
 
         case mode do
           :ok when view? ->
-            %{"ids" => ids, "max" => max} = JSON.decode!(request.body)
-            text = Enum.map_join(ids, "\n\n", &"**#{&1}** owes 1840, at most #{max}")
+            %{"ids" => ids, "max" => max} = asked = JSON.decode!(request.body)
+            may = if asked["actions"], do: "\n- may be done, with `act`: \"expect it later\""
+            text = Enum.map_join(ids, "\n\n", &"**#{&1}** owes 1840, at most #{max}#{may}")
             HTTP.respond(socket, 200, [], JSON.encode!(%{"text" => text, "ids" => ids}))
 
           :ok ->
@@ -196,12 +197,26 @@ defmodule Cascode.Source.GraphTest do
 
     Process.flag(:trap_exit, true)
 
+    assert {:error, {%ArgumentError{message: ":actions is" <> _}, _}} =
+             Graph.start_link(session: ctx.name, url: "http://h", wants: @wants, actions: true)
+
     for bad <- [%{"source" => "x"}, %{"Class" => "x"}, nil],
         do:
           assert(
             {:error, {%ArgumentError{}, _}} =
               Graph.start_link(session: ctx.name, url: "http://h", wants: @wants, attributes: bad)
           )
+  end
+
+  test "what may be done about it is asked for with the text", ctx do
+    add(ctx, "old")
+    session(ctx)
+    source(ctx, text: 300, actions: true, quiet: 50)
+    assert_receive {:cursor, "0-1"}, 5000
+    add(ctx, "a")
+    cursors("0-2")
+    assert [%{"data" => %{"text" => text}}] = events(ctx)
+    assert text =~ "may be done, with `act`"
   end
 
   test "a wanted change is an event, and others are not; the cursor is told", ctx do

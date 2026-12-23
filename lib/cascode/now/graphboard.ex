@@ -42,7 +42,10 @@ defmodule Cascode.Now.Graphboard do
 
   @impl true
   def view(opts, id, max) do
-    with {:ok, %{"text" => text}} <- post(opts, "view", %{"view" => "about", "ids" => List.wrap(id), "max" => max}),
+    asked = %{"view" => "about", "ids" => List.wrap(id), "max" => max}
+    asked = if opts[:actions], do: Map.put(asked, "actions", true), else: asked
+
+    with {:ok, %{"text" => text}} <- post(opts, "view", asked),
          do: {:ok, text}
   end
 
