@@ -136,8 +136,8 @@ with a filter in CloudEvents' own form (`Cascode.Event.Filter`: exact, prefix, s
 of its events. Each source may send so many events in a while, and a newer event may take the place of one like it that
 waits. How things cut in is a setting a person can change (rules by filter: at once, after a pause that a later message
 starts again, or never; and whether only the last of the waiting messages is answered, or each), kept in the ledger.
-`Cascode.Source.Timer` is the first source besides a person. The tiers see an event without its `id` and `time`, so a
-repeat is decided alike; the decision has what every tier said (`tried`) and the loop's `version`, so that how well a
+`Cascode.Source.Timer` and `Cascode.Source.Graph` are the sources besides a person. The tiers see an event without its
+`id` and `time`, so a repeat is decided alike; the decision has what every tier said (`tried`) and the loop's `version`, so that how well a
 policy did, and what another would have done, can be worked out later.
 
 ```elixir
@@ -148,6 +148,16 @@ children = [
 {:ok, id} = Cascode.Session.event(:assistant, %{"type" => "alert", "source" => "monitor", "data" => %{"disk" => 0.97}})
 Cascode.Session.subscribe(:assistant, %{"exact" => %{"source" => "monitor"}})   # the answers to the monitor's events
 Cascode.Session.configure(:assistant, %{"messages" => "each"})
+```
+
+**A graph's changes** can wake it: `Cascode.Source.Graph` follows Graphboard's change stream and sends an event for each
+change that is wanted, such as a new node of one type. Many that come together are one event, with their count and the first
+of them, so that an import does not cost hundreds of turns. It keeps its place by a cursor that a host can store, which
+moves only past what the session took.
+
+```elixir
+{Cascode.Source.Graph, session: :assistant, url: "http://127.0.0.1:8120", key: fn -> File.read!("graph.key") end,
+ wants: [%{"what" => "node", "type" => "Discrepancy", "op" => ["added"]}]}
 ```
 
 **The picture of now** (`Cascode.Now`) is the part of what is known that is active at this moment. A graph holds what is
