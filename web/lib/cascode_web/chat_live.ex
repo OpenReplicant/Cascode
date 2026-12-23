@@ -91,7 +91,7 @@ defmodule CascodeWeb.ChatLive do
       <.header base={@base} current={:chat} up={@up} title={@title} inside={@inside}>
         <details :if={@settings} id="settings" class="settings" phx-mounted={JS.ignore_attributes(["open"])}>
           <summary>Interrupting</summary>
-          <form phx-change="settings">
+          <form id="interrupting" phx-change="settings">
             <label>
               A message cuts in
               <select name="cut">
