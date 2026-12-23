@@ -6,8 +6,8 @@ defmodule Cascode.Session do
   session; a source that acts on the answers to its events subscribes with a filter (`Cascode.Event.Filter`) and gets
   only those.
 
-  A source is any process that calls `event/3`: `Cascode.Source.Timer` is one; another is started beside the session,
-  under the same supervisor, and finds it by name.
+  A source is any process that calls `event/3`: `Cascode.Source.Timer` and `Cascode.Source.Graph` are two; another is
+  started beside the session, under the same supervisor, and finds it by name.
 
       {:ok, session} = Cascode.Session.start_link(loop: [ledger_path: path, tiers: [{Cascode.Tier.System2, opts}]])
       view = Cascode.Session.subscribe(session)

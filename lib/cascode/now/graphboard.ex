@@ -66,7 +66,9 @@ defmodule Cascode.Now.Graphboard do
     end
   end
 
-  defp read(opts, cursor, most, seconds) do
+  # also what `Cascode.Source.Graph` reads the stream with
+  @doc false
+  def read(opts, cursor, most, seconds) do
     query = URI.encode_query(after: cursor, limit: most, wait: seconds)
 
     with {:ok, %{"changes" => changes, "cursor" => cursor}} <- ask(opts, "GET", "changes?" <> query, "", seconds),
@@ -105,6 +107,8 @@ defmodule Cascode.Now.Graphboard do
     case HTTP.fetch(method, "#{opts[:url]}/api/#{path}", headers, body, (seconds + 10) * 1000) do
       {:ok, 200, body} -> with {:error, _} <- JSON.decode(body), do: {:error, "its answer is not JSON"}
       {:ok, status, _} -> {:error, "it answered #{status}"}
+      # what it sent in place of HTTP may hold anything, the key too
+      {:error, {:not_http, _}} -> {:error, "its answer is not HTTP"}
       {:error, reason} -> {:error, "no answer: #{inspect(reason)}"}
     end
   end
