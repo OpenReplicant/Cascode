@@ -752,7 +752,8 @@ defmodule Cascode.System2.Run do
     if now() - live.at >= @show_every, do: show(live, id, opts), else: live
   end
 
-  defp show(%{said: {text, _}} = live, id, opts) do
+  defp show(%{said: {content, _}} = live, id, opts) do
+    text = Reply.answer(content)
     if text != live.told, do: Hooks.tell(opts.hooks, "ModelText", %{"run" => id, "text" => text})
     %{live | told: text, at: now()}
   end
