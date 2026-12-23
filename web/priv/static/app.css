@@ -1,4 +1,6 @@
-/* The window on a conversation. The names are the MCP Apps standard's. */
+/* The window on a conversation. All of it is inside `.cascode`, so that it can be put in another page and leave that as it is; what it needs
+   it says itself, since such a page may have set it otherwise. The names of the colours are the MCP Apps standard's: a page
+   around it that sets them gives it its own. */
 :root {
   color-scheme: light dark;
   --color-background-primary: light-dark(#ffffff, #16191d);
@@ -10,76 +12,110 @@
   --color-text-danger: light-dark(#b42318, #ff9c92);
   --color-border-primary: light-dark(#c9cfd6, #3d444d);
   --color-ring-info: light-dark(#0c6b66, #5cc4bd);
+  --color-active: light-dark(#0c6b66, #5cc4bd); /* what the assistant has in mind; not of the standard */
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 }
-* { box-sizing: border-box; }
-body { margin: 0; font: 14px/1.5 var(--font-sans); color: var(--color-text-primary); background: var(--color-background-primary); }
-[data-phx-main] { display: flex; flex-direction: column; height: 100dvh; }
-header { display: flex; align-items: center; gap: 12px; padding: 8px 16px; border-bottom: 1px solid var(--color-border-primary); }
-h1 { margin: 0; font-size: 14px; }
-.up { flex: 1; color: var(--color-text-danger); font-size: 12px; }
-.up.on { color: var(--color-text-secondary); }
-/* LiveView marks the page while its socket is down */
-.phx-loading .up, .phx-error .up { font-size: 0; }
-.phx-loading .up::after, .phx-error .up::after { content: "reconnecting"; font-size: 12px; color: var(--color-text-danger); }
-main { flex: 1; overflow-y: auto; padding: 16px; }
-article { max-width: 760px; margin: 0 auto 24px; }
-.now { display: flex; align-items: baseline; gap: 12px; padding: 6px 16px; border-bottom: 1px solid var(--color-border-primary); font-size: 12px; color: var(--color-text-secondary); }
-.now h2 { margin: 0; font-size: 12px; white-space: nowrap; }
-.now p { margin: 0; }
-.now ol { display: flex; flex-wrap: wrap; gap: 4px 16px; max-height: 96px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
-.now li { color: var(--color-text-primary); overflow-wrap: anywhere; }
-.now small { color: var(--color-text-secondary); }
-.now meter { width: 48px; height: 8px; }
-.hint, .doing, .note { color: var(--color-text-secondary); }
-.hint { text-align: center; }
-.bad { color: var(--color-text-danger); }
-.you { width: fit-content; max-width: 85%; margin-left: auto; padding: 8px 12px; border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--color-background-info); }
-.event { width: fit-content; max-width: 85%; padding: 4px 8px; border-left: 3px solid var(--color-border-primary); color: var(--color-text-secondary); font-size: 0.9em; }
-.reply p { white-space: pre-wrap; overflow-wrap: anywhere; }
-pre { overflow-x: auto; padding: 8px; border-radius: 6px; background: var(--color-background-secondary); }
-code, pre { font: 12px/1.5 var(--font-mono); }
-.steps { margin: 8px 0; font-size: 12px; color: var(--color-text-secondary); }
-.steps summary { cursor: pointer; }
-ol.steps { margin: 4px 0; padding-left: 24px; }
-.steps code { margin-left: 6px; overflow-wrap: anywhere; }
-.steps pre { max-height: 160px; white-space: pre-wrap; overflow: auto; }
-.steps .failed .what { color: var(--color-text-danger); }
-.steps .working .what { font-weight: 600; }
-article footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--color-text-secondary); }
-button, select, textarea { font: inherit; color: inherit; background: var(--color-background-secondary); border: 1px solid var(--color-border-primary); border-radius: 6px; }
-button { padding: 4px 10px; cursor: pointer; }
-button[aria-pressed="true"], .yes { border-color: var(--color-ring-info); background: var(--color-background-info); }
-:focus-visible { outline: 2px solid var(--color-ring-info); outline-offset: 1px; }
-.asking { width: calc(100% - 32px); max-width: 760px; margin: 0 auto 8px; padding: 8px 12px; border-radius: 8px; background: var(--color-background-warning); }
-.asking p { margin: 0; }
-.asking pre { max-height: 200px; white-space: pre-wrap; overflow: auto; }
-#say { display: flex; gap: 8px; width: 100%; max-width: 792px; margin: 0 auto; padding: 8px 16px 16px; }
-#say textarea { flex: 1; resize: vertical; padding: 8px; }
-header nav { display: flex; gap: 12px; }
-header nav a { color: var(--color-text-secondary); text-decoration: none; padding: 2px 0; }
-header nav a[aria-current="page"] { color: var(--color-text-primary); border-bottom: 2px solid var(--color-ring-info); }
-header { flex-wrap: wrap; }
-a { color: var(--color-ring-info); }
-.page { flex: 1; overflow-y: auto; padding: 16px; }
-.page > * { max-width: 900px; margin-left: auto; margin-right: auto; }
-.scroll { overflow-x: auto; }
-td:not(:first-child) { white-space: nowrap; }
-td:first-child { min-width: 160px; }
-table { border-collapse: collapse; width: 100%; font-size: 12px; }
-th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--color-border-primary); vertical-align: top; }
-.tree, .tree ol { list-style: none; padding-left: 16px; }
-.tree > li { margin: 6px 0; }
-.tree .kind { margin-right: 6px; padding: 0 6px; border-radius: 8px; background: var(--color-background-secondary); }
-.tree .meta { margin-left: 6px; }
-.tree button { padding: 0 6px; margin-left: 6px; font-size: 11px; }
-.tree progress { display: block; width: 100%; max-width: 240px; height: 4px; margin: 4px 0; appearance: none; border: 0; border-radius: 2px; overflow: hidden; background: var(--color-border-primary); }
-.tree progress::-webkit-progress-bar { background: var(--color-border-primary); }
-.tree progress::-webkit-progress-value { background: var(--color-ring-info); }
-.tree progress::-moz-progress-bar { background: var(--color-ring-info); }
-.entry { max-height: 320px; overflow: auto; }
-footer a { color: var(--color-ring-info); }
-.settings { position: relative; font-size: 13px; }
-.settings form { position: absolute; right: 0; z-index: 2; display: grid; gap: 8px; width: max-content; padding: 12px; border: 1px solid var(--color-border-primary); border-radius: 8px; background: var(--color-background-primary); }
-.settings label { display: grid; gap: 4px; }
+.cascode-page { margin: 0; background: var(--color-background-primary); }
+.cascode-page .cascode { height: 100dvh; }
+.cascode {
+  display: flex; flex-direction: column; height: 100%; container: cascode / inline-size;
+  font: 14px/1.5 var(--font-sans); color: var(--color-text-primary); background: var(--color-background-primary);
+  * { box-sizing: border-box; }
+  header { display: flex; align-items: center; gap: 12px; padding: 8px 16px; border-bottom: 1px solid var(--color-border-primary); }
+  h1 { margin: 0; font-size: 14px; }
+  .up { flex: 1; color: var(--color-text-danger); font-size: 12px; }
+  .up.on { color: var(--color-text-secondary); }
+  /* LiveView marks the page while its socket is down */
+  :is(.phx-loading, .phx-error) & .up { font-size: 0; }
+  :is(.phx-loading, .phx-error) & .up::after { content: "reconnecting"; font-size: 12px; color: var(--color-text-danger); }
+  main { flex: 1; overflow-y: auto; padding: 16px; }
+  article { max-width: 760px; margin: 0 auto 24px; padding: 0; border: 0; }
+  .now { display: flex; align-items: baseline; gap: 12px; padding: 6px 16px; border-bottom: 1px solid var(--color-border-primary); font-size: 12px; color: var(--color-text-secondary); }
+  .now h2 { margin: 0; font-size: 12px; white-space: nowrap; }
+  .now p { margin: 0; }
+  .now ol { display: flex; flex-wrap: wrap; gap: 4px 16px; max-height: 96px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+  .now li { color: var(--color-text-primary); overflow-wrap: anywhere; }
+  .now small { color: var(--color-text-secondary); }
+  .now meter { width: 48px; height: 4px; appearance: none; border: 0; border-radius: 2px; overflow: hidden; vertical-align: 2px; background: var(--color-border-primary); }
+  .now meter::-webkit-meter-bar { height: 4px; border: 0; background: var(--color-border-primary); }
+  .now meter::-webkit-meter-optimum-value { background: var(--color-active); }
+  .now meter::-moz-meter-bar { background: var(--color-active); }
+  .hint, .doing, .note { margin: 10px 0; color: var(--color-text-secondary); }
+  .hint { text-align: center; }
+  .bad { color: var(--color-text-danger); }
+  .you { width: fit-content; max-width: 85%; margin-left: auto; padding: 8px 12px; border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--color-background-info); }
+  .event { width: fit-content; max-width: 85%; padding: 4px 8px; border-left: 3px solid var(--color-border-primary); color: var(--color-text-secondary); font-size: 0.9em; }
+  .reply p { margin: 0 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  pre { overflow-x: auto; padding: 8px; border-radius: 6px; background: var(--color-background-secondary); }
+  code, pre { font: 12px/1.5 var(--font-mono); }
+  .steps { margin: 8px 0; font-size: 12px; color: var(--color-text-secondary); }
+  .steps summary { cursor: pointer; }
+  ol.steps { margin: 4px 0; padding-left: 24px; }
+  .steps code { margin-left: 6px; overflow-wrap: anywhere; }
+  .steps pre { max-height: 160px; white-space: pre-wrap; overflow: auto; }
+  .steps .failed .what { color: var(--color-text-danger); }
+  .steps .working .what { font-weight: 600; }
+  article footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--color-text-secondary); }
+  button, select, textarea { font: inherit; color: inherit; background: var(--color-background-secondary); border: 1px solid var(--color-border-primary); border-radius: 6px; }
+  button { padding: 4px 10px; text-align: center; cursor: pointer; }
+  button[aria-pressed="true"], .yes { border-color: var(--color-ring-info); background: var(--color-background-info); }
+  :focus-visible { outline: 2px solid var(--color-ring-info); outline-offset: 1px; }
+  .asking { width: calc(100% - 32px); max-width: 760px; margin: 0 auto 8px; padding: 8px 12px; border-radius: 8px; background: var(--color-background-warning); }
+  .asking p { margin: 0; }
+  .asking pre { max-height: 200px; white-space: pre-wrap; overflow: auto; }
+  #say { display: flex; gap: 8px; width: 100%; max-width: 792px; margin: 0 auto; padding: 8px 16px 16px; }
+  #say textarea { flex: 1; resize: vertical; padding: 8px; }
+  header nav { display: flex; gap: 12px; }
+  header nav a { color: var(--color-text-secondary); text-decoration: none; padding: 2px 0; }
+  header nav a[aria-current="page"] { color: var(--color-text-primary); border-bottom: 2px solid var(--color-ring-info); }
+  header { flex-wrap: wrap; }
+  a { color: var(--color-ring-info); }
+  .page { flex: 1; overflow-y: auto; padding: 16px; }
+  .page > * { max-width: 900px; margin-left: auto; margin-right: auto; }
+  .scroll { overflow-x: auto; }
+  td:not(:first-child) { white-space: nowrap; }
+  td:first-child { min-width: 160px; }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; }
+  th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--color-border-primary); vertical-align: top; }
+  .tree, .tree ol { list-style: none; padding-left: 16px; }
+  .tree > li { margin: 6px 0; }
+  .tree .kind { margin-right: 6px; padding: 0 6px; border-radius: 8px; background: var(--color-background-secondary); }
+  .tree .meta { margin-left: 6px; }
+  .tree button { padding: 0 6px; margin-left: 6px; font-size: 11px; }
+  .tree progress { display: block; width: 100%; max-width: 240px; height: 4px; margin: 4px 0; appearance: none; border: 0; border-radius: 2px; overflow: hidden; background: var(--color-border-primary); }
+  .tree progress::-webkit-progress-bar { background: var(--color-border-primary); }
+  .tree progress::-webkit-progress-value { background: var(--color-ring-info); }
+  .tree progress::-moz-progress-bar { background: var(--color-ring-info); }
+  .entry { max-height: 320px; overflow: auto; }
+  footer a { color: var(--color-ring-info); }
+  .settings { position: relative; font-size: 13px; }
+  .settings form { position: absolute; right: 0; z-index: 2; display: grid; gap: 8px; width: max-content; padding: 12px; border: 1px solid var(--color-border-primary); border-radius: 8px; background: var(--color-background-primary); }
+  .settings label { display: grid; gap: 4px; }
+
+  /* a narrow place: beside something else, or a phone */
+  @container cascode (max-width: 520px) {
+    header { gap: 2px 12px; padding: 6px 12px; }
+    main { padding: 14px 14px 4px; }
+    article { margin-bottom: 20px; }
+    .you { max-width: 92%; }
+    .now { padding: 6px 12px; }
+    .now ol { flex-wrap: nowrap; overflow: auto hidden; scrollbar-width: none; mask-image: linear-gradient(90deg, #000 85%, transparent); }
+    .now li { white-space: nowrap; }
+    .now small { display: none; }
+    .now meter { width: 28px; }
+    .asking { width: calc(100% - 24px); }
+    #say { padding: 8px 12px 12px; }
+  }
+  /* in another page, which has its own heading above */
+  &.inside {
+    header { padding-top: 0; font-size: 13px; }
+    header > button, header a, .settings summary { padding: 2px 0; border: 0; background: none; color: var(--color-text-secondary); text-decoration: none; cursor: pointer; }
+    header :is(button, a, summary):hover { color: var(--color-text-primary); }
+    .up.on { display: none; }
+    .settings { order: 1; margin-left: auto; }
+    #say { position: relative; }
+    #say textarea { min-height: 62px; padding: 10px 12px; border-radius: 10px; resize: none; field-sizing: content; max-height: 40cqh; }
+    #say button { align-self: end; }
+  }
+}

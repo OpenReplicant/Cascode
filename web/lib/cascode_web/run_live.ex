@@ -44,20 +44,22 @@ defmodule CascodeWeb.RunLive do
     assigns = assign(assigns, turn: Enum.find(assigns.turns, &(&1.run == assigns.run)))
 
     ~H"""
-    <.header base={@base} current={:none} up={@up} title={@title} />
-    <div class="page">
-      <p :if={is_nil(@turn)}>
-        There is no run {if is_integer(@run), do: @run, else: "like that"} in this conversation.
-        <.link navigate={@base <> "/"}>Back to the chat</.link>
-      </p>
-      <div :if={@turn}>
-        <h2>{@turn.text}</h2>
-        <p class="note">
-          {@turn.state} · {seconds(@turn.took["ms"])} · {@turn.took["tokens"]} tokens
-          <.link navigate={@base <> "/"}>Chat</.link>
+    <div class="cascode">
+      <.header base={@base} current={:none} up={@up} title={@title} />
+      <div class="page">
+        <p :if={is_nil(@turn)}>
+          There is no run {if is_integer(@run), do: @run, else: "like that"} in this conversation.
+          <.link navigate={@base <> "/"}>Back to the chat</.link>
         </p>
-        <p :if={@turn.steps == []} class="hint">No steps yet.</p>
-        <.steps steps={@turn.steps} detail results total={max(total(@turn), 1)} entries={@entries} />
+        <div :if={@turn}>
+          <h2>{@turn.text}</h2>
+          <p class="note">
+            {@turn.state} · {seconds(@turn.took["ms"])} · {@turn.took["tokens"]} tokens
+            <.link navigate={@base <> "/"}>Chat</.link>
+          </p>
+          <p :if={@turn.steps == []} class="hint">No steps yet.</p>
+          <.steps steps={@turn.steps} detail results total={max(total(@turn), 1)} entries={@entries} />
+        </div>
       </div>
     </div>
     """

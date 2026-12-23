@@ -19,10 +19,12 @@ defmodule CascodeWeb.Layouts do
         </script>
         <script defer src={@c.base <> "/assets/phoenix_live_view.min.js"}>
         </script>
+        <script defer src={@c.base <> "/assets/hooks.js"}>
+        </script>
         <script defer src={@c.base <> "/assets/app.js"}>
         </script>
       </head>
-      <body>{@inner_content}</body>
+      <body class="cascode-page">{@inner_content}</body>
     </html>
     """
   end

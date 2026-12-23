@@ -6,19 +6,33 @@ defmodule CascodeWeb.Components do
   attr :current, :atom, required: true
   attr :up, :any, required: true, doc: "whether the session answers; nil while the page connects"
   attr :title, :string, required: true
+  attr :inside, :boolean, default: false, doc: "whether it is in another page, which says what this is"
   slot :inner_block
 
   def header(assigns) do
     ~H"""
     <header>
-      <h1>{@title}</h1>
-      <nav aria-label="Pages">
+      <h1 :if={!@inside}>{@title}</h1>
+      <nav :if={!@inside} aria-label="Pages">
         <.link navigate={@base <> "/"} aria-current={@current == :chat && "page"}>Chat</.link>
         <.link navigate={@base <> "/decisions"} aria-current={@current == :decisions && "page"}>Decisions</.link>
       </nav>
       <span class={["up", @up && "on"]} role="status">{status(@up)}</span>
       {render_slot(@inner_block)}
+      <.to :if={@inside && @base} path={@base <> "/decisions"} inside>Decisions</.to>
     </header>
+    """
+  end
+
+  attr :path, :string, required: true
+  attr :inside, :boolean, default: false
+  slot :inner_block, required: true
+
+  @doc "A link to another of these pages: a new window when this one is inside another page."
+  def to(assigns) do
+    ~H"""
+    <.link :if={!@inside} navigate={@path}>{render_slot(@inner_block)}</.link>
+    <a :if={@inside} href={@path} target="_blank" rel="noreferrer">{render_slot(@inner_block)}</a>
     """
   end
 
