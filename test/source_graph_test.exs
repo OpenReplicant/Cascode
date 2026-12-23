@@ -20,10 +20,16 @@ defmodule Cascode.Source.GraphTest do
     {_, port} =
       HTTP.serve(fn request, socket ->
         %{mode: mode, changes: changes} = Agent.get(graph, & &1)
-        q = request.path |> URI.parse() |> Map.fetch!(:query) |> URI.decode_query()
+        q = (URI.parse(request.path).query || "") |> URI.decode_query()
+        view? = String.ends_with?(URI.parse(request.path).path, "/api/view")
         send(test, {:asked, q["after"], request.headers["authorization"], mode})
 
         case mode do
+          :ok when view? ->
+            %{"ids" => ids, "max" => max} = JSON.decode!(request.body)
+            text = Enum.map_join(ids, "\n\n", &"**#{&1}** owes 1840, at most #{max}")
+            HTTP.respond(socket, 200, [], JSON.encode!(%{"text" => text, "ids" => ids}))
+
           :ok ->
             from = if q["after"] == "now", do: length(changes), else: number(q["after"])
             some = changes |> Enum.drop(from) |> Enum.take(String.to_integer(q["limit"]))
@@ -122,6 +128,80 @@ defmodule Cascode.Source.GraphTest do
     assert_receive {:cursor, cursor}, 5000
     seen = [cursor | seen]
     if cursor == last, do: Enum.reverse(seen), else: cursors(last, seen)
+  end
+
+  test "an event can carry what the graph says of it, and a class of its own", ctx do
+    add(ctx, "old")
+    session(ctx, input: %{"class" => "assistant"})
+    source(ctx, text: 300, attributes: %{"class" => "graph change"}, quiet: 50, each: 2)
+    assert_receive {:cursor, "0-1"}, 5000
+    add(ctx, "a")
+    cursors("0-2")
+
+    assert [
+             %{
+               "class" => "graph change",
+               "subject" => "a",
+               "data" => %{"text" => "**a** owes 1840, at most 300", "name" => "a is late"}
+             }
+           ] = events(ctx)
+
+    add(ctx, ~w(b c d))
+    cursors("0-5")
+
+    assert [_, %{"type" => "graph.changes", "class" => "graph change", "data" => %{"count" => 3, "text" => text}}] =
+             events(ctx)
+
+    assert text =~ "**b**" and text =~ "**d**"
+  end
+
+  test "an event whose text cannot be had goes without it, and what is not an attribute is refused", ctx do
+    change = %{"cursor" => "0-1", "what" => "node", "op" => "added", "id" => "a", "data" => %{"type" => "Discrepancy"}}
+    session(ctx)
+    test = self()
+
+    {_, port} =
+      HTTP.serve(fn request, socket ->
+        if request.path =~ "/api/view",
+          do: HTTP.respond(socket, 500, [], "no, #{request.headers["authorization"]}"),
+          else:
+            HTTP.respond(
+              socket,
+              200,
+              [],
+              JSON.encode!(%{"changes" => if(request.path =~ "after=0-0", do: [change], else: []), "cursor" => "0-1"})
+            )
+      end)
+
+    log =
+      capture_log(fn ->
+        start_supervised!(
+          {Graph,
+           session: ctx.name,
+           url: "http://127.0.0.1:#{port}",
+           key: fn -> @key end,
+           wants: @wants,
+           after: "0-0",
+           quiet: 0,
+           text: 300,
+           on_cursor: &send(test, {:cursor, &1})}
+        )
+
+        cursors("0-1")
+      end)
+
+    assert [%{"subject" => "a", "data" => data}] = events(ctx)
+    refute is_map_key(data, "text")
+    assert log =~ "goes without" and not (log =~ @key)
+
+    Process.flag(:trap_exit, true)
+
+    for bad <- [%{"source" => "x"}, %{"Class" => "x"}, nil],
+        do:
+          assert(
+            {:error, {%ArgumentError{}, _}} =
+              Graph.start_link(session: ctx.name, url: "http://h", wants: @wants, attributes: bad)
+          )
   end
 
   test "a wanted change is an event, and others are not; the cursor is told", ctx do

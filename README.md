@@ -153,7 +153,8 @@ Cascode.Session.configure(:assistant, %{"messages" => "each"})
 **A graph's changes** can wake it: `Cascode.Source.Graph` follows Graphboard's change stream and sends an event for each
 change that is wanted, such as a new node of one type. Many that come together are one event, with their count and the first
 of them, so that an import does not cost hundreds of turns. It keeps its place by a cursor that a host can store, which
-moves only past what the session took.
+moves only past what the session took. With `:text` an event carries what the graph says of the thing, and with `:attributes` a class
+of its own, so that a recipe without tools can answer it from that alone.
 
 ```elixir
 {Cascode.Source.Graph, session: :assistant, url: "http://127.0.0.1:8120", key: fn -> File.read!("graph.key") end,

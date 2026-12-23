@@ -42,7 +42,7 @@ defmodule Cascode.Now.Graphboard do
 
   @impl true
   def view(opts, id, max) do
-    with {:ok, %{"text" => text}} <- post(opts, "view", %{"view" => "about", "ids" => [id], "max" => max}),
+    with {:ok, %{"text" => text}} <- post(opts, "view", %{"view" => "about", "ids" => List.wrap(id), "max" => max}),
          do: {:ok, text}
   end
 

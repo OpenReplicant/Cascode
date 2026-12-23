@@ -16,6 +16,12 @@ defmodule Cascode.Source.Graph do
   A wanted change is an event of type `graph.node.added` (its `what` and `op`), with the graph's url as `source`, the
   thing's id as `subject`, the change's time, its cursor as `id`, and as `data` the change's data with its `board`.
 
+  **What the graph says of it** comes along with `:text`, the most characters of it: `data` then has a `text`, the graph's own
+  view of the things that the event tells of, so that a decision needs no tool to look them up. It is read as the event
+  is made. When that fails the event goes without it, which is logged. Whoever may write to the graph, or sends what is read
+  into it, chooses words of it: `:attributes` can name a class (`%{"class" => "graph change"}`) whose recipe has no tool that could
+  do harm with them.
+
   **Many at once** are one event, since each event may cost a turn of a language model. A first import writes hundreds,
   often one at a time, so one answer of the graph does not hold them all. After a wanted change the source therefore waits
   until no other has come for `:quiet` ms, but at most `:longest` ms. Up to `:each` changes then go one event each; more
@@ -32,6 +38,8 @@ defmodule Cascode.Source.Graph do
 
   - `:key`, a function that returns the bearer key, so that no report of a crash holds it;
   - `:after` and `:on_cursor`, as above;
+  - `:text` (default 0: none), as above;
+  - `:attributes`, a map that each event has too, before the session's `:input`: `"class"` picks a recipe for these events alone;
   - `:quiet` (default 2,000 ms: longer than the gap between the writes of an import, short for a person; 0: each answer
     by itself) and `:longest` (default 30,000 ms: an import of minutes is then a few events);
   - `:each` (default 3: a few things are each worth a turn of their own) and `:full` (default 20: enough to see what kind
@@ -51,6 +59,8 @@ defmodule Cascode.Source.Graph do
   alias Cascode.Now.Graphboard
 
   @defaults [
+    text: 0,
+    attributes: %{},
     quiet: 2_000,
     longest: 30_000,
     each: 3,
@@ -62,7 +72,7 @@ defmodule Cascode.Source.Graph do
     retry_most: 60_000
   ]
   # the least each number may be
-  @least %{quiet: 0, longest: 0, each: 0, full: 0, wait: 0, limit: 1, pause: 1, retry: 1, retry_most: 1}
+  @least %{text: 0, quiet: 0, longest: 0, each: 0, full: 0, wait: 0, limit: 1, pause: 1, retry: 1, retry_most: 1}
   @wants ~w(what op type)
 
   def start_link(opts) do
@@ -84,6 +94,12 @@ defmodule Cascode.Source.Graph do
     for {name, least} <- @least,
         not (is_integer(opts[name]) and opts[name] >= least),
         do: raise(ArgumentError, ":#{name} must be a number of at least #{least}")
+
+    # the source's own say what happened, so none of these may
+    (is_map(opts[:attributes]) and
+       not Enum.any?(~w(specversion id source type time subject data), &is_map_key(opts[:attributes], &1)) and
+       match?({:ok, _}, Event.check(Map.merge(opts[:attributes], %{"type" => "t", "source" => "s"})))) ||
+      raise ArgumentError, ":attributes must be a map of names in small letters, without those that an event has"
 
     opts[:limit] <= 5_000 || raise ArgumentError, ":limit is at most 5000"
     after_ = if opts[:after] != "now", do: opts[:after]
@@ -270,13 +286,49 @@ defmodule Cascode.Source.Graph do
   end
 
   defp one(s, change) do
-    event = Map.merge(item(change), %{"source" => s.source, "id" => change["cursor"]})
+    event =
+      s.opts.attributes
+      |> Map.merge(item(change))
+      |> Map.merge(%{"source" => s.source, "id" => change["cursor"]})
+      |> Map.update!("data", &Map.merge(&1, text(s, [change])))
+
     if is_binary(change["at"]), do: Map.put(event, "time", change["at"]), else: event
   end
 
   defp many(s, held, changes) do
     data = %{"count" => held.count, "changes" => Enum.map(changes, &item/1)}
-    Event.new("graph.changes", s.source, data, %{"id" => "#{held.before}..#{held.to}"})
+    more = Map.put(s.opts.attributes, "id", "#{held.before}..#{held.to}")
+    Event.new("graph.changes", s.source, Map.merge(data, text(s, changes)), more)
+  end
+
+  # nothing that goes wrong here may show the key or keep the event back
+  defp text(%{opts: %{text: 0}}, _), do: %{}
+
+  defp text(s, changes) do
+    ids = for %{"what" => "node", "op" => op, "id" => id} <- changes, op != "removed", uniq: true, do: id
+
+    with [_ | _] <- ids,
+         {:ok, text} when is_binary(text) <- view(s, ids) do
+      if text == "", do: %{}, else: %{"text" => String.slice(text, 0, s.opts.text)}
+    else
+      [] ->
+        %{}
+
+      _ ->
+        Logger.warning(
+          "Cascode.Source.Graph: #{s.source} did not say what it knows of a change; the event goes without"
+        )
+
+        %{}
+    end
+  end
+
+  defp view(s, ids) do
+    Graphboard.view([url: s.url, key: s.opts[:key]], ids, s.opts.text)
+  rescue
+    _ -> :error
+  catch
+    _, _ -> :error
   end
 
   defp item(change) do
