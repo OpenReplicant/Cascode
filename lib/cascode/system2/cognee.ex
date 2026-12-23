@@ -13,8 +13,7 @@ defmodule Cascode.System2.Cognee do
   """
 
   alias Cascode.{HTTP, JSON}
-
-  @said_chars 3000
+  alias Cascode.System2.Keep
 
   @doc "Options: `:url`, `:dataset`, `:api_key`, `:top_k` (default 8)."
   def recall(opts), do: search(opts, %{"top_k" => opts[:top_k] || 8}, "Nothing in memory about that.")
@@ -45,55 +44,10 @@ defmodule Cascode.System2.Cognee do
   def note(opts), do: fn text -> with {:ok, _} <- remember(opts, [text]), do: {:ok, "Noted."} end
 
   @doc """
-  Hooks for a loop that remembers what was said: each answer of System 2, with the input's `"text"`, once the loop has
-  been idle for a while, so that extraction does not slow the next answer. An answer whose outcome has the `"result"`
-  `"bad"` by then is left out. That is all an outcome does here, and the text does not hold it.
-
-  Options: `note/1`'s, `:idle` (ms, default 300,000) and `:person` (who writes, default `"The person"`). The process
-  behind the hooks is linked to the caller and holds what waits in memory: what was said just before a stop is in the
-  ledger only.
+  Hooks for a loop that remembers what was said (`Cascode.System2.Keep`, whose options these are too). Options: `note/1`'s. What Cognee
+  was given it keeps: an answer called bad after that stays.
   """
-  def keep(opts) do
-    opts = Keyword.merge([idle: 300_000, person: "The person"], opts)
-    pid = spawn_link(fn -> keep(opts, %{}, :infinity) end)
-    for event <- ~w(UserPromptSubmit PostDecision PostOutcome), do: {event, pid}
-  end
-
-  defp keep(opts, said, wait) do
-    receive do
-      {:cascode, %{"event" => "UserPromptSubmit"}} ->
-        keep(opts, said, :infinity)
-
-      {:cascode, %{"event" => "PostDecision"} = decision} ->
-        keep(opts, Map.merge(said, exchange(decision, opts[:person])), opts[:idle])
-
-      {:cascode, %{"event" => "PostOutcome", "decision" => seq, "outcome" => %{"result" => "bad"}}} ->
-        keep(opts, Map.delete(said, seq), wait)
-
-      {:cascode, _} ->
-        keep(opts, said, wait)
-    after
-      wait ->
-        texts = for {_, text} <- Enum.sort(said), do: text
-
-        # what Cognee did not take waits for the next quiet time
-        case texts != [] && remember(opts, texts) do
-          {:error, _} -> keep(opts, said, opts[:idle])
-          _ -> keep(opts, %{}, :infinity)
-        end
-    end
-  end
-
-  defp exchange(%{"seq" => seq, "input" => %{"text" => asked}, "by" => %{"text" => answer}, "action" => action}, person)
-       when is_binary(action) and is_binary(asked),
-       do: %{seq => "On #{now()} #{person} wrote: #{cut(asked)}\nThe assistant answered: #{cut(answer)}"}
-
-  defp exchange(_, _person), do: %{}
-
-  defp now, do: Calendar.strftime(DateTime.utc_now(), "%Y-%m-%d %H:%M UTC")
-
-  defp cut(text),
-    do: if(String.length(text) > @said_chars, do: String.slice(text, 0, @said_chars) <> " [cut]", else: text)
+  def keep(opts), do: Keep.hooks(opts, fn turns -> remember(opts, Enum.map(turns, & &1.text)) end)
 
   defp remember(opts, texts) do
     bound = "cascode" <> Base.encode16(:crypto.strong_rand_bytes(12), case: :lower)

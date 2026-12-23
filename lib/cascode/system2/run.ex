@@ -66,6 +66,7 @@ defmodule Cascode.System2.Run do
     outcomes: false,
     in_place: false,
     result_chars: 8000,
+    remind_chars: nil,
     context: [],
     hooks: [],
     steps: 20,
@@ -79,7 +80,8 @@ defmodule Cascode.System2.Run do
                    (elem(message, 0) == port or
                       (elem(message, 0) in [:tcp, :tcp_closed, :tcp_error] and elem(message, 1) == port))
 
-  @reminder_chars 4000
+  # what comes with a message unasked is in the way when it does not help, so it is less than a tool's result unless `:remind_chars` says otherwise
+  @remind_chars 4000
   # so many calls in a row of tools that are not its own end a run: a small model goes on with them until its turns are used
   @strays 3
   @changes_time 60_000
@@ -461,7 +463,8 @@ defmodule Cascode.System2.Run do
   # what memory holds on the message, before the first turn: `recall`, only not the model's, so the step has a name of its
   # own. It goes after the task, so the cached start of the prompt stays as it is
   defp remind(query, %{remind: f} = tools, ask) when is_function(f) do
-    tools = %{tools | recall: f, tools: ["recall"], result_chars: min(tools.result_chars, @reminder_chars)}
+    most = tools.remind_chars || min(tools.result_chars, @remind_chars)
+    tools = %{tools | recall: f, tools: ["recall"], result_chars: most}
 
     case Tools.call("recall", %{"query" => String.slice(query, 0, 1000)}, tools, ask, "remind") do
       {true, "\n[ledger" <> _} -> ""
@@ -677,6 +680,7 @@ defmodule Cascode.System2.Run do
       :denied,
       :outcomes,
       :result_chars,
+      :remind_chars,
       :ledger_path,
       :hooks
     ])
