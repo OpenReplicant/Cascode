@@ -4,7 +4,7 @@ defmodule Cascode.System2Test do
   use ExUnit.Case, async: true, parameterize: [%{backend: Cascode.System2.Loop}, %{backend: Cascode.StubBackend}]
 
   alias Cascode.{HTTP, JSON, Ledger, StubBackend, StubGateway}
-  alias Cascode.System2.{Cognee, Loop, OpenCode}
+  alias Cascode.System2.{Cognee, Graphboard, Loop, OpenCode}
   alias Cascode.Tier.{ExactCache, System2}
 
   setup do
@@ -609,6 +609,133 @@ defmodule Cascode.System2Test do
     for no <- ["Green", "Hm", "good", "interrupted"], do: refute(form =~ no)
     Cascode.close(loop)
     refute_receive {:sent, _, _}, 300
+  end
+
+  test "how much of what memory holds comes with a message is a setting, of the tier and of a recipe", ctx do
+    long = String.duplicate("m", 9000)
+    input = %{"text" => "Which port?"}
+
+    for {more, most} <- [{[], 4000}, {[result_chars: 100], 100}, {[remind_chars: 6000], 6000}] do
+      File.rm(ctx.path)
+      opts = [remind: fn _ -> {:ok, long} end] ++ more
+      {_, _, [first]} = decide(%{ctx | backend: Loop}, ["Done."], opts, input)
+      told = List.last(first["messages"])["content"]
+      assert ~r/m{50,}/ |> Regex.run(told) |> hd() |> String.length() == most
+    end
+
+    table = %{
+      "local" => ["l"],
+      "profile" => "p",
+      "classes" => %{"c" => %{"models" => %{"p" => "l/m"}, "remind_chars" => 50}}
+    }
+
+    assert Cascode.System2.Recipes.load!(table)
+  end
+
+  # a Graphboard that holds nothing of its own: what it is sent goes to the test, and `answer` says what it says
+  defp graphboard(answer) do
+    test = self()
+
+    {_, port} =
+      HTTP.serve(fn request, socket ->
+        body = JSON.decode!(request.body)
+        send(test, {request.path, request.headers["authorization"], body})
+        {status, said} = answer.(request.path, body)
+        HTTP.respond(socket, status, [], JSON.encode!(said))
+      end)
+
+    [url: "http://127.0.0.1:#{port}", key: fn -> "k" end, board: "talk", name: "a"]
+  end
+
+  test "memory in Graphboard: recall, a note, and what comes with a message", ctx do
+    found = [
+      %{
+        "text" => "On 2026-12-20 15:03 UTC Pat wrote: tea?",
+        "title" => "tea?",
+        "said_at" => "2026-12-20T15:03:00.000000Z"
+      },
+      %{"text" => "no milk", "title" => nil, "said_at" => nil}
+    ]
+
+    memory =
+      graphboard(fn
+        "/api/recall", %{"query" => "nothing"} -> {200, %{"named" => [], "passages" => []}}
+        "/api/recall", _ -> {200, %{"named" => [], "passages" => found}}
+        "/api/add", _ -> {200, %{"documents" => 1}}
+      end)
+
+    replies = [{"cascode_recall", %{"query" => "drink"}}, {"cascode_note", %{"text" => "no  milk"}}, "Done."]
+    {_, _, requests} = decide(ctx, replies, recall: Graphboard.recall(memory), note: Graphboard.note(memory))
+    assert result(Enum.at(requests, 1)) =~ "[2026-12-20, tea?]\nOn 2026-12-20 15:03 UTC Pat wrote: tea?\n\nno milk"
+
+    assert_received {"/api/recall", "Bearer k",
+                     %{"query" => "drink", "boards" => ["talk"], "limit" => 10, "per_document" => 1}}
+
+    assert_received {"/api/add", "Bearer k", %{"board" => "talk", "documents" => [note]}}
+    assert %{"uri" => "note:a/" <> _, "text" => "no  milk", "title" => "no milk", "said_at" => _} = note
+
+    assert Graphboard.remind(memory).("nothing") == {:ok, ""}
+    assert_received {"/api/recall", _, %{"limit" => 4}}
+    assert Graphboard.recall(memory).("nothing") == {:ok, "Nothing in memory about that."}
+    {:ok, _} = Graphboard.recall([boards: ["talk", "projects"]] ++ memory).("drink")
+    assert_received {"/api/recall", _, %{"boards" => ["talk", "projects"]}}
+  end
+
+  test "Graphboard is given answers once the loop is idle, and one called bad later is taken back" do
+    memory = graphboard(fn _, _ -> {200, %{}} end)
+    [{_, pid} | _] = Graphboard.keep([idle: 50, person: "Pat"] ++ memory)
+    tell = &send(pid, {:cascode, &1})
+
+    said =
+      &%{
+        "event" => "PostDecision",
+        "seq" => &1,
+        "input" => %{"text" => &2},
+        "action" => "reply",
+        "by" => %{"text" => &3}
+      }
+
+    bad = &%{"event" => "PostOutcome", "decision" => &1, "outcome" => %{"result" => "bad"}}
+
+    tell.(said.(1, "Port?", "8110."))
+    tell.(said.(2, "Sky?", "Green."))
+    tell.(bad.(2))
+    assert_receive {"/api/add", _, %{"board" => "talk", "nodes" => [turn], "documents" => [document]}}, 2000
+    assert %{"type" => "Turn", "key" => "a/1", "name" => "Port?"} = turn
+    assert %{"uri" => "ledger:a/1", "about" => ["Turn", "a/1"], "text" => text} = document
+    assert text =~ ~r/\AOn [-0-9]{10} [0-9:]{5} UTC Pat wrote: Port\?\nThe assistant answered: 8110\.\z/
+
+    refute_receive {"/api/add", _, _}, 200
+    tell.(bad.(1))
+
+    assert_receive {"/api/forget", _,
+                    %{"board" => "talk", "nodes" => [["Turn", "a/1"]], "documents" => ["ledger:a/1"]}},
+                   2000
+
+    refute_receive {"/api/" <> _, _, _}, 200
+  end
+
+  test "what Graphboard could not take, or take back, is tried again; a board that is not there yet is nothing to forget" do
+    {:ok, down} = Agent.start_link(fn -> 1 end)
+    failing? = fn -> Agent.get_and_update(down, &{&1 > 0, &1 - 1}) end
+
+    memory =
+      graphboard(fn
+        _, %{"nodes" => [["Turn", "a/9"]]} -> {404, %{"error" => "not there"}}
+        _, _ -> if failing?.(), do: {503, %{}}, else: {200, %{}}
+      end)
+
+    [{_, pid} | _] = Graphboard.keep([idle: 50] ++ memory)
+    send(pid, {:cascode, %{"event" => "PostOutcome", "decision" => 9, "outcome" => %{"result" => "bad"}}})
+    assert_receive {"/api/forget", _, _}, 2000
+    refute_receive {"/api/forget", _, _}, 200
+
+    for again <- [1, 1] do
+      if again == 1, do: Agent.update(down, fn _ -> 1 end)
+      send(pid, {:cascode, %{"event" => "PostOutcome", "decision" => again, "outcome" => %{"result" => "bad"}}})
+      for _ <- 1..2, do: assert_receive({"/api/forget", _, %{"nodes" => [["Turn", "a/1"]]}}, 2000)
+      refute_receive {"/api/forget", _, _}, 200
+    end
   end
 
   test "an interrupted run ends at once, in a reply, a tool or a sub-agent, and the next one is whole", ctx do

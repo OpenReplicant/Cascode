@@ -528,6 +528,8 @@ defmodule Cascode.SessionTest do
     session = says(ctx, fn _ -> {:answer, "noted", 0.9} end)
     {:ok, id} = Session.event(session, alert("monitor", %{"id" => "a-1"}))
     %{decision: seq} = Session.await(session, id, 5000)
+    # the session writes its own after it has answered, so it may come after what follows here
+    own(ctx, 1)
 
     assert {:ok, ^seq} = Session.outcome(session, %{"event" => "a-1", "source" => "monitor"}, %{"source" => "env"})
     assert {:ok, ^seq} = Session.outcome(session, %{"decision" => seq}, %{"source" => "look-back", "result" => "bad"})

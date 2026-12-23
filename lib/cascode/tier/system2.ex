@@ -56,7 +56,8 @@ defmodule Cascode.Tier.System2 do
   - `:recall` and `:note`, functions of one string returning `{:ok, text}` or `{:error, text}`;
   - `:remind`, a function like `:recall`, asked with the input's `"text"` (a sub-agent's: its brief) before the model's
     first turn. What it returns goes with the task, as a step `remind` in the ledger; `{:ok, ""}` adds nothing. It needs a
-    backend that is a loop in Elixir, and `:recall` in `:open` covers it too;
+    backend that is a loop in Elixir, and `:recall` in `:open` covers it too. `:remind_chars` is the most of it that the model
+    sees (default 4000, or `:result_chars` if that is less);
   - `:now`, a function of `[private:, said:]` that returns text on what is active now (`Cascode.Now.text/2`), which goes with
     the task as `:remind`'s does, as a step `now`. A session with a picture of now sets it. Asked for a task that is not private, it must
     give nothing that is; `said` is what the model has from the conversation. A sub-agent gets none unless given one;
