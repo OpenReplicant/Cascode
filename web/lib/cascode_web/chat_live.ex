@@ -1,5 +1,10 @@
 defmodule CascodeWeb.ChatLive do
-  @moduledoc "The window on a conversation with a `Cascode.Session`."
+  @moduledoc """
+  The window on a conversation with a `Cascode.Session`.
+
+  It can also be drawn inside another LiveView, with `Phoenix.Component.live_render/3` and the session of
+  `CascodeWeb.beside/2`: then it leaves its name and the way to its other pages to the page around it, takes its colours, and fits a narrow place.
+  """
   use Phoenix.LiveView
   import CascodeWeb.Components
   alias CascodeWeb.Feed
@@ -9,8 +14,12 @@ defmodule CascodeWeb.ChatLive do
   @impl true
   def mount(_params, session, socket) do
     case Feed.join(socket, session) do
-      :none -> {:ok, redirect(socket, to: "/")}
-      socket -> {:ok, socket |> assign(draft: 0, page_title: socket.assigns.title) |> settings()}
+      :none ->
+        {:ok, redirect(socket, to: "/")}
+
+      socket ->
+        {:ok,
+         socket |> assign(draft: 0, page_title: socket.assigns.title, inside: socket.parent_pid != nil) |> settings()}
     end
   end
 
@@ -78,72 +87,81 @@ defmodule CascodeWeb.ChatLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <.header base={@base} current={:chat} up={@up} title={@title}>
-      <details :if={@settings} id="settings" class="settings" phx-mounted={JS.ignore_attributes(["open"])}>
-        <summary>Interrupting</summary>
-        <form phx-change="settings">
-          <label>
-            A message cuts in
-            <select name="cut">
-              <option value="now" selected={@cut == "now"}>at once</option>
-              <option value="after" selected={@cut == "after"}>after a pause</option>
-              <option value="never" selected={@cut == "never"}>never: it waits</option>
-            </select>
-          </label>
-          <label>
-            Pause (s) <input type="number" name="seconds" min="1" max="60" value={@seconds} disabled={@cut != "after"} />
-          </label>
-          <label>
-            Messages that waited
-            <select name="messages">
-              <option value="last" selected={@settings["messages"] == "last"}>only the last is answered</option>
-              <option value="each" selected={@settings["messages"] == "each"}>each is answered</option>
-            </select>
-          </label>
-        </form>
-      </details>
-      <button :if={@turns != []} type="button" phx-click="new">New conversation</button>
-    </.header>
-
-    <.now :if={@now} things={@now} />
-
-    <main id="turns" phx-hook="Follow">
-      <p :if={@turns == []} class="hint">Ask something. What it does shows here as it works.</p>
-      <article :for={t <- @turns} id={"turn-#{t.id}"}>
-        <div class={if Cascode.Session.Turn.person?(t), do: "you", else: "event"}>{t.text}</div>
-        <.steps :if={t.state == :working} steps={t.steps} results={false} />
-        <details
-          :if={t.steps != [] and t.state != :working}
-          id={"steps-#{t.id}"}
-          class="steps"
-          phx-mounted={JS.ignore_attributes(["open"])}
-        >
-          <summary>{length(t.steps)} {if length(t.steps) == 1, do: "step", else: "steps"}</summary>
-          <.steps steps={t.steps} results />
+    <div class={["cascode", @inside && "inside"]}>
+      <.header base={@base} current={:chat} up={@up} title={@title} inside={@inside}>
+        <details :if={@settings} id="settings" class="settings" phx-mounted={JS.ignore_attributes(["open"])}>
+          <summary>Interrupting</summary>
+          <form id="interrupting" phx-change="settings">
+            <label>
+              A message cuts in
+              <select name="cut">
+                <option value="now" selected={@cut == "now"}>at once</option>
+                <option value="after" selected={@cut == "after"}>after a pause</option>
+                <option value="never" selected={@cut == "never"}>never: it waits</option>
+              </select>
+            </label>
+            <label>
+              Pause (s) <input type="number" name="seconds" min="1" max="60" value={@seconds} disabled={@cut != "after"} />
+            </label>
+            <label>
+              Messages that waited
+              <select name="messages">
+                <option value="last" selected={@settings["messages"] == "last"}>only the last is answered</option>
+                <option value="each" selected={@settings["messages"] == "each"}>each is answered</option>
+              </select>
+            </label>
+          </form>
         </details>
-        <div :if={t.state in [:working, :interrupted] and t.said} class="reply"><.said text={t.said} /></div>
-        <p :if={t.state == :working} class="doing">{if @asking == [], do: t.doing, else: "waiting for your word"}…</p>
-        <p :if={t.state == :waiting} class="doing">next…</p>
-        <p :if={t.state == :interrupted} class="note">Interrupted.</p>
-        <p :if={t.state == :failed} class="note bad" role="alert">No answer: {t.why}</p>
-        <div :if={t.reply} class="reply"><.said text={t.reply} /></div>
-        <footer :if={t.state == :answered}>
-          <span>{seconds(t.took["ms"])} · {t.took["model"]}{if t.tier not in [nil, "system2"], do: " · #{t.tier}"}</span>
-          <.rating turn={t} />
-          <.link :if={t.run} navigate={@base <> "/runs/#{t.run}"}>Run</.link>
-        </footer>
-      </article>
-    </main>
+        <button :if={@turns != []} type="button" phx-click="new">New conversation</button>
+      </.header>
 
-    <section :for={a <- @asking} class="asking" role="alertdialog" aria-label="The assistant asks">
-      <.asking call={a} />
-    </section>
+      <.now :if={@now} things={@now} />
 
-    <form id="say" phx-submit="say">
-      <textarea id={"text-#{@draft}"} name="text" rows="2" aria-label="Message" phx-hook="Write" placeholder={hint(@turns)}></textarea>
-      <button type="submit">Send</button>
-      <button :if={working?(@turns)} id="stop" type="button" phx-click="interrupt">Stop</button>
-    </form>
+      <main id="turns" phx-hook="CascodeFollow">
+        <p :if={@turns == []} class="hint">Ask something. What it does shows here as it works.</p>
+        <article :for={t <- @turns} id={"turn-#{t.id}"}>
+          <div class={if Cascode.Session.Turn.person?(t), do: "you", else: "event"}>{t.text}</div>
+          <.steps :if={t.state == :working} steps={t.steps} results={false} />
+          <details
+            :if={t.steps != [] and t.state != :working}
+            id={"steps-#{t.id}"}
+            class="steps"
+            phx-mounted={JS.ignore_attributes(["open"])}
+          >
+            <summary>{length(t.steps)} {if length(t.steps) == 1, do: "step", else: "steps"}</summary>
+            <.steps steps={t.steps} results />
+          </details>
+          <div :if={t.state in [:working, :interrupted] and t.said} class="reply"><.said text={t.said} /></div>
+          <p :if={t.state == :working} class="doing">{if @asking == [], do: t.doing, else: "waiting for your word"}…</p>
+          <p :if={t.state == :waiting} class="doing">next…</p>
+          <p :if={t.state == :interrupted} class="note">Interrupted.</p>
+          <p :if={t.state == :failed} class="note bad" role="alert">No answer: {t.why}</p>
+          <div :if={t.reply} class="reply"><.said text={t.reply} /></div>
+          <footer :if={t.state == :answered}>
+            <span>{seconds(t.took["ms"])} · {t.took["model"]}{if t.tier not in [nil, "system2"], do: " · #{t.tier}"}</span>
+            <.rating turn={t} />
+            <.to :if={t.run && @base} path={@base <> "/runs/#{t.run}"} inside={@inside}>Run</.to>
+          </footer>
+        </article>
+      </main>
+
+      <section :for={a <- @asking} class="asking" role="alertdialog" aria-label="The assistant asks">
+        <.asking call={a} />
+      </section>
+
+      <form id="say" phx-submit="say">
+        <textarea
+          id={"text-#{@draft}"}
+          name="text"
+          rows="2"
+          aria-label="Message"
+          phx-hook="CascodeWrite"
+          placeholder={hint(@turns)}
+        ></textarea>
+        <button type="submit">Send</button>
+        <button :if={working?(@turns)} id="stop" type="button" phx-click="interrupt">Stop</button>
+      </form>
+    </div>
     """
   end
 

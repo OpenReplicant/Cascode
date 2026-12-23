@@ -21,40 +21,42 @@ defmodule CascodeWeb.DecisionsLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <.header base={@base} current={:decisions} up={@up} title={@title} />
-    <div class="page">
-      <p :if={@turns == []} class="hint">Nothing has been said yet.</p>
-      <div :if={@turns != []} class="scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>Said</th>
-              <th>Tier</th>
-              <th>Confidence</th>
-              <th>Model</th>
-              <th>Time</th>
-              <th>Tokens</th>
-              <th>State</th>
-              <th>Rating</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr :for={t <- Enum.reverse(@turns)} id={"decision-#{t.id}"}>
-              <td>
-                <.link :if={t.run} navigate={@base <> "/runs/#{t.run}"}>{cut(t.text)}</.link>{if !t.run, do: cut(t.text)}
-              </td>
-              <td>{t.tier}</td>
-              <td>{confidence(t.confidence)}</td>
-              <td>{t.took["model"]}</td>
-              <td>{seconds(t.took["ms"])}</td>
-              <td>{t.took["tokens"]}</td>
-              <td>{t.state}</td>
-              <td>
-                <.rating :if={t.decision} turn={t} />
-              </td>
-            </tr>
-          </tbody>
-        </table>
+    <div class="cascode">
+      <.header base={@base} current={:decisions} up={@up} title={@title} />
+      <div class="page">
+        <p :if={@turns == []} class="hint">Nothing has been said yet.</p>
+        <div :if={@turns != []} class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Said</th>
+                <th>Tier</th>
+                <th>Confidence</th>
+                <th>Model</th>
+                <th>Time</th>
+                <th>Tokens</th>
+                <th>State</th>
+                <th>Rating</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr :for={t <- Enum.reverse(@turns)} id={"decision-#{t.id}"}>
+                <td>
+                  <.link :if={t.run} navigate={@base <> "/runs/#{t.run}"}>{cut(t.text)}</.link>{if !t.run, do: cut(t.text)}
+                </td>
+                <td>{t.tier}</td>
+                <td>{confidence(t.confidence)}</td>
+                <td>{t.took["model"]}</td>
+                <td>{seconds(t.took["ms"])}</td>
+                <td>{t.took["tokens"]}</td>
+                <td>{t.state}</td>
+                <td>
+                  <.rating :if={t.decision} turn={t} />
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
     """

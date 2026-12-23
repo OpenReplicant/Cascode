@@ -26,6 +26,21 @@ the session's name, written out in the router (an atom or `{:via, Registry, {Reg
 be restarted; the pages say "not answering" and look again every 2 s. Other options: `:socket` (default `"/live"`) and
 `:on_mount`. The pages use no inline script or style, so a strict content security policy fits.
 
+## Inside another page
+
+The chat can be a panel in a LiveView page of another program, beside what it is about:
+
+```elixir
+live_render(@socket, CascodeWeb.ChatLive, id: "chat", session: CascodeWeb.beside(MySession, base: "http://127.0.0.1:8110"))
+```
+
+That page decides who sees it: whoever does can read the conversation and speak in it. It serves `CascodeWeb.Assets` at a path of its own and
+loads two files from there: `app.css`, which changes nothing outside the chat, and `hooks.js`, before its own script, which puts the chat's hooks in
+`window.liveHooks` for its `LiveSocket`. In there the chat has no heading of its own, fits a width of 280 pixels, and takes the colours that the page sets,
+by the names of the MCP Apps standard (`--color-background-primary` and so on) and `--color-active`, for what is active. `:base` is where the
+decisions and runs are; they open in a window of their own, and without it there are no links to them. The ids `turns`, `say`, `settings`, `interrupting`, `now` and `stop` are
+its own. Draw it once the page is connected: then one that cannot start does not take the page with it.
+
 ## Running alone
 
 ```elixir

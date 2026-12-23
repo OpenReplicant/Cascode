@@ -16,6 +16,18 @@ defmodule CascodeWeb do
   """
   use Supervisor
 
+  @doc """
+  What `CascodeWeb.ChatLive` gets as its session when another page draws it inside itself:
+
+      live_render(@socket, CascodeWeb.ChatLive, id: "chat", session: CascodeWeb.beside(MySession))
+
+  That page serves `CascodeWeb.Assets` (`app.css`, which touches only what is inside, and `hooks.js`, which puts the hooks in `window.liveHooks`,
+  for its `LiveSocket`), and lets in only who may read the conversation and speak in it. Options: `:title`, and `:base`, where
+  the decisions and runs are (a path, or an address such as `http://127.0.0.1:8110`); without it there are no links to them.
+  """
+  def beside(session, opts \\ []),
+    do: %{"cascode" => %{"server" => session, "base" => opts[:base], "title" => opts[:title] || "Assistant"}}
+
   def start_link(opts), do: Supervisor.start_link(__MODULE__, opts)
 
   @impl true

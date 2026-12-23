@@ -6,7 +6,7 @@ defmodule CascodeWeb.Assets do
   plug :public
   plug Plug.Static, at: "/", from: {:phoenix, "priv/static"}, only: ["phoenix.min.js"]
   plug Plug.Static, at: "/", from: {:phoenix_live_view, "priv/static"}, only: ["phoenix_live_view.min.js"]
-  plug Plug.Static, at: "/", from: :cascode_web, only: ["app.js", "app.css"]
+  plug Plug.Static, at: "/", from: :cascode_web, only: ["app.js", "hooks.js", "app.css"]
   plug :missing
 
   defp public(conn, _), do: put_private(conn, :plug_skip_csrf_protection, true)
