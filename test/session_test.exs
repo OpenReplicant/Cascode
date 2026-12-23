@@ -522,11 +522,11 @@ defmodule Cascode.SessionTest do
     {:ok, said} = Session.say(session, "busy")
     thinking(session)
     start_supervised!({Cascode.Source.Timer, session: session, every: 20, type: "check", data: %{"n" => 1}}, id: :timer)
-    Process.sleep(200)
+    # not a guess at how many fit into some time: a busy machine is slower
+    assert eventually(fn -> length(entries(ctx, "dropped")) >= 3 end)
     stop_supervised!(:timer)
     ticks = for %{source: "timer"} = t <- Session.view(session).turns, do: t
     assert [%{state: :waiting, type: "check"}] = ticks
-    assert length(entries(ctx, "dropped")) >= 3
     Session.interrupt(session)
     Session.await(session, said, 5000)
     assert %{state: :answered} = Session.await(session, hd(ticks).id, 5000)
