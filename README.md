@@ -78,8 +78,9 @@ tokens, time), keeps the gateway's key to itself, and writes each reply and tool
 they are configured; any other tool is found with `find_tools` and called with `use_tool`. Other tools come from the
 `catalog`, where `Cascode.System2.MCP` puts a tool of an MCP server; one marked `sends` (a web search) gets a private task
 only in a run that holds nothing else, so that all it can give away is what it was asked. With `remind`, what memory holds
-on a message is looked up as it arrives, without the model's asking (the step is `remind`); `Cascode.System2.Cognee` has it, and the hooks that
-remember each answer once the loop is idle, less those said to be bad. A message may come with the exchanges before it (`earlier`); with Cascode's own loop the model gets them as it had them,
+on a message is looked up as it arrives, without the model's asking (the step is `remind`); `Cascode.System2.Graphboard` and `Cascode.System2.Cognee`
+have it, each for the memory it is named after, and the hooks that remember each answer once the loop is idle, less those said to be bad. Graphboard also
+forgets one that is called bad later. A message may come with the exchanges before it (`earlier`); with Cascode's own loop the model gets them as it had them,
 its calls and what came back included, so it does not take what it looked up for what it knew. A sub-agent may work **in
 place** (`in_place: true`): its prompt and tools are added to the end of the same conversation and taken away again when it
 has reported, so a model server with one slot reads nothing twice. The context manager keeps the start of each request
