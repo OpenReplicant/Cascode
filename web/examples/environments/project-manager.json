@@ -1,0 +1,85 @@
+{
+  "name": "project-manager",
+  "title": "Project manager",
+  "about": "Keeps the list of what is to be done in some projects. It wakes when something changes and each morning; what it proposes waits for a yes on the graph's page.",
+  "senses": {
+    "person": {"from": "person"},
+    "morning": {
+      "from": "timer",
+      "about": "The start of a working day.",
+      "at": "08:30",
+      "days": ["mon", "tue", "wed", "thu", "fri"],
+      "type": "morning",
+      "data": {"text": "Good morning. What do I need to know today?"}
+    },
+    "projects": {
+      "from": "graph",
+      "about": "Pull requests and issues that a connector brings in, and to-dos that are late.",
+      "url": "http://127.0.0.1:8120",
+      "key": "PROJECTS_GRAPH_KEY",
+      "wants": [
+        {"what": "node", "type": "Row", "op": ["added", "changed"]},
+        {"what": "node", "type": "Discrepancy", "op": ["added"]}
+      ],
+      "text": 3000,
+      "actions": true,
+      "limit": {"count": 30, "ms": 3600000}
+    }
+  },
+  "levels": [
+    {
+      "level": "rules",
+      "rules": [
+        {"when": {"field": "type", "eq": "graph.changes"}, "action": "Many things changed at once, as when a source is read for the first time. I looked at none of them.", "confidence": 0.9}
+      ]
+    },
+    {
+      "level": "model",
+      "gateway": "http://127.0.0.1:4000/v1",
+      "key": "PROJECTS_MODEL_KEY",
+      "private_key": "PROJECTS_MODEL_KEY",
+      "model": "local-llm/qwen4-35b-a3b",
+      "local": ["local-llm"],
+      "prompt_file": "project-manager.md",
+      "thinking": "low",
+      "steps": 12,
+      "tools": ["about", "act"],
+      "servers": {
+        "graph": {
+          "about": "The graph of the projects.",
+          "url": "http://127.0.0.1:8120/mcp",
+          "key": "PROJECTS_GRAPH_KEY",
+          "tools": {
+            "about": {
+              "about": "What is known of a thing: what it is, how it stands, what may be done about it and, with hops, what is linked to it.",
+              "input": {
+                "type": "object",
+                "properties": {
+                  "things": {"type": "array", "items": {"type": "string"}, "description": "names, ids or KIND/KEY, at most 5"},
+                  "hops": {"type": "integer", "description": "1 also lists what is linked to it"}
+                },
+                "required": ["things"]
+              },
+              "example": {"things": ["Project/website"], "hops": 1},
+              "for": ["private"]
+            },
+            "act": {
+              "about": "Propose something about a thing: one of what you were told may be done about it. It waits for the person's yes.",
+              "input": {
+                "type": "object",
+                "properties": {
+                  "action": {"type": "string", "description": "its name, as you were told"},
+                  "thing": {"type": "string", "description": "the thing's id, or KIND/KEY"},
+                  "inputs": {"type": "object", "description": "what the action is given, by name"}
+                },
+                "required": ["action", "thing", "inputs"]
+              },
+              "example": {"action": "add a to-do", "thing": "Project/website", "inputs": {"what": "answer the question about the colours"}},
+              "for": ["private"]
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "spec": "0.1",
+  "skill_md_sha256": "8c668eec7d06894f00df83583b8819394d7188a9391644d51b441283abffd950",
+  "files": {
+    "fast_path.json": {"derived_from":"8c668eec7d06894f00df83583b8819394d7188a9391644d51b441283abffd950","sha256":"fd59a08014f9bef0e75d20a454a79fb9cd87edfbf0a6396346139acfeba1f210"},
+    "triggers.json": {"derived_from":"8c668eec7d06894f00df83583b8819394d7188a9391644d51b441283abffd950","sha256":"aed76167723b0c6ad50f6af0b4e7ca7360ad8195be93e6ec77f2e09d12752849"}
+  }
+}

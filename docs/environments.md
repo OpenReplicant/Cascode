@@ -4,6 +4,8 @@ An environment is what a loop senses, what it may do, what it forgets, which lev
 is described in one JSON file. A chat is one environment; a set of services that is watched is another; both can run in one program, each with a
 session and a ledger of its own.
 
+[Design one](#design-one) on its page: every rule and step is there to change, by hand or by asking a model.
+
 To see two, run the example (the [README](../README.md#with-a-web-page) says how): `assistant`, a chat, and `watch`, which
 looks at two services and starts one again when it stops. Their files are in
 [`web/examples/environments`](../web/examples/environments). Neither needs a model or a key.
@@ -72,7 +74,7 @@ Each entry of `senses` is a source, by the name that its events have as `source`
 | `post` | events that another program sends to `POST /api/environments/NAME/event` | `types` | those you name |
 | `web` | a web address that is looked at now and then | `url`, `every_ms` (30000), `text`, `timeout_ms` (10000) | `web.up`, `web.down`, and with `text` `web.changed` |
 | `file` | a folder, or a file whose new lines are read | `path`, `every_ms` (2000), `text`, `matches` | `file.added`, `file.changed`, `file.removed`; `file.line` |
-| `timer` | the time | `every_ms`, `type`, `data` | `tick`, or `type` |
+| `timer` | the time: every so often, or once a day `at` a time such as `"08:30"` (this machine's time zone), on `days` such as `["mon", "fri"]` | `every_ms`, or `at` and `days`; `type`, `data` | `tick`, or `type` |
 | `graph` | the changes of a [Graphboard](https://github.com/OpenReplicant/Graphboard) | `url`, `key`, `wants`, `text`, `actions` | `graph.node.added` and so on |
 | `actions` | what this environment itself did | | `action.done`, `action.failed` |
 
@@ -198,6 +200,7 @@ The level `model` is a language model with what it needs to work: words to go by
 | `memory` | a [Graphboard](https://github.com/OpenReplicant/Graphboard): `url`, `key`, `board`, `boards` to look in, `name`; `recall` (10) and `remind` (4), how many passages come when it asks and with each message, 0 for none; `note`, whether it may write; `keep`, whether what was said is kept, or `{"idle_ms", "said_chars", "person"}` |
 | `servers` | MCP servers and the tools taken from each. A tool has `about` and `input` (its JSON Schema), and `for`: `"private"` when it sends nothing outside this machine, `"open"` when it returns nothing private. Also `as` (the server's name for it), `always` (arguments it always gets), `example`, `sends` |
 | `agents` | its helpers, by name: see below |
+| `today` | whether the day and the time are told with each message, by this machine's clock (`true`) |
 | `exchanges` | how many earlier exchanges go with a message, at the least (6) |
 | `recipes`, `class`, `profile` | a table of models and caps by kind of task (`Cascode.System2.Recipes`), or its file |
 | `options` | a name that the program gave options of `Cascode.Tier.System2` under; what is written here goes over them |
@@ -219,6 +222,47 @@ and `:hooks` of `Cascode.Environment`. A tool that the agent is to have also nee
  tools: [%{name: "tell", run: fn %{"text" => text} -> {:ok, MyApp.tell(text)} end}]}
 ```
 
+## A project manager
+
+[`project-manager.json`](../web/examples/environments/project-manager.json) has a person, a timer each morning and a Graphboard as its senses, and
+an agent with two of Graphboard's own tools. It says in the morning what is late, and proposes to-dos when a pull request or an issue
+changes; each waits for your yes on Graphboard's page. It needs a Graphboard with the actions of the to-do list turned on for its board (`docs/spec.md`
+there) and a key that may only read. Say in `project-manager.md` which projects there are, and in the file where the graph and the model are.
+It was tried on made-up projects with a local model of 35 billion parameters; a pull request that gave it an order was not obeyed, in one try.
+
+## Design one
+
+![The design of an environment: what it senses, its rules, the steps of a skill, what it may do](design.png)
+
+The page `NAME/design` shows the whole cascade: what is sensed, each level in the order it is asked, every rule, and every step of each
+skill. From a question, yes goes to the right and no goes down. The numbers say how many of the last 200 events went through each part.
+
+- **Change a part**: pick it, on the map or under "All parts". Rules and questions have a form; every part can be changed as JSON.
+- **Ask for a change**: a model has the whole design, what is wrong with it and the last events before it, and changes the draft. It has nothing else:
+  no files, no memory, nothing that reaches out, and it cannot name the variable of a key that is not named already. It is the environment's own model, or the
+  one of the option `designer:`.
+- **Either makes a draft.** The page says what is different, what is wrong, and which of the last events would go otherwise. Pick an event to
+  see its way. Where that depends on an embedder or an operator that was not asked at the time, it says so.
+- **Save it**, and it is written to the environment's file and its skills' folders, noted in the ledger, and the environment starts again with it. If it
+  does not start, all is put back. What changes what it may sense, do or reach is marked, and asks for one more tick. Saving a skill says that you
+  reviewed it: its manifest is written anew.
+
+Saving is off until the program says who may do it, since whoever opens the page can then change what the loop may do:
+
+```elixir
+{Cascode.Environment, from: "environments/disks.json", design: true,
+ designer: [gateway: "http://127.0.0.1:4000/v1", model: "local-llm/small", local: ["local-llm"]]}
+```
+
+Without `design: true`, or with a description that a program gave, the page gives the text to put in the file. The name of an environment is changed in
+the file only. To save, the environment needs a supervisor over it, which starts it again. The same without a page: `Cascode.Environment.Design`, where a change is a [JSON Patch](https://www.rfc-editor.org/rfc/rfc6902).
+
+## Under a supervisor of your own
+
+`Cascode.Environment.children/1` gives the parts of an environment. One that is only a conversation, with a person's messages and replies, is one process:
+`Cascode.Environment.conversation/1` gives the options of its `Cascode.Session`, for a program that starts and watches its sessions itself. Call it each
+time the session is started, so that a design that was saved is what runs.
+
 ## The pages
 
 - **The list** shows how each environment is doing: its events, what waits, which level answered how much.
@@ -239,7 +283,7 @@ and `:hooks` of `Cascode.Environment`. A tool that the agent is to have also nee
   off. What the gateway and the model's server keep of a call is up to them: see that the gateway logs no content.
 
 The actions, their addresses, the agent's tools, files and memory, what is forgotten and what waits for a yes are shown there and
-changed only in the file, since they widen what the loop may do.
+changed only in the [design](#design-one) or the file, since they widen what the loop may do.
 
 The same from a script: `GET .../stats`, `POST .../preview`, `/settings`, `/reset`, and the rest of the
 [JSON API](../web/README.md#json-api), under `/api/environments/NAME`. A program can post only events of a source from `post`.

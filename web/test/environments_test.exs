@@ -332,6 +332,155 @@ defmodule CascodeWeb.EnvironmentsTest do
     assert has_element?(view, "#changed", "agent")
   end
 
+  describe "the design" do
+    setup ctx do
+      file = Path.join(ctx.tmp_dir, "watch.json")
+      File.write!(file, JSON.encode!(@watch))
+      dir = Path.join(ctx.tmp_dir, "skills/night")
+      File.mkdir_p!(Path.join(dir, "system1"))
+      File.write!(Path.join(dir, "SKILL.md"), Cascode.Skill.words("night", "What to do at night."))
+      File.write!(Path.join(dir, "system1/triggers.json"), ~s({"on": {"field": "type", "in": ["note"]}}))
+
+      tree =
+        ~s({"tree": {"if": {"field": "data.late", "eq": true}, "then": {"action": "leave it"}, "else": {"abstain": true}}})
+
+      File.write!(Path.join(dir, "system1/fast_path.json"), tree)
+      Cascode.Skill.pin(dir)
+      watch = Map.update!(@watch, "levels", &(&1 ++ [%{"level" => "skills", "dirs" => ["skills/night"]}]))
+      File.write!(file, JSON.encode!(watch))
+      :ok = stop_supervised(:watch)
+      tell = %{name: "tell", run: fn _ -> {:ok, "cleaned"} end}
+      start_supervised!({Environment, from: file, ledger: ctx.ledger, tools: [tell], design: true}, id: :watch)
+      %{path: file}
+    end
+
+    defp boxes(view) do
+      [_, json] = Regex.run(~r/data-map="([^"]*)"/, view |> element("#cascade") |> render())
+
+      json
+      |> String.replace("&quot;", "\"")
+      |> String.replace("&gt;", ">")
+      |> String.replace("&amp;", "&")
+      |> JSON.decode!()
+    end
+
+    defp rule(i), do: "/environment/levels/1/rules/#{i}"
+    defp choose(view, id), do: view |> element("#cascade") |> render_hook("part", %{"part" => id})
+
+    test "is a map of each rule and each step of a skill, with how many events went there", ctx do
+      for used <- [0.95, 0.1, 0.2] do
+        {:ok, id} = Session.event(ctx.watch, %{"type" => "disk", "source" => "monitor", "data" => %{"used" => used}})
+        Session.await(ctx.watch, id)
+      end
+
+      view = open("/environments/watch/design")
+      map = boxes(view)
+      box = fn id -> Enum.find(map["parts"], &(&1["id"] == id)) end
+      assert %{"title" => "data.used is above 0.9", "count" => 3} = box.(rule(0))
+      assert %{"title" => "clean", "about" => "90% sure", "count" => 1} = box.(rule(0) <> "/action")
+      assert %{"count" => 2} = box.(rule(1))
+      assert %{"title" => "night", "about" => "type is note"} = box.("/skills/night/triggers")
+      assert %{"title" => "Goes on to the next level"} = box.("/skills/night/fast_path/tree/else")
+      assert box.("/environment/senses/monitor") && box.("/environment/actions/clean")
+      assert Enum.any?(map["links"], &(&1["from"] == rule(0) and &1["to"] == rule(1) and &1["text"] == "no"))
+      refute has_element?(view, "#draft")
+
+      # the way of one that happened
+      view |> element("#past li:first-child button") |> render_click()
+      lit = for %{"id" => id, "mark" => "on"} <- boxes(view)["parts"], do: id
+      assert lit == [rule(0), rule(1), rule(1) <> "/action"]
+      refute render(view) =~ ~r/ style=| on[a-z]+=/
+    end
+
+    test "a rule is changed, tried on what has happened, taken back, and saved", ctx do
+      {:ok, id} = Session.event(ctx.watch, %{"type" => "disk", "source" => "monitor", "data" => %{"used" => 0.6}})
+      Session.await(ctx.watch, id)
+      view = open("/environments/watch/design")
+      choose(view, rule(1))
+      form = "#part form[phx-submit=set]"
+      html = view |> form(form, %{"rows" => %{"0" => %{"value" => "0.7"}}, "sure" => "80"}) |> render_submit()
+      assert html =~ "Of the last 1 events 1 would go otherwise"
+      assert html =~ "New: the rule data.used is below 0.7 → leave it"
+      assert %{"mark" => "warn"} = Enum.find(boxes(view)["parts"], &(&1["id"] == rule(1)))
+      # nothing runs with it yet
+      assert [%{"rules" => [_, %{"when" => %{"lt" => 0.5}}]}] =
+               for(%{"level" => "rules"} = l <- Session.environment(ctx.watch).levels, do: l)
+
+      view |> element("#draft button", "Undo") |> render_click()
+      refute has_element?(view, "#save")
+      view |> form(form, %{"rows" => %{"0" => %{"value" => "0.7"}}, "sure" => "80"}) |> render_submit()
+      view |> form("#save") |> render_submit()
+      shows(view, "Saved. It runs with it now.")
+
+      assert [_, %{"rules" => [_, %{"when" => %{"lt" => 0.7}, "confidence" => 0.8}]}, _] =
+               JSON.decode!(File.read!(ctx.path))["levels"]
+
+      {:ok, id} = Session.event(ctx.watch, %{"type" => "disk", "source" => "monitor", "data" => %{"used" => 0.6}})
+      assert Session.await(ctx.watch, id).action == "leave it"
+      shows(view, "connected")
+    end
+
+    test "rules and steps are added, moved and taken out; what is wrong is said and not saved" do
+      view = open("/environments/watch/design")
+      choose(view, rule(0))
+      view |> element("#part button", "Down") |> render_click()
+      assert Enum.find(boxes(view)["parts"], &(&1["id"] == rule(1)))["title"] == "data.used is above 0.9"
+      view |> element("#part button", "Add one before it") |> render_click()
+      assert has_element?(view, "#draft", "It cannot run yet")
+      refute has_element?(view, "#save")
+      view |> element("#part button", "Take it out") |> render_click()
+      refute has_element?(view, "#draft", "It cannot run yet")
+
+      choose(view, "/skills/night/fast_path/tree/else")
+      view |> element("#part button", "Ask something before it") |> render_click()
+
+      view
+      |> form("#part form[phx-submit=set]", %{
+        "rows" => %{"0" => %{"field" => "subject", "op" => "in", "value" => "a, b"}}
+      })
+      |> render_submit()
+
+      assert Enum.find(boxes(view)["parts"], &(&1["id"] == "/skills/night/fast_path/tree/else"))["title"] ==
+               "subject is one of a, b"
+
+      view |> form("#part form[phx-submit=json]", %{"value" => "{"}) |> render_submit()
+      assert has_element?(view, "#draft", "this is not JSON")
+      view |> element("#part button", "Take it out, go on as for no") |> render_click()
+
+      view |> element("#part button", "All parts") |> render_click()
+      view |> form("#add-skill", %{"name" => "day"}) |> render_submit()
+      assert has_element?(view, "#draft", "skills.day.about")
+      view |> form("#about-day", %{"value" => "What to do by day."}) |> render_submit()
+      refute has_element?(view, "#draft", "skills.day.about")
+      view |> element("#draft button", "Back to what runs") |> render_click()
+      refute has_element?(view, "#draft", "New:")
+    end
+
+    test "what it may do is only changed after a word on that, and only where it was allowed", ctx do
+      view = open("/environments/watch/design")
+      choose(view, "/environment/actions/clean")
+      view |> form("#part form[phx-submit=json]", %{"value" => ~s({"do": "tool", "tool": "tell"})}) |> render_submit()
+      assert has_element?(view, "#draft li.reach", "the action clean (tool tell)")
+      view |> form("#save") |> render_submit()
+      assert has_element?(view, "#draft", "say first that it may")
+      assert JSON.decode!(File.read!(ctx.path))["actions"]["clean"]["ask"] == true
+      view |> form("#save", %{"let" => "true"}) |> render_submit()
+      shows(view, "Saved. It runs with it now.")
+      refute JSON.decode!(File.read!(ctx.path))["actions"]["clean"]["ask"]
+
+      # the other was given by the program, so there is only its text
+      view = open("/environments/desk/design")
+      choose(view, "/environment/levels/0")
+      view |> element("#part button", "Add a rule at the end") |> render_click()
+      choose(view, "/environment/levels/0/rules/1")
+      view |> form("#part form[phx-submit=set]", %{"action" => "Hello."}) |> render_submit()
+      refute has_element?(view, "#save")
+      assert has_element?(view, "#draft", "It cannot be saved here: its description was given by a program")
+      assert has_element?(view, "#text pre", "Hello.")
+      assert has_element?(view, "#ask", "There is no model here to ask")
+    end
+  end
+
   test "what draws the map is served where the other files are" do
     for file <- ["map.js", "g6/g6-5.1.1.min.js", "g6/LICENSE"],
         do: assert(get(auth(), "/environments/assets/" <> file).status == 200)
@@ -374,5 +523,15 @@ defmodule CascodeWeb.EnvironmentsTest do
       assert {:ok, %{name: ^name}} =
                Environment.load(from: Path.expand("../examples/environments/#{name}.json", __DIR__))
     end
+  end
+
+  test "the example of a project manager is a description that holds" do
+    for name <- ~w(PROJECTS_GRAPH_KEY PROJECTS_MODEL_KEY) do
+      System.put_env(name, "made-up")
+      on_exit(fn -> System.delete_env(name) end)
+    end
+
+    assert {:ok, env} = Cascode.Environment.load(from: "examples/environments/project-manager.json")
+    assert Enum.sort(Map.keys(env.senses)) == ~w(morning person projects)
   end
 end

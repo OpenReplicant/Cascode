@@ -61,6 +61,10 @@ defmodule Cascode.Ledger do
     end
   end
 
+  @doc "The number of the last entry, 0 when there is none."
+  @spec last(t) :: non_neg_integer
+  def last(%__MODULE__{pid: pid}), do: GenServer.call(pid, :last, :infinity)
+
   @doc "The `run_end` entry of run `run`, or `nil`."
   @spec run_end(t, integer) :: map | nil
   def run_end(%__MODULE__{pid: pid}, run), do: GenServer.call(pid, {:run_end, run}, :infinity)
@@ -143,6 +147,7 @@ defmodule Cascode.Ledger do
     do: {:reply, for(seq <- 1..s.seq//1, do: line(s, seq)), s}
 
   def handle_call({:fetch, seq}, _from, s), do: {:reply, entry(s, seq), s}
+  def handle_call(:last, _from, s), do: {:reply, s.seq, s}
   def handle_call({:line, seq}, _from, s), do: {:reply, line(s, seq), s}
   def handle_call({:run_end, run}, _from, s), do: {:reply, entry(s, s.ends[run]), s}
 

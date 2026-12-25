@@ -183,6 +183,38 @@
   #try-form > :is(label, .fields) { grid-column: 1 / -1; }
   #tried { margin-top: 12px; padding: 8px 12px; border-radius: 8px; background: var(--color-background-secondary); }
 
+  /* an environment as something to work on: the cascade, and beside it what is asked for, the draft and the picked part */
+  .page.design > * { max-width: 1500px; }
+  .design .mapped { grid-template-columns: minmax(0, 1fr) 360px; }
+  .side { position: sticky; top: 0; display: grid; gap: 12px; max-height: calc(100dvh - 70px); overflow-y: auto; }
+  .side .card { min-width: 0; margin: 0; }
+  .side #part { position: static; max-height: none; overflow: visible; }
+  .side :is(input:not([type="checkbox"], [type="radio"]), textarea) { width: 100%; min-width: 0; }
+  .side #ask textarea { font: inherit; }
+  .side form { display: grid; gap: 8px; justify-items: start; margin: 8px 0; }
+  .side form > :is(label, fieldset, textarea) { width: 100%; }
+  .side label:not(.tick) { display: grid; gap: 2px; font-size: 12px; color: var(--color-text-secondary); }
+  .side label:not(.tick) :is(input, textarea) { font-size: 13px; color: var(--color-text-primary); }
+  .side pre { max-height: 320px; }
+  .side .tick { display: flex; align-items: baseline; gap: 6px; }
+  .side form.add { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+  .rows { display: grid; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
+  .rows legend { margin-bottom: 4px; padding: 0; font-size: 12px; color: var(--color-text-secondary); }
+  .rows .row { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) minmax(0, 4fr); gap: 4px; }
+  .rows select { min-width: 0; padding: 4px; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+  .changes { overflow-wrap: anywhere; }
+  .changes .reach { margin-left: -8px; padding: 2px 8px; border-radius: 6px; background: var(--color-background-warning); }
+  .talk { margin: 8px 0 0; padding: 0; list-style: none; }
+  .talk > li + li { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--color-border-primary); }
+  .talk .you { margin-bottom: 6px; padding: 6px 10px; }
+  .design #cascade { overflow: auto hidden; }
+  .design .events button { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; width: 100%; padding: 4px 8px; border-color: transparent; background: none; text-align: left; }
+  .design .events button:is(:hover, [aria-pressed="true"]) { border-color: var(--color-ring-info); }
+  .design .events > li { padding: 2px 0; }
+  .design .events strong { flex: 1 1 320px; font-weight: 400; overflow-wrap: anywhere; }
+  .design .events .was { text-decoration: line-through; }
+
   /* a narrow place: beside something else, or a phone */
   @container cascode (max-width: 520px) {
     header { gap: 2px 12px; padding: 6px 12px; }
@@ -201,7 +233,8 @@
   }
   @container cascode (max-width: 860px) {
     .columns, .mapped { grid-template-columns: minmax(0, 1fr); }
-    #part { position: static; max-height: none; }
+    .design .mapped { grid-template-columns: minmax(0, 1fr); }
+    :is(#part, .side) { position: static; max-height: none; }
     .numbers { gap: 8px 20px; }
   }
   /* in another page, which has its own heading above */

@@ -1,0 +1,19 @@
+{
+  "tree": {
+    "if": {"field": "data.used", "lt": 0.8},
+    "then": {"action": "nothing"},
+    "else": {
+      "if": {"field": "data.kind", "eq": "backup"},
+      "then": {
+        "if": {"field": "data.used", "gt": 0.97},
+        "then": {"action": "free some space", "confidence": 0.9},
+        "else": {"action": "nothing", "confidence": 0.8}
+      },
+      "else": {
+        "if": {"field": "data.used", "gt": 0.9},
+        "then": {"action": "free some space", "confidence": 0.9},
+        "else": {"abstain": true}
+      }
+    }
+  }
+}

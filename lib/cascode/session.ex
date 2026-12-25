@@ -99,6 +99,8 @@ defmodule Cascode.Session do
   @limit {60, 60_000}
   # the most ended turns of other sources that are kept to be shown; the ledger has them all
   @kept 100
+  # the most entries that `past/2` looks through
+  @back 5_000
 
   # the oldest go so many at a time, so that most messages begin as the one before them did, and the model server has read that
   # already
@@ -151,6 +153,7 @@ defmodule Cascode.Session do
   be taken. `about` has
 
   - `"event"`, as it would be kept: without what the environment forgets;
+  - `"input"`, what of it the levels are given;
   - `"levels"`, what each level says (`Cascode.preview/2`);
   - `"decision"`, the one that would answer, `nil` when none does, or `%{"tier" => "system2", "asked" => false}` when the model
     would be asked, which is not done here;
@@ -167,9 +170,38 @@ defmodule Cascode.Session do
       env = environment(session)
       decision = Enum.find(levels, &(&1["action"] != nil or &1["asked"] == false))
       action = env && decision["action"] && Environment.action(env, decision["action"])
-      {:ok, %{"event" => event, "levels" => levels, "decision" => decision, "action" => action, "off" => off?}}
+
+      {:ok,
+       %{
+         "event" => event,
+         "input" => input,
+         "levels" => levels,
+         "decision" => decision,
+         "action" => action,
+         "off" => off?
+       }}
     end
   end
+
+  @doc """
+  The last decisions, at most `most`, newest first, as they are in the ledger, each with its `"seq"`. It looks back over the last
+  #{@back} entries. They are read in the calling process.
+  """
+  @spec past(GenServer.server(), pos_integer) :: [map]
+  def past(session, most) do
+    ledger = loop(session).ledger
+    last = Ledger.last(ledger)
+
+    last..max(last - @back, 1)//-1
+    |> Stream.map(&{&1, Ledger.fetch(ledger, &1)})
+    |> Stream.filter(&match?({_, %{"kind" => "decision", "input" => %{}}}, &1))
+    |> Stream.map(fn {seq, entry} -> Map.put(entry, "seq", seq) end)
+    |> Enum.take(most)
+  end
+
+  @doc false
+  # the model as it is set now, with whether a message to it is private
+  def system2(session), do: GenServer.call(session, :system2)
 
   @doc "Waits until turn `id` has ended, and returns it; `nil` when there is none, or it was forgotten meanwhile."
   def await(session, id, timeout \\ :infinity), do: GenServer.call(session, {:await, id}, timeout)
@@ -229,7 +261,7 @@ defmodule Cascode.Session do
   """
   @spec models(GenServer.server()) :: {:ok, [map]} | {:error, String.t()}
   def models(session) do
-    case GenServer.call(session, :system2) do
+    case system2(session) do
       {nil, _} -> {:error, "there is no model here"}
       {opts, private} -> Models.list(opts, private)
     end

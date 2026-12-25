@@ -122,6 +122,7 @@ defmodule CascodeWeb.EnvironmentMap do
   defp source(%{"from" => "person"}), do: "a person's messages"
   defp source(%{"from" => "post"}), do: "sent by a program"
   defp source(%{"from" => "actions"}), do: "what it did itself"
+  defp source(%{"from" => "timer", "at" => at}), do: "at #{at}"
   defp source(%{"from" => "timer"} = s), do: "every #{s["every_ms"] / 1000} s" |> String.replace(".0 ", " ")
   defp source(%{"from" => "file"} = s), do: Path.basename(s["path"])
   defp source(s), do: String.replace(s["url"], ~r{\Ahttps?://}, "")

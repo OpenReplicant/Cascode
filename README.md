@@ -112,6 +112,11 @@ environments run, without a model or a key:
 
 The map shows all parts of an environment. What an event goes through lights up; a part you pick is set beside it.
 
+Under "Design" is the whole cascade, every rule and every step of a skill, to change by hand or by asking a model. A change is tried on the last events
+before you save it, and the environment starts again with it.
+
+![The design of an environment: each rule and step of a skill as a map, with how many events went there. A model was asked to turn three rules into a skill, and it was saved](docs/design.png)
+
 ## Your own environment
 
 An environment is one JSON file: what the loop senses (a person, a web address, a file or folder, a timer, events that another program

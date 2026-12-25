@@ -87,10 +87,21 @@ defmodule Cascode.System2Test do
     assert {%{"tier" => "abstain"}, _} = Cascode.decide(loop, %{"text" => "What is the code in a.txt?"})
   end
 
+  test "what day it is goes after the task when that is asked for", ctx do
+    {_, _, [request]} = decide(ctx, ["Yes."], [today: true], %{"text" => "Is it late?"})
+    text = List.last(request["messages"])["content"]
+    assert [_, day] = Regex.run(~r/Is it late\?\n\n\[It is [A-Z][a-z]+day, (\d{4}-\d\d-\d\d), \d\d:\d\d\]\z/, text)
+    assert abs(Date.diff(Date.from_iso8601!(day), NaiveDateTime.to_date(NaiveDateTime.local_now()))) <= 1
+    {_, _, [request]} = decide(ctx, ["Yes."], [], %{"text" => "Is it late?"})
+    refute JSON.encode!(request["messages"]) =~ "[It is"
+  end
+
   test "with actions, the answer is one of them or the tier abstains", ctx do
     said = ~s|It is a refund.\n{"action": "refund", "confidence": 0.8}|
     {decision, _, [request]} = decide(ctx, [said], actions: ["refund", "ship"])
     assert %{"action" => "refund", "confidence" => 0.8} = decision
+    # whoever reads it is not shown the line
+    assert decision["by"]["text"] == "It is a refund."
     assert hd(request["messages"])["content"] =~ "one of: refund, ship"
 
     {decision, lines, _} = decide(ctx, [~s|{"action": "delete", "confidence": 1}|], actions: ["refund", "ship"])

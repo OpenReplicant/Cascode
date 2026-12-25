@@ -67,10 +67,9 @@
           "action": "start the mail",
           "confidence": 0.8
         },
-        {"when": {"field": "type", "eq": "web.up"}, "action": "nothing"},
-        {"when": {"field": "data.used", "gt": 0.9}, "action": "free some space", "confidence": 0.9},
-        {"when": {"field": "data.used", "lt": 0.8}, "action": "nothing"}
+        {"when": {"field": "type", "eq": "web.up"}, "action": "nothing"}
       ]
-    }
+    },
+    {"level": "skills", "dirs": ["skills/disk-space"]}
   ]
 }

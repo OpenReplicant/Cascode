@@ -5,7 +5,8 @@
 # - watch, which is no chat: two services are looked at, and one that stops is started again. The services are made up, and
 #   are served by this script, nine ports above the pages (8119). The shop stops every minute.
 #
-# Each is described by a file in examples/environments; docs/environments.md says how.
+# Each is described by a file in examples/environments; docs/environments.md says how. They are copied to var/environments first, and it is the
+# copies that run, so that what you change on the page "Design" is kept there. With a model set, it helps to change them.
 #
 #     export PAGE_PASSWORD=...                              # 12 characters or more; any user name signs in with it
 #     mix run examples/page.exs                   # in web/
@@ -40,34 +41,62 @@ defmodule Example.Services do
   end
 end
 
-read = fn name ->
-  text = File.read!(Path.join([__DIR__, "environments", name <> ".json"]))
-  # the services are where this script serves them
-  text |> String.replace("127.0.0.1:8119", "127.0.0.1:#{port + 9}") |> JSON.decode!()
+folder = Path.expand("var/environments")
+
+unless File.dir?(folder) do
+  File.mkdir_p!(Path.dirname(folder))
+  File.cp_r!(Path.join(__DIR__, "environments"), folder)
 end
 
-# a description is a map, so a program can add to it. A key is named and never in it
+file = fn name -> Path.join(folder, name <> ".json") end
+# the services are where this script serves them
+moved = file.("watch") |> File.read!() |> String.replace(~r/127\.0\.0\.1:\d+/, "127.0.0.1:#{port + 9}")
+File.write!(file.("watch"), moved)
+
+# "private" => false: this example does not know where your model runs, and a private task only goes to the
+# providers named in "local"
 model =
   case {System.get_env("CASCODE_GATEWAY"), System.get_env("CASCODE_MODEL")} do
     {gateway, model} when is_binary(gateway) and is_binary(model) ->
+      # a key is named and never in a description
       key = if System.get_env("CASCODE_API_KEY", "") != "", do: "CASCODE_API_KEY"
       keys = if key, do: %{"key" => key, "private_key" => key}, else: %{}
-
-      # "private" => false: this example does not know where your model runs, and a private task only goes to the
-      # providers named in "local"
-      [Map.merge(%{"level" => "model", "gateway" => gateway, "model" => model, "private" => false}, keys)]
+      Map.merge(%{"level" => "model", "gateway" => gateway, "model" => model, "private" => false}, keys)
 
     _ ->
-      []
+      nil
   end
+
+# the assistant has it as its last level, and both have its help on the page "Design"
+said = file.("assistant") |> File.read!() |> JSON.decode!()
+levels = Enum.reject(said["levels"], &(&1["level"] == "model")) ++ List.wrap(model)
+
+File.write!(
+  file.("assistant"),
+  Cascode.Environment.Design.text(%{said | "levels" => levels}, File.read!(file.("assistant")))
+)
+
+designer =
+  model &&
+    fn ->
+      key = model["key"] && System.fetch_env!(model["key"])
+      # what the watched services say may go to it
+      [
+        gateway: model["gateway"],
+        model: model["model"],
+        local: [hd(String.split(model["model"], "/"))],
+        api_key: key,
+        private_key: key
+      ]
+    end
 
 {:ok, _} =
   Supervisor.start_link(
     [
       {Example.Services, port + 9},
       # its ledger is where this example's always was
-      {Cascode.Environment, from: Map.update!(read.("assistant"), "levels", &(&1 ++ model)), ledger: "var/page.jsonl"},
-      {Cascode.Environment, from: read.("watch")},
+      {Cascode.Environment, from: file.("assistant"), ledger: "var/page.jsonl", design: true, designer: designer},
+      {Cascode.Environment, from: file.("watch"), design: true, designer: designer},
       {CascodeWeb, environments: ["assistant", "watch"], password: password, port: port}
     ],
     strategy: :one_for_one

@@ -20,6 +20,7 @@ defmodule CascodeWeb.Components do
         <.link :if={@environments} navigate={@environments}>All environments</.link>
         <.link :if={@chat} navigate={@chat} aria-current={@current == :chat && "page"}>Chat</.link>
         <.link :if={@environment} navigate={@environment} aria-current={@current == :environment && "page"}>Environment</.link>
+        <.link :if={@environment} navigate={@environment <> "/design"} aria-current={@current == :design && "page"}>Design</.link>
         <.link navigate={@base <> "/decisions"} aria-current={@current == :decisions && "page"}>Decisions</.link>
       </nav>
       <span class={["up", @up && "on"]} role="status">{status(@up)}</span>

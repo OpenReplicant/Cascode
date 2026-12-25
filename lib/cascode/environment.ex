@@ -26,6 +26,11 @@ defmodule Cascode.Environment do
     `model` or of one of its helpers. What the description says goes over them;
   - `:embed`, `%{name => {module, function, args}}`, for the `"embed"` of the level `nearest`;
   - `:operators`, what fills the operators of the level `skills` (`Cascode.Tier.Skills`);
+  - `:design`, `true` when what is written here may be changed from the pages (`Cascode.Environment.Design`), what it may do and reach
+    included. Only for a file, which must be writable;
+  - `:designer`, options of `Cascode.Tier.System2` for the model that helps with that (`Cascode.Environment.Designer`), or a function that returns
+    them; the environment's own model unless given;
+  - `:version`, a text that goes before the description's own version, for what else shapes the answers;
   - `:hooks`, the loop's hooks, and `:session`, more options of `Cascode.Session`, such as `:now`.
   """
   use Supervisor
@@ -33,7 +38,7 @@ defmodule Cascode.Environment do
   alias Cascode.Environment.{Actions, Agent, Fields}
 
   @enforce_keys [:name]
-  @derive {Inspect, except: [:salt]}
+  @derive {Inspect, except: [:salt, :design]}
   defstruct [
     :name,
     :title,
@@ -45,7 +50,9 @@ defmodule Cascode.Environment do
     actions: %{},
     levels: [],
     settings: %{},
-    chain: 3
+    chain: 3,
+    # what `Cascode.Environment.Design` needs to work on it
+    design: nil
   ]
 
   @type t :: %__MODULE__{}
@@ -56,7 +63,7 @@ defmodule Cascode.Environment do
   @sorts %{
     "person" => [],
     "post" => ~w(types),
-    "timer" => ~w(every_ms type data),
+    "timer" => ~w(every_ms at days type data),
     "file" => ~w(path every_ms text matches),
     "web" => ~w(url every_ms text timeout_ms),
     "graph" => ~w(url key wants text actions),
@@ -89,6 +96,8 @@ defmodule Cascode.Environment do
 
   def start_link(opts) do
     with {:ok, env} <- load(opts),
+         # all of it is under one supervisor, so all of it can be started again
+         env = put_in(env.design.whole, :all),
          {:ok, children} <- children([{:env, env} | opts]),
          do: Supervisor.start_link(__MODULE__, children)
   end
@@ -114,26 +123,43 @@ defmodule Cascode.Environment do
         {:error,
          "environment #{env.name}: senses.#{own}.path: it holds the environment's own ledger, which would feed itself"}
       else
-        agent = level(env, "model")
-
-        loop = fn ->
-          hooks = Agent.hooks(agent || %{}) ++ (opts[:hooks] || [])
-          [ledger_path: ledger, version: env.version, tiers: tiers(env, opts), hooks: hooks]
-        end
-
-        actions = [session: server, env: env, tools: opts[:tools] || []]
-
-        own = [name: server, loop: loop, environment: env, input: input(env)]
         # one child specification for each, so that what is given as functions stays functions
         {:ok,
          [
-           Supervisor.child_spec({Session, Keyword.merge(Agent.session(agent) ++ (opts[:session] || []), own)},
-             id: :session
-           ),
-           {Actions, actions}
+           Supervisor.child_spec({Session, [name: server] ++ session(env, ledger, opts)}, id: :session),
+           {Actions, [session: server, env: env, tools: opts[:tools] || []]}
          ] ++
            Enum.flat_map(env.senses, &source(&1, server, ledger))}
       end
+    end
+  end
+
+  defp session(env, ledger, opts) do
+    agent = level(env, "model")
+
+    loop = fn ->
+      hooks = Agent.hooks(agent || %{}) ++ (opts[:hooks] || [])
+      [ledger_path: ledger, version: version(env, opts), tiers: tiers(env, opts), hooks: hooks]
+    end
+
+    Keyword.merge(Agent.session(agent) ++ (opts[:session] || []), loop: loop, environment: env, input: input(env))
+  end
+
+  defp version(env, opts), do: if(opts[:version], do: "#{opts[:version]}-#{env.version}", else: env.version)
+
+  @doc """
+  The options of `Cascode.Session` for an environment that is only a conversation, for a session that something else starts and watches. It takes the options
+  of an environment. Call it each time the session is started, so that one that is started again has what its file says then
+  (`Cascode.Environment.Design.save/2` relies on that). There is no process for a source or an action here, so a
+  description with any but a person's messages and a reply is refused.
+  """
+  @spec conversation(keyword) :: {:ok, keyword} | {:error, String.t()}
+  def conversation(opts) do
+    opts = Keyword.put(opts, :only, :conversation)
+
+    with {:ok, env} <- load(opts) do
+      env = put_in(env.design.whole, :session)
+      {:ok, session(env, opts[:ledger] || "var/#{env.name}.jsonl", opts)}
     end
   end
 
@@ -160,7 +186,9 @@ defmodule Cascode.Environment do
       case sort do
         "timer" ->
           {Source.Timer,
-           opts ++ [every: s["every_ms"], type: s["type"]] ++ if(s["data"], do: [data: s["data"]], else: [])}
+           opts ++
+             [every: s["every_ms"], at: s["at"], days: s["days"], type: s["type"]] ++
+             if(s["data"], do: [data: s["data"]], else: [])}
 
         "file" ->
           {Source.Files,
@@ -226,9 +254,9 @@ defmodule Cascode.Environment do
   def load(opts) do
     from = Keyword.fetch!(opts, :from)
 
-    with {:ok, map, dir} <- read(from),
+    with {:ok, map, dir, text} <- read(from),
          [] <- wrong(map, opts, dir) do
-      {:ok, build(map, dir)}
+      {:ok, %{build(map, dir) | design: design(map, dir, text, opts)}}
     else
       {:error, why} ->
         {:error, "environment #{from}: #{why}"}
@@ -240,11 +268,37 @@ defmodule Cascode.Environment do
     end
   end
 
-  defp read(%{} = map), do: {:ok, map, File.cwd!()}
+  # the options may hold keys, so they are only within functions
+  defp design(map, dir, text, opts) do
+    %{
+      described: map,
+      dir: dir,
+      file: text && Path.expand(opts[:from]),
+      sum: text && __MODULE__.Design.sum(text),
+      open: opts[:design] == true,
+      whole: nil,
+      operators: Map.keys(opts[:operators] || %{}),
+      check: fn map -> wrong(map, opts, dir) end,
+      try: fn -> try_out(opts) end,
+      designer: fn -> if is_function(opts[:designer], 0), do: opts[:designer].(), else: opts[:designer] end
+    }
+  end
+
+  # whether what is in the file now would start, without starting it: what fills an operator is only looked at then
+  defp try_out(opts) do
+    with {:ok, env} <- load(opts),
+         {:ok, loop} <- Cascode.new(ledger_path: :memory, tiers: tiers(env, opts)),
+         do: Cascode.Ledger.close(loop.ledger)
+  rescue
+    e in [ArgumentError, KeyError] -> {:error, Exception.message(e)}
+    e -> {:error, "it cannot be used (#{inspect(e.__struct__)})"}
+  end
+
+  defp read(%{} = map), do: {:ok, map, File.cwd!(), nil}
 
   defp read(path) when is_binary(path) do
     with {:ok, text} <- File.read(path), {:ok, map} <- JSON.decode(text) do
-      {:ok, map, Path.dirname(Path.expand(path))}
+      {:ok, map, Path.dirname(Path.expand(path)), text}
     else
       {:error, {:unexpected_end, _}} -> {:error, "the JSON ends too soon"}
       {:error, {_, at}} when is_integer(at) -> {:error, "not JSON: byte #{at + 1} does not belong there"}
@@ -375,6 +429,7 @@ defmodule Cascode.Environment do
       named(map["senses"], "senses", &wrong_sense(&1, &2, &3, dir)),
       if(map["actions"] == nil, do: [], else: named(map["actions"], "actions", &wrong_action(&1, &2, &3, opts))),
       wrong_levels(map["levels"] || [], map, opts, dir),
+      if(opts[:only] == :conversation, do: more_than_talk(map), else: []),
       one_of(map, ~w(person actions)),
       with({:error, why} <- Session.check_settings(Map.take(map, ~w(interrupt messages))), do: [why], else: (_ -> []))
     ]
@@ -382,6 +437,21 @@ defmodule Cascode.Environment do
   end
 
   defp wrong(_, _, _), do: ["a description is a JSON object"]
+
+  defp more_than_talk(map) do
+    of = fn key -> if is_map(map[key]), do: for({name, %{} = one} <- map[key], do: {name, one}), else: [] end
+
+    for(
+      {name, s} <- of.("senses"),
+      s["from"] != "person",
+      do: "senses.#{name}: this one is run as a conversation, with a person's messages only"
+    ) ++
+      for(
+        {name, a} <- of.("actions"),
+        a["do"] not in ~w(reply nothing),
+        do: "actions.#{name}: this one is run as a conversation, which can only reply"
+      )
+  end
 
   defp need(ok?, why), do: if(ok?, do: [], else: [why])
 
@@ -445,7 +515,18 @@ defmodule Cascode.Environment do
 
   defp sort("timer", _, s, at, _) do
     event = if is_binary(s["type"] || "tick"), do: [], else: [at <> "type: a text"]
-    need(s["every_ms"], at <> "every_ms: it is missing") ++ event
+    days = Source.Timer.days()
+
+    [
+      need(s["every_ms"] || s["at"], at <> "every_ms: it is missing, and so is `at`"),
+      need(!(s["every_ms"] && s["at"]), at <> "at: either this or every_ms"),
+      need(s["at"] == nil or Source.Timer.time(s["at"]) != nil, at <> "at: a time of the day, such as 08:30"),
+      need(
+        s["days"] == nil or (s["at"] != nil and is_list(s["days"]) and s["days"] != [] and s["days"] -- days == []),
+        at <> "days: with `at`, some of #{Enum.join(days, ", ")}"
+      ),
+      event
+    ]
   end
 
   defp sort("file", _, s, at, dir) do

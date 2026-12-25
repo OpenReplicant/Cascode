@@ -80,6 +80,8 @@ defmodule Cascode.Tier.System2 do
   - `:now`, a function of `[private:, said:]` that returns text on what is active now (`Cascode.Now.text/2`), which goes with
     the task as `:remind`'s does, as a step `now`. A session with a picture of now sets it. Asked for a task that is not private, it must
     give nothing that is; `said` is what the model has from the conversation. A sub-agent gets none unless given one;
+  - `:today` (default `false`), whether the day and the time go with the task, by this machine's clock (`TZ`). A sub-agent
+    is told only if it is `true` for it too;
   - `:delegates`, `%{"researcher" => [description: "...", ...]}`, each with any option of this
     part; the model, the backend, `:open` and `:outcomes` are this tier's unless given. One sees only its brief, in a
     context of its own. With `in_place: true` it goes on from the conversation instead: its prompt, its tools and its brief
@@ -140,7 +142,8 @@ defmodule Cascode.Tier.System2 do
 
     with {:ok, text, run} <- result,
          by = Map.merge(by, %{"run" => run, "text" => text}),
-         {:answer, action, confidence} <- answer(text, opts.actions, by) do
+         {:answer, action, confidence, text} <- answer(text, opts.actions, by) do
+      by = %{by | "text" => text}
       answer = %{"action" => action, "confidence" => confidence, "text" => text}
 
       {:ok, _, ledger} =
@@ -232,14 +235,21 @@ defmodule Cascode.Tier.System2 do
 
   defp said(role, text), do: %{"role" => role, "content" => text}
 
-  defp answer(_text, nil, _by), do: {:answer, "reply", nil}
+  defp answer(text, nil, _by), do: {:answer, "reply", nil, text}
 
   defp answer(text, actions, by) do
     with [_ | _] = found <- Regex.scan(~r/\{[^{}]*"action"[^{}]*\}/, text),
-         {:ok, %{"action" => action} = answer} <- found |> List.last() |> hd() |> Cascode.JSON.decode(),
+         last = found |> List.last() |> hd(),
+         {:ok, %{"action" => action} = answer} <- Cascode.JSON.decode(last),
          true <- action in actions do
       c = answer["confidence"]
-      {:answer, action, if(is_number(c) and c >= 0 and c <= 1, do: c)}
+      # the line is for the loop: whoever reads the words does not need it. One that is all there is stays
+      words = String.trim(text)
+
+      said =
+        if String.ends_with?(words, last), do: words |> String.replace_suffix(last, "") |> String.trim(), else: words
+
+      {:answer, action, if(is_number(c) and c >= 0 and c <= 1, do: c), if(said == "", do: words, else: said)}
     else
       _ -> {:no_action, by}
     end

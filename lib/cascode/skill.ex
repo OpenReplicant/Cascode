@@ -21,6 +21,8 @@ defmodule Cascode.Skill do
   # the manifest cannot hold its own hash; the other two are a deployment's records
   @unlisted [@manifest, "calibration.json", "ledger.jsonl"]
 
+  @front ~r/\A---\r?\n(.*?)\r?\n---/s
+
   @enforce_keys [:dir, :name, :sha256]
   defstruct [:dir, :name, :sha256, :triggers, :fast_path, operators: %{}, stale: []]
 
@@ -55,11 +57,7 @@ defmodule Cascode.Skill do
       triggers = files["triggers.json"] && json!(files["triggers.json"], "triggers.json")
       fast_path = files["fast_path.json"] && json!(files["fast_path.json"], "fast_path.json")
       operators = if files["operators.json"], do: json!(files["operators.json"], "operators.json"), else: %{}
-      Cascode.Operator.check!(operators)
-      triggers && Cascode.Triggers.check!(triggers)
-      fast_path && Cascode.FastPath.check!(fast_path)
-      fast_path && asks!(fast_path, operators)
-      if fast_path && !triggers, do: raise(ArgumentError, "a fast path needs triggers.json to say when it applies")
+      check!(triggers, fast_path, operators)
 
       {:ok,
        %__MODULE__{
@@ -74,6 +72,36 @@ defmodule Cascode.Skill do
     end
   rescue
     e in ArgumentError -> {:error, "#{dir}: #{Exception.message(e)}"}
+  end
+
+  @doc "Raises `ArgumentError` unless what decides in a skill is well formed and fits together; `nil` for a file that is not there."
+  def check!(triggers, fast_path, operators) do
+    Cascode.Operator.check!(operators)
+    triggers && Cascode.Triggers.check!(triggers)
+    fast_path && Cascode.FastPath.check!(fast_path)
+    fast_path && asks!(fast_path, operators)
+    if fast_path && !triggers, do: raise(ArgumentError, "a fast path needs triggers.json to say when it applies")
+    :ok
+  end
+
+  @doc "What a skill says it does, the `description` of its SKILL.md, when that is one line."
+  def about(dir) do
+    with {:ok, md} <- File.read(Path.join(dir, "SKILL.md")),
+         [_, front] <- Regex.run(@front, md),
+         [_, said] <- Regex.run(~r/^description:[ \t]*(\S.*?)[ \t]*\r?$/m, front) do
+      case JSON.decode(said) do
+        {:ok, text} when is_binary(text) -> text
+        _ -> said
+      end
+    else
+      _ -> ""
+    end
+  end
+
+  @doc "The SKILL.md of a new skill: its name and what it does."
+  def words(name, about) do
+    # a JSON text is a YAML one too
+    "---\nname: #{name}\ndescription: #{Cascode.JSON.encode!(String.replace(about, ~r/\s+/, " "))}\n---\n\n# #{name}\n\n#{about}\n"
   end
 
   # a tree may ask only what operators.json holds, and branch only on what it may say
@@ -196,7 +224,7 @@ defmodule Cascode.Skill do
   # the frontmatter's name must be the folder's. The rest of the frontmatter is YAML, which the Agent Skills
   # validator (skills-ref) checks and no tier reads.
   defp name!(md, dir) do
-    with [_, front] <- Regex.run(~r/\A---\r?\n(.*?)\r?\n---/s, md),
+    with [_, front] <- Regex.run(@front, md),
          [_, name] <- Regex.run(~r/^name:[ \t]*["']?([a-z0-9-]+)["']?[ \t]*\r?$/m, front),
          true <- name == Path.basename(dir) do
       name
