@@ -117,7 +117,13 @@ was read.
 ```
 
 A memory reminder returns the nearest passages, so with a private
-memory a project conversation usually turns private at its first message.
+memory a project conversation usually turns private at its first message. `remind_open:` is for that: a conversation that
+is not private is reminded by it instead, and stays open. Graphboard's takes the boards whose owner set them to it:
+
+```elixir
+remind: Cascode.System2.Graphboard.remind(memory),
+remind_open: Cascode.System2.Graphboard.remind(memory ++ [boards: ["talk", "projects"], visibility: ["public"]])
+```
 
 It goes by what is configured: a folder or a memory said to be open is believed (and memory that keeps the conversations
 is not open), so are a provider named in `local` and a backend's `for`; skills and prompts go to whichever model has

@@ -3,7 +3,7 @@ defmodule Cascode.LabelsTest do
   use ExUnit.Case, async: true
 
   alias Cascode.{JSON, Ledger, Session, StubBackend, StubGateway}
-  alias Cascode.System2.Loop
+  alias Cascode.System2.{Graphboard, Loop}
   alias Cascode.Tier.System2
 
   @moduletag :tmp_dir
@@ -324,6 +324,101 @@ defmodule Cascode.LabelsTest do
 
     assert_raise ArgumentError, ~r/what is not marked is private/, fn ->
       decide(ctx, ["x"], @open, unmarked: :open)
+    end
+  end
+
+  ## Reminders from open boards
+
+  # a Graphboard with one public and one private board. An `old` one knows no `visibility`; a `deaf` one does but answers
+  # from every board all the same
+  defp graphboard(kind) do
+    test = self()
+
+    {_, port} =
+      Cascode.HTTP.serve(fn request, socket ->
+        said =
+          case {request.method, request.path} do
+            {"GET", "/api/boards"} ->
+              for {name, word} <- [{"projects", "public"}, {"talk", "private"}] do
+                if kind == :old, do: %{"name" => name}, else: %{"name" => name, "visibility" => word}
+              end
+
+            {"POST", "/api/recall"} ->
+              body = JSON.decode!(request.body)
+              send(test, {:recall, body})
+              boards = if kind == :new and body["visibility"], do: body["boards"], else: ["projects", "talk"]
+              texts = %{"projects" => "the port is public", "talk" => "SECRET-7421"}
+              %{"passages" => for(b <- boards, do: %{"board" => b, "text" => texts[b]})}
+          end
+
+        Cascode.HTTP.respond(socket, 200, [], JSON.encode!(said))
+      end)
+
+    [url: "http://127.0.0.1:#{port}", board: "talk", boards: ["talk", "projects"]]
+  end
+
+  defp reminders(kind) do
+    memory = graphboard(kind)
+    [remind: Graphboard.remind(memory), remind_open: Graphboard.remind(memory ++ [visibility: ["public"]])]
+  end
+
+  test "what is open is reminded from open boards only and stays open; what is private from all", ctx do
+    call = [to("cloud", "which port?"), "8120.", "Done."]
+    {decision, entries, [first | _] = requests} = decide(ctx, call, @open, reminders(:new))
+
+    assert said(first) =~ "the port is public"
+    refute said(first) =~ "SECRET"
+    refute decision["by"]["private"]
+    assert kind(entries, "private") == []
+    assert [_] = outside(requests)
+    assert_received {:recall, %{"boards" => ["projects"], "visibility" => ["public"]}}
+
+    File.rm!(ctx.path)
+    {_, _, [first, _]} = decide(ctx, [to("cloud", "x"), "No."], @private, reminders(:new))
+    assert said(first) =~ "SECRET-7421"
+    assert_received {:recall, body}
+    refute Map.has_key?(body, "visibility")
+  end
+
+  test "a model outside gets the open reminder, and nothing else of memory", ctx do
+    {_, _, [first]} = decide(ctx, ["Done."], @open, [model: "cloud/haiku", delegates: %{}] ++ reminders(:new))
+    assert said(first) =~ "the port is public"
+    refute said(first) =~ "SECRET"
+  end
+
+  test "a Graphboard that does not know the word, or does not hold to it, gives nothing", ctx do
+    for kind <- [:old, :deaf] do
+      File.rm_rf!(ctx.path)
+      {decision, _, requests} = decide(ctx, [to("cloud", "x"), "8120.", "Done."], @open, reminders(kind))
+      refute Enum.map_join(requests, &said/1) =~ "SECRET", inspect(kind)
+      refute decision["by"]["private"]
+      assert [_] = outside(requests)
+    end
+
+    # the old one is not even asked
+    memory = graphboard(:old) ++ [visibility: ["public"]]
+    flush()
+    assert {:error, _} = Graphboard.recall(memory).("x")
+    refute_received {:recall, _}
+  end
+
+  test "no board of the words: nothing is asked", _ctx do
+    memory = graphboard(:new) ++ [visibility: ["team"]]
+    assert Graphboard.remind(memory).("x") == {:ok, ""}
+    refute_received {:recall, _}
+  end
+
+  test ":remind_open is only for labels", ctx do
+    assert_raise ArgumentError, ~r/:remind_open needs :labels/, fn ->
+      decide(ctx, ["x"], @open, [labels: false] ++ reminders(:new))
+    end
+  end
+
+  defp flush do
+    receive do
+      _ -> flush()
+    after
+      0 -> :ok
     end
   end
 

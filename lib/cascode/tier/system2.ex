@@ -72,6 +72,9 @@ defmodule Cascode.Tier.System2 do
     first turn. What it returns goes with the task, as a step `remind` in the ledger; `{:ok, ""}` adds nothing. It needs a
     backend that is a loop in Elixir, and `:recall` in `:open` covers it too. `:remind_chars` is the most of it that the model
     sees (default 4000, or `:result_chars` if that is less);
+  - `:remind_open`, with `:labels`: what reminds a run that is not private, in place of `:remind`. It must return open
+    things only, such as `Cascode.System2.Graphboard.remind/1` with `:visibility`, and the run stays open. A private run
+    is reminded by `:remind`;
   - `:now`, a function of `[private:, said:]` that returns text on what is active now (`Cascode.Now.text/2`), which goes with
     the task as `:remind`'s does, as a step `now`. A session with a picture of now sets it. Asked for a task that is not private, it must
     give nothing that is; `said` is what the model has from the conversation. A sub-agent gets none unless given one;
@@ -81,7 +84,7 @@ defmodule Cascode.Tier.System2 do
     are put after the call that started it, and when it has reported all of that is taken away again and only the report
     stays. A model server with one slot then reads nothing twice, but what it reads fills the same context. Its tools are
     named in that text and called through `use_tool`, so that the list at the start of the prompt stays as it is. It has
-    this tier's model and `:request`, and Cascode's own loop, and no `:remind`, `:now`, `:catalog` or `:delegates`;
+    this tier's model and `:request`, and Cascode's own loop, and no `:remind`, `:remind_open`, `:now`, `:catalog` or `:delegates`;
   - `:catalog`, the tools behind `find_tools`: `%{name:, description:, parameters:, example:, for:, run:}`, where `run`
     takes the arguments and returns `{:ok, text}` or `{:error, text}`. `for` lists the tasks that may use it:
     `:private` when it sends nothing outside this machine, `:open` when it returns nothing private. With

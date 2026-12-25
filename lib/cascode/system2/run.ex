@@ -57,6 +57,7 @@ defmodule Cascode.System2.Run do
     skills: nil,
     recall: nil,
     remind: nil,
+    remind_open: nil,
     now: nil,
     note: nil,
     delegates: %{},
@@ -114,7 +115,10 @@ defmodule Cascode.System2.Run do
       raise ArgumentError, "System 2 needs :private_key beside :api_key: one the gateway holds to local models"
     end
 
-    if opts.remind && not loop?(opts.backend),
+    if opts.remind_open && not opts.labels,
+      do: raise(ArgumentError, ":remind_open needs :labels")
+
+    if (opts.remind || opts.remind_open) && not loop?(opts.backend),
       do: raise(ArgumentError, ":remind needs a backend that is a loop in Elixir")
 
     if opts.now && not loop?(opts.backend),
@@ -123,8 +127,9 @@ defmodule Cascode.System2.Run do
     if opts.in_place do
       opts.backend == {Loop, []} || raise ArgumentError, "a sub-agent works in place only in Cascode's own loop"
 
-      (opts.remind || opts.now || opts.catalog != [] || opts.delegates != %{}) &&
-        raise ArgumentError, "a sub-agent that works in place may have no :remind, :now, :catalog or :delegates"
+      (opts.remind || opts.remind_open || opts.now || opts.catalog != [] || opts.delegates != %{}) &&
+        raise ArgumentError,
+              "a sub-agent that works in place may have no :remind, :remind_open, :now, :catalog or :delegates"
     end
 
     if connects?(opts.backend), do: elem(opts.backend, 0).connect(elem(opts.backend, 1))
@@ -501,6 +506,16 @@ defmodule Cascode.System2.Run do
   defp call(name, args, tools, ask, at),
     do: name |> Tools.call(args, Map.put(tools, :in_place, at != nil), ask) |> elem(1)
 
+  # With `:remind_open`, a run that is not private is reminded by it in place of `:remind`: it returns open things only, so
+  # the run stays open. The label is asked for, since what was started first may have changed it
+  defp remind(query, %{remind_open: f} = tools, ask) when is_function(f) do
+    tools = %{tools | remind_open: nil}
+
+    if ask.({:label}),
+      do: remind(query, tools, ask),
+      else: remind(query, %{tools | remind: f, open: [:recall | tools.open]}, ask)
+  end
+
   # what memory holds on the message, before the first turn: `recall`, only not the model's, so the step has a name of its
   # own. It goes after the task, so the cached start of the prompt stays as it is
   defp remind(query, %{remind: f} = tools, ask) when is_function(f) do
@@ -714,6 +729,7 @@ defmodule Cascode.System2.Run do
       :skills,
       :recall,
       :remind,
+      :remind_open,
       :now,
       :note,
       :delegates,
@@ -749,6 +765,7 @@ defmodule Cascode.System2.Run do
       catalog: Enum.filter(opts.catalog, &(:open in &1.for)),
       recall: if(:recall in opts.open, do: opts.recall),
       remind: if(:recall in opts.open, do: opts.remind),
+      remind_open: opts.remind_open,
       workspace: if(:workspace in opts.open, do: opts.workspace)
     }
   end

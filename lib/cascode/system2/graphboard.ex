@@ -14,6 +14,9 @@ defmodule Cascode.System2.Graphboard do
   key of each thing it writes; `:timeout` (ms, default 10,000), how long the graph may take; and `:ranking`, how it ranks, for whoever compares
   (a map; Graphboard's `Graphboard.Graph.recall/3` says what of).
 
+  Of `recall/1` and `remind/1`, `:visibility` is a list of words, such as `["public"]`: of `:boards`, only those whose owner set one of them
+  are looked at. A Graphboard that does not say for whom its boards are is asked nothing, and gives an error.
+
   An exchange is a `Turn` with the words as its document, under the decision's number in the ledger. Graphboard's own reader of a ledger
   (`bin/graphboard-load URL ledger FILE NAME PERSON`) names and writes it the same, so what was said just before a stop can be read from
   there, and reading it again adds nothing twice.
@@ -35,10 +38,40 @@ defmodule Cascode.System2.Graphboard do
       body = %{query: query, boards: boards, limit: limit, per_document: opts[:per_document] || 1}
       body = if opts[:ranking], do: Map.put(body, :ranking, opts[:ranking]), else: body
 
-      with {:ok, %{"passages" => passages}} <- post(opts, "recall", body),
+      with {:ok, passages} <- passages(opts, opts[:visibility], body),
            do: {:ok, if(passages == [], do: nothing, else: Enum.map_join(passages, "\n\n", &passage/1))}
     end
   end
+
+  defp passages(opts, nil, body) do
+    with {:ok, %{"passages" => passages}} <- post(opts, "recall", body), do: {:ok, passages}
+  end
+
+  # A Graphboard from before boards had the word ignores the field and answers from every board. So its boards are read
+  # first, only those with the words are asked for, and what comes back is held to them. Its errors are not passed on:
+  # what a server says in one is not known to be open
+  defp passages(opts, words, body) do
+    with {:ok, boards} when is_list(boards) <- request(opts, "GET", "boards", ""),
+         true <- Enum.all?(boards, &is_binary(&1["visibility"])) do
+      case for(b <- boards, b["visibility"] in words, b["name"] in body.boards, do: b["name"]) do
+        [] ->
+          {:ok, []}
+
+        open ->
+          with {:ok, %{"passages" => passages}} <-
+                 post(opts, "recall", Map.merge(body, %{boards: open, visibility: words})),
+               true <- Enum.all?(passages, &(&1["board"] in open)) do
+            {:ok, passages}
+          else
+            _ -> unknown()
+          end
+      end
+    else
+      _ -> unknown()
+    end
+  end
+
+  defp unknown, do: {:error, "Memory did not say which of it is for these, so nothing was looked up."}
 
   # where it is from, since a piece from the middle of what was said does not say so itself
   defp passage(%{"text" => text} = p) do
@@ -134,14 +167,16 @@ defmodule Cascode.System2.Graphboard do
     if key, do: [{"authorization", "Bearer #{key}"}], else: []
   end
 
-  defp post(opts, path, body) do
+  defp post(opts, path, body), do: request(opts, "POST", path, JSON.encode!(body))
+
+  defp request(opts, method, path, body) do
     headers = [{"content-type", "application/json"} | bearer(opts)]
 
     case HTTP.fetch(
-           "POST",
+           method,
            "#{Keyword.fetch!(opts, :url)}/api/#{path}",
            headers,
-           JSON.encode!(body),
+           body,
            opts[:timeout] || 10_000
          ) do
       {:ok, 200, body} -> JSON.decode(body)
