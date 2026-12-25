@@ -38,6 +38,8 @@ defmodule Cascode.Session do
   - `"interrupt"`: rules, in order, `%{"filter" => filter, "cut_in" => ms | "never"}`. What waits for System 2 while it
     works stops that work after `ms` (0: at once; a later one starts the time again, so what is said in a few messages
     stops it once), if the first rule it matches says so; what matches none waits. Default: a person's message, at once;
+  - `"model"`: the model that answers from now on, by the gateway's name for it (`models/1` lists them); `nil`, the one of the description or the recipe.
+    A task that may not go to it, since it is private and the model is not local, is answered by that one too;
   - `"messages"`: `"last"` (default), of messages that waited only the last is answered, the others go along with it as
     said; `"each"`, each is answered in turn.
 
@@ -58,6 +60,11 @@ defmodule Cascode.Session do
   - `:exchanges`, how many of the last ones go with a message at the least (default 6; with it up to 11 do, since the oldest are left
     out six at a time);
   - `:limit`, `{count, ms}`: how many events one source may send in that time (default `{60, 60_000}`); more are refused;
+  **Off the record.** `off_record/1` starts another session beside this one, for what is not to be kept. Its ledger is in memory only, it has
+  none of the loop's hooks (so no memory keeps what is said, and no monitor sees it), every task in it is private, and System 2 has only what reads:
+  its files, `recall`, `ledger`, and those of its helpers that work so. It ends with the process that asked for it, and nothing is left of it.
+  What the gateway and the model's server keep of a call is theirs to say.
+
   - `:environment`, a `Cascode.Environment`, which starts a session with it: the session then takes only the events that are
     described there, without what is to be forgotten, and drops those that are too old. `"senses"`, `"rules"` and `"agent"` are then
     settings too, `reset/2` takes back what was set, and `preview/2` says what would be decided;
@@ -80,8 +87,8 @@ defmodule Cascode.Session do
   use GenServer
   alias Cascode.{Environment, Event, Ledger, Now}
   alias Cascode.Event.Filter
-  alias Cascode.Session.{Outcome, Stats, Turn}
-  alias Cascode.System2.Recipes
+  alias Cascode.Session.{OffRecord, Outcome, Stats, Turn}
+  alias Cascode.System2.{Models, Recipes}
 
   require Logger
 
@@ -216,6 +223,30 @@ defmodule Cascode.Session do
 
   defp check_outcome(_), do: {:error, ~s(an outcome is an object that names its "source")}
 
+  @doc """
+  The models that its gateway has, as `[%{"id", "local", "may"}]`: whether it is of this machine, and whether what is said now may go to it.
+  The gateway is asked in the calling process. `{:error, why}` when it does not answer, or there is no System 2.
+  """
+  @spec models(GenServer.server()) :: {:ok, [map]} | {:error, String.t()}
+  def models(session) do
+    case GenServer.call(session, :system2) do
+      {nil, _} -> {:error, "there is no model here"}
+      {opts, private} -> Models.list(opts, private)
+    end
+  end
+
+  @doc """
+  Starts a session that keeps nothing (see "Off the record"), which ends with the calling process, or with `GenServer.stop/1`.
+  """
+  @spec off_record(GenServer.server()) :: {:ok, pid} | {:error, term}
+  def off_record(session) do
+    with {:ok, opts} <- GenServer.call(session, :start),
+         do: GenServer.start(__MODULE__, Keyword.put(opts, :off_record, self()))
+  end
+
+  @doc "Whether this is a session that keeps nothing."
+  def off_record?(session), do: GenServer.call(session, :off_record?)
+
   @doc "The process that keeps its picture of now (`Cascode.Now`), or `nil`."
   def now(session), do: GenServer.call(session, :now)
 
@@ -259,10 +290,11 @@ defmodule Cascode.Session do
   def check_settings(settings, now \\ @settings)
 
   def check_settings(%{} = settings, now) do
-    all = Map.merge(now, Map.take(settings, ~w(interrupt messages)))
+    all = Map.merge(now, Map.take(settings, ~w(interrupt messages model)))
 
     cond do
-      Map.keys(settings) -- ~w(interrupt messages) != [] -> {:error, "settings are interrupt and messages"}
+      Map.keys(settings) -- ~w(interrupt messages model) != [] -> {:error, "settings are interrupt, messages and model"}
+      not model?(all["model"]) -> {:error, "model is the gateway's name for one, or null"}
       all["messages"] not in ~w(last each) -> {:error, "messages is last or each"}
       not is_list(all["interrupt"]) -> {:error, "interrupt is a list of rules"}
       why = Enum.find_value(all["interrupt"], &rule_why/1) -> {:error, why}
@@ -271,6 +303,9 @@ defmodule Cascode.Session do
   end
 
   def check_settings(_, _), do: {:error, "settings are a JSON object"}
+
+  defp model?(nil), do: true
+  defp model?(name), do: is_binary(name) and name =~ ~r/\A[!-~]{1,200}\z/
 
   defp rule_why(%{"filter" => filter, "cut_in" => cut_in} = rule) when map_size(rule) == 2 do
     case Filter.check(filter) do
@@ -288,10 +323,14 @@ defmodule Cascode.Session do
   def init(opts) do
     # the ledger and the decisions being made are linked to this process; only the second may crash alone
     Process.flag(:trap_exit, true)
+    start = opts
     {loop, opts} = Keyword.pop!(opts, :loop)
     exchanges = opts[:exchanges] || @exchanges
     (is_integer(exchanges) and exchanges > 0) || raise ArgumentError, ":exchanges is a whole number above 0"
     loop = if is_function(loop, 0), do: loop.(), else: loop
+    # it goes when whoever asked for it does
+    owner = opts[:off_record] && Process.monitor(opts[:off_record])
+    {loop, opts} = if owner, do: OffRecord.options(loop, opts), else: {loop, opts}
     watcher = {:all, self()}
     hooks = [watcher | guard(self(), opts[:ask] || [], opts[:wait] || @wait)] ++ Keyword.get(loop, :hooks, [])
 
@@ -313,9 +352,11 @@ defmodule Cascode.Session do
       said = for %{"entry" => %{"kind" => "settings", "settings" => set}} <- lines, do: set
 
       base = if env, do: Map.merge(settings, env.settings), else: settings
-      chosen = still(List.last(said) || %{}, env)
+      chosen = still(List.last(said) || opts[:chosen] || %{}, env)
 
       s = %{
+        start: start,
+        owner: owner,
         environment: env,
         loop: loop,
         # System 2 as the description has it
@@ -413,8 +454,10 @@ defmodule Cascode.Session do
 
   defp set(Cascode.Tier.RuleMatch, _, %{settings: %{"rules" => rules}}), do: rules
   # from what it was at the start, so that what is taken back is gone
-  defp set(Cascode.Tier.System2, _, %{agent: agent, chosen: chosen}) when agent != nil,
-    do: Environment.Agent.put(agent, chosen["agent"])
+  defp set(Cascode.Tier.System2, state, %{agent: agent, chosen: chosen}) do
+    state = if agent, do: Environment.Agent.put(agent, chosen["agent"]), else: state
+    %{state | choice: chosen["model"]}
+  end
 
   defp set(_, state, _), do: state
 
@@ -585,6 +628,18 @@ defmodule Cascode.Session do
     {:reply, :ok, tell(%{s | turns: kept, waiting: waiting, label: :private}, :new)}
   end
 
+  # what another session like it is started with, with what was set since
+  def handle_call(:start, _from, %{owner: nil} = s),
+    do: {:reply, {:ok, s.start |> Keyword.delete(:name) |> Keyword.put(:chosen, s.chosen)}, s}
+
+  def handle_call(:start, _from, s), do: {:reply, {:error, "this is off the record already"}, s}
+  def handle_call(:off_record?, _from, s), do: {:reply, s.owner != nil, s}
+
+  def handle_call(:system2, _from, s) do
+    opts = Enum.find_value(s.loop.tiers, fn {m, state} -> m == Cascode.Tier.System2 && state end)
+    {:reply, {opts, Recipes.private?(message_input(s, ""), s.unmarked)}, s}
+  end
+
   def handle_call(:label, _from, s), do: {:reply, s.label, s}
 
   def handle_call(:marking, _from, s), do: {:reply, if(s.labels, do: s.label), s}
@@ -730,6 +785,8 @@ defmodule Cascode.Session do
     s = s |> at_work(&Turn.fail(&1, "the loop crashed")) |> Map.put(:work, nil)
     {:noreply, next(%{s | events: Map.delete(s.events, work.id)})}
   end
+
+  def handle_info({:DOWN, ref, _, _, _}, %{owner: ref} = s), do: {:stop, :normal, s}
 
   def handle_info({:DOWN, ref, _, _, _}, s) do
     case Enum.find(s.asking, fn {_, a} -> a.ref == ref end) do

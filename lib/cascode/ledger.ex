@@ -13,6 +13,9 @@ defmodule Cascode.Ledger do
   torn last line (a crash in the middle of a write) was never acknowledged and is cut off. A broken chain anywhere
   else refuses to open, since appending to it would hide the break.
 
+  `open(:memory)` is a ledger without a file: the same, but its lines are in its process only and are gone with it.
+  Its `path` is then `{:memory, pid}`, which `read/1` and `verify/1` take as well.
+
   An open ledger is a process, the file's one writer, so any process may append to it, look up an entry (`fetch/2`) or
   follow what is written (`follow/1`), also while a decision is being made. It ends with the process that opened it.
   """
@@ -25,13 +28,17 @@ defmodule Cascode.Ledger do
   @enforce_keys [:path, :pid]
   defstruct [:path, :pid]
 
-  @type t :: %__MODULE__{path: Path.t(), pid: pid}
+  @type t :: %__MODULE__{path: Path.t() | {:memory, pid}, pid: pid}
 
   @doc """
   Opens a ledger file for appending, creating it if needed: cuts a torn last line, verifies the chain and carries
   on from the last line. A file that is open already is `{:error, :already_open}`.
   """
-  @spec open(Path.t()) :: {:ok, t} | {:error, term}
+  @spec open(Path.t() | :memory) :: {:ok, t} | {:error, term}
+  def open(:memory) do
+    with {:ok, pid} <- GenServer.start_link(__MODULE__, :memory), do: {:ok, %__MODULE__{path: {:memory, pid}, pid: pid}}
+  end
+
   def open(path) do
     with {:ok, pid} <- GenServer.start_link(__MODULE__, path), do: {:ok, %__MODULE__{path: path, pid: pid}}
   end
@@ -75,6 +82,11 @@ defmodule Cascode.Ledger do
   ## The process
 
   @impl true
+  def init(:memory) do
+    Process.flag(:trap_exit, true)
+    {:ok, new(%{})}
+  end
+
   def init(path) do
     # so that it ends with its owner, however that ends
     Process.flag(:trap_exit, true)
@@ -85,10 +97,15 @@ defmodule Cascode.Ledger do
       lines = read_lines(path)
 
       with {:ok, seq} <- check_chain(lines), {:ok, io} <- :file.open(path, [:read, :append, :binary, :raw]) do
-        s = %{io: io, seq: seq, prev: @genesis, at: 0, lines: %{}, ends: %{}, stopped: MapSet.new(), followers: %{}}
+        s = new(%{io: io, seq: seq})
         {:ok, path |> sizes() |> Enum.zip(lines) |> Enum.reduce(s, fn {size, line}, s -> keep(s, line, size) end)}
       end
     end
+  end
+
+  defp new(more) do
+    empty = %{io: nil, seq: 0, prev: @genesis, at: 0, lines: %{}, ends: %{}, stopped: MapSet.new(), followers: %{}}
+    Map.merge(empty, more)
   end
 
   defp claim(name) do
@@ -117,11 +134,13 @@ defmodule Cascode.Ledger do
 
     line = Map.put(line, "hash", hash(line))
     data = Cascode.JSON.encode!(line) <> "\n"
-    :ok = :file.write(s.io, data)
-    :ok = :file.datasync(s.io)
+    if s.io, do: :ok = write(s.io, data)
     for {_, pid} <- s.followers, do: send(pid, {__MODULE__, line})
-    {:reply, s.seq + 1, keep(%{s | seq: s.seq + 1}, line, byte_size(data))}
+    {:reply, s.seq + 1, keep(%{s | seq: s.seq + 1}, line, if(s.io, do: byte_size(data), else: data))}
   end
+
+  def handle_call(:lines, _from, s),
+    do: {:reply, for(seq <- 1..s.seq//1, do: line(s, seq)), s}
 
   def handle_call({:fetch, seq}, _from, s), do: {:reply, entry(s, seq), s}
   def handle_call({:line, seq}, _from, s), do: {:reply, line(s, seq), s}
@@ -141,10 +160,16 @@ defmodule Cascode.Ledger do
   def format_status(status),
     do: Map.new(status, fn {k, v} -> {k, if(k in [:state, :message, :log], do: :left_out, else: v)} end)
 
-  # where each line is in the file, so that none is kept in memory
-  defp keep(s, line, size) do
-    s = %{s | lines: Map.put(s.lines, line["seq"], {s.at, size}), at: s.at + size, prev: line["hash"]}
+  defp write(io, data), do: with(:ok <- :file.write(io, data), do: :file.datasync(io))
 
+  # where each line is in the file, so that none is kept in memory; without a file, the line
+  defp keep(s, line, data) when is_binary(data),
+    do: note(%{s | lines: Map.put(s.lines, line["seq"], data), prev: line["hash"]}, line)
+
+  defp keep(s, line, size),
+    do: note(%{s | lines: Map.put(s.lines, line["seq"], {s.at, size}), at: s.at + size, prev: line["hash"]}, line)
+
+  defp note(s, line) do
     case line["entry"] do
       %{"kind" => "run_end", "run" => run} ->
         put_in(s.ends[run], line["seq"])
@@ -163,9 +188,16 @@ defmodule Cascode.Ledger do
   defp entry(s, seq), do: with(%{} = line <- line(s, seq), do: line["entry"])
 
   defp line(s, seq) do
-    with {at, size} <- s.lines[seq] do
-      {:ok, data} = :file.pread(s.io, at, size)
-      Cascode.JSON.decode!(data)
+    case s.lines[seq] do
+      nil ->
+        nil
+
+      {at, size} ->
+        {:ok, data} = :file.pread(s.io, at, size)
+        Cascode.JSON.decode!(data)
+
+      data ->
+        Cascode.JSON.decode!(data)
     end
   end
 
@@ -177,12 +209,14 @@ defmodule Cascode.Ledger do
   end
 
   @doc "Every line of a ledger file, oldest first (keys as strings)."
-  @spec read(Path.t()) :: [map]
+  @spec read(Path.t() | :memory | {:memory, pid}) :: [map]
+  def read(:memory), do: []
+  def read({:memory, pid}), do: GenServer.call(pid, :lines, :infinity)
   def read(path), do: read_lines(path)
 
   @doc "Checks a ledger file's chain: `{:ok, number_of_lines}` or `{:error, {:broken_at, seq}}`."
-  @spec verify(Path.t()) :: {:ok, non_neg_integer} | {:error, {:broken_at, term}}
-  def verify(path), do: path |> read_lines() |> check_chain()
+  @spec verify(Path.t() | {:memory, pid}) :: {:ok, non_neg_integer} | {:error, {:broken_at, term}}
+  def verify(path), do: path |> read() |> check_chain()
 
   @doc "A line's hash: SHA-256 (hex) of its canonical JSON without the `\"hash\"` key."
   def hash(line),

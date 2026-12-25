@@ -58,6 +58,8 @@ defmodule Cascode.Tier.System2 do
 
   - `:class`, when the input names none, or `:model`, when there is no class; and `:request` (fields set on every chat
     request, such as `%{"temperature" => 0.6}`);
+  - `:choice`, a model that a person chose (a session's setting `"model"`): it takes the place of the model or the recipe's for each task
+    that may go to it, so a private task keeps to a local one. A sub-agent with a model or a class of its own keeps that;
   - `:tools`, the names of the tools it gets, of those there are (default all);
   - `:open` (default `[]`): which of `:workspace` and `:recall` hold nothing private, so that a task that is not
     private may read them;
