@@ -59,6 +59,7 @@ defmodule Cascode.System2.Run do
     remind: nil,
     remind_open: nil,
     now: nil,
+    today: false,
     note: nil,
     delegates: %{},
     catalog: [],
@@ -108,6 +109,7 @@ defmodule Cascode.System2.Run do
     opts.unmarked in [:private, :open] || raise ArgumentError, ":unmarked is :private or :open"
     opts.open -- [:workspace, :recall] == [] || raise ArgumentError, ":open takes :workspace and :recall"
     is_boolean(opts.labels) || raise ArgumentError, ":labels is true or false"
+    is_boolean(opts.today) || raise ArgumentError, ":today is true or false"
 
     if opts.labels and opts.unmarked != :private,
       do: raise(ArgumentError, "with :labels, what is not marked is private")
@@ -371,7 +373,7 @@ defmodule Cascode.System2.Run do
       cond do
         loop?(opts.backend) -> within(st, tools, run)
         st.remote -> elsewhere(told(st))
-        true -> outside(told(st), tools, run)
+        true -> outside(told(%{st | task: st.task <> today(st.opts)}), tools, run)
       end
     else
       {:refused, {:block, reason}} -> {{:error, "blocked: " <> reason}, st}
@@ -450,7 +452,7 @@ defmodule Cascode.System2.Run do
     {backend, backend_opts} = opts.backend
 
     apart(%{st | start: length(before.messages) + 1}, fn ask ->
-      task = st.task <> now(before.messages, tools, ask) <> remind(query, tools, ask)
+      task = st.task <> today(opts) <> now(before.messages, tools, ask) <> remind(query, tools, ask)
 
       run = %{
         task: task,
@@ -539,6 +541,14 @@ defmodule Cascode.System2.Run do
   end
 
   defp remind(_query, _tools, _ask), do: ""
+
+  # a model does not know what day it is. It goes after the task too, since it is another one tomorrow
+  defp today(%{today: true}) do
+    now = NaiveDateTime.local_now()
+    "\n\n[It is #{Calendar.strftime(now, "%A, %Y-%m-%d, %H:%M")}]"
+  end
+
+  defp today(_opts), do: ""
 
   # what is active now, in the same place and way: it changes from message to message, so it may not come before anything.
   # What the conversation has of it already is in the messages before this one

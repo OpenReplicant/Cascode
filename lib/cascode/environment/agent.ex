@@ -21,7 +21,7 @@ defmodule Cascode.Environment.Agent do
     "exchange_chars" => :exchange_chars
   }
   @shared ~w(options model prompt prompt_file thinking tools files memory skills context_chars) ++ Map.keys(@caps)
-  @top ~w(gateway key private_key local private recipes class profile servers agents ask exchanges)
+  @top ~w(gateway key private_key local private recipes class profile servers agents ask exchanges today)
   @helper ~w(about in_place remote)
 
   @live ~w(prompt thinking steps tokens time_ms result_chars)
@@ -83,6 +83,7 @@ defmodule Cascode.Environment.Agent do
           "#{at}gateway: an http:// address that ends in /v1"
         ),
         need(l["private"] in [nil, true, false], "#{at}private: true or false"),
+        need(l["today"] in [nil, true, false], "#{at}today: true or false"),
         need(l["key"] == nil or l["private_key"] != nil, "#{at}private_key: beside a key, the one for private tasks"),
         need(l["local"] == nil or texts?(l["local"]), "#{at}local: a list of providers, such as [\"local-llm\"]"),
         need(l["exchanges"] == nil or whole?(l["exchanges"]), "#{at}exchanges: a whole number above 0"),
@@ -375,7 +376,9 @@ defmodule Cascode.Environment.Agent do
          [description: a["about"]] |> Keyword.merge(own(a, l, dir, opts)) |> Keyword.merge(in_place ++ (backend || []))}
       end
 
-    own = own(l, l, dir, opts) |> Keyword.merge(top ++ keys ++ recipes)
+    # told unless the file or the program says otherwise
+    today = if is_boolean(l["today"]), do: [today: l["today"]], else: []
+    own = [today: true] |> Keyword.merge(own(l, l, dir, opts)) |> Keyword.merge(top ++ keys ++ recipes ++ today)
     # those that the program gave stay
     if helpers == %{}, do: own, else: Keyword.update(own, :delegates, helpers, &Map.merge(&1, helpers))
   end

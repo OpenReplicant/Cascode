@@ -198,6 +198,7 @@ The level `model` is a language model with what it needs to work: words to go by
 | `memory` | a [Graphboard](https://github.com/OpenReplicant/Graphboard): `url`, `key`, `board`, `boards` to look in, `name`; `recall` (10) and `remind` (4), how many passages come when it asks and with each message, 0 for none; `note`, whether it may write; `keep`, whether what was said is kept, or `{"idle_ms", "said_chars", "person"}` |
 | `servers` | MCP servers and the tools taken from each. A tool has `about` and `input` (its JSON Schema), and `for`: `"private"` when it sends nothing outside this machine, `"open"` when it returns nothing private. Also `as` (the server's name for it), `always` (arguments it always gets), `example`, `sends` |
 | `agents` | its helpers, by name: see below |
+| `today` | whether the day and the time are told with each message, by this machine's clock (`true`) |
 | `exchanges` | how many earlier exchanges go with a message, at the least (6) |
 | `recipes`, `class`, `profile` | a table of models and caps by kind of task (`Cascode.System2.Recipes`), or its file |
 | `options` | a name that the program gave options of `Cascode.Tier.System2` under; what is written here goes over them |
@@ -218,6 +219,14 @@ and `:hooks` of `Cascode.Environment`. A tool that the agent is to have also nee
 {Cascode.Environment, from: "environments/disks.json",
  tools: [%{name: "tell", run: fn %{"text" => text} -> {:ok, MyApp.tell(text)} end}]}
 ```
+
+## A project manager
+
+[`project-manager.json`](../web/examples/environments/project-manager.json) has a person, a timer each morning and a Graphboard as its senses, and
+an agent with two of Graphboard's own tools. It says in the morning what is late, and proposes to-dos when a pull request or an issue
+changes; each waits for your yes on Graphboard's page. It needs a Graphboard with the actions of the to-do list turned on for its board (`docs/spec.md`
+there) and a key that may only read. Say in `project-manager.md` which projects there are, and in the file where the graph and the model are.
+It was tried on made-up projects with a local model of 35 billion parameters; a pull request that gave it an order was not obeyed, in one try.
 
 ## The pages
 

@@ -375,4 +375,14 @@ defmodule CascodeWeb.EnvironmentsTest do
                Environment.load(from: Path.expand("../examples/environments/#{name}.json", __DIR__))
     end
   end
+
+  test "the example of a project manager is a description that holds" do
+    for name <- ~w(PROJECTS_GRAPH_KEY PROJECTS_MODEL_KEY) do
+      System.put_env(name, "made-up")
+      on_exit(fn -> System.delete_env(name) end)
+    end
+
+    assert {:ok, env} = Cascode.Environment.load(from: "examples/environments/project-manager.json")
+    assert Enum.sort(Map.keys(env.senses)) == ~w(morning person projects)
+  end
 end
