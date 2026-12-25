@@ -188,14 +188,14 @@ defmodule Cascode.Operator.Check do
     loop.ledger.path |> Ledger.read() |> Enum.reduce(state, &line(&1["entry"], &1["seq"], &2))
   end
 
-  defp line(%{"kind" => "decision", "tried" => tried, "input" => input}, seq, s) do
+  defp line(%{"kind" => "decision", "tried" => tried, "input" => input} = d, seq, s) do
     waiting =
       for %{"asked" => asked} <- tried,
           %{"operator" => name, "said" => said, "by" => by} when said != nil <- asked,
           %{by: ^by} = op <- [s.operators[name]],
           chosen?(name, seq, op.check.share),
           into: s.waiting do
-        private = Recipes.private?(input, :private)
+        private = Recipes.private?(input, :private) or d["by"]["private"] == true
         {{seq, name}, %{decision: seq, operator: op, said: said, input: input, private: private, asked: false}}
       end
 

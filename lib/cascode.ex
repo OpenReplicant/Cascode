@@ -34,6 +34,8 @@ defmodule Cascode do
   - `check`, `stopped` and `resumed`: what a judge said later of an operator's answer, and that an operator may no longer
     say something, or may again (`Cascode.Operator.Check`);
   - `conversation` and `permission`: a conversation begins, and a person's word on a call (`Cascode.Session`);
+  - with System 2's `:labels`: `label` (a person marked the conversation), `private` (something private came into a run
+    that was not) and `sent` (what left this machine, `sent/1`);
   - `outcome`: `decision` (its seq) and `outcome`, what came of a decision, with the `source` that says so (a session writes
     one of its own for each: `Cascode.Session.Outcome`). No tier reads outcomes: reward, labels
     and expectations never reach a decision.
@@ -225,6 +227,27 @@ defmodule Cascode do
   def interrupt(pid) when is_pid(pid) do
     send(pid, {:cascode, :interrupt})
     :ok
+  end
+
+  @doc """
+  What left this machine, oldest first, from a ledger file (System 2's `:labels`): each `seq`, `at`, `to` (a sub-agent,
+  a tool, or `"system2"`), `model` (of a run), `brief` (the text, or a tool's arguments), `run`, and `read`, the tools
+  and what they were asked: of a run that went out, all it read; of a tool's call, what its run had read before it.
+  """
+  @spec sent(Path.t()) :: [map]
+  def sent(path) do
+    lines = Ledger.read(path)
+
+    for %{"seq" => seq, "at" => at, "entry" => %{"kind" => "sent", "run" => run} = e} <- lines do
+      read =
+        for %{"seq" => n, "entry" => %{"kind" => "step", "step" => step, "run" => ^run} = s} <- lines,
+            step in ["tool", "backend_tool"],
+            e["model"] != nil or n < seq,
+            do: %{"tool" => s["tool"], "arguments" => s["arguments"]}
+
+      about = %{"seq" => seq, "at" => at, "read" => read}
+      Map.merge(about, Map.take(e, ["to", "model", "brief", "run"]))
+    end
   end
 
   @doc "Closes the loop's ledger."

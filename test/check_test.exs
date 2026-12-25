@@ -180,6 +180,16 @@ defmodule Cascode.CheckTest do
              Operator.new!("q", contract(), run: run, by: "a", check: [share: 1, judge: [run: run, by: "b"]]).check
   end
 
+  test "a decision that private content came into is private for a judge, whatever its input said", %{tmp_dir: tmp} do
+    loop = open(tmp, filler(judge: [for: [:open]]))
+    say(loop, "right is answer", %{"private" => false})
+    [decision] = entries(loop, "decision")
+    {:ok, _, _} = Ledger.append(loop.ledger, Map.put(decision, "by", %{"private" => true}))
+
+    assert %{judged: 1, withheld: 1} = Check.run(loop)
+    assert [%{"private" => true}] = Check.waiting(loop)
+  end
+
   test "what the judge has no word on is asked once and then waits for a person", %{tmp_dir: tmp} do
     loop = open(tmp, filler(judge: [run: fn _ -> :not_sure end]))
     %{"seq" => seq} = say(loop, "right is answer")

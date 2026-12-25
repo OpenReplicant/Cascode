@@ -96,6 +96,34 @@ the model, the cost and the time of each run. **Privacy** is above all of that: 
 request is checked as it leaves, and goes with a second key that the gateway holds to local models too. A task that is
 not private gets no memory, workspace, tool or ledger entry that may hold private data.
 
+**Labels** (`labels: true` on System 2, off by default) let a local model hand public look-ups to a model outside while
+what is personal stays here. A program decides what is private, by where it came from; no model does. A conversation is
+private until a person marks it as project work, before its first message (`Cascode.Session.mark/1`). A source (the
+workspace, memory, a tool of the catalog, a sub-agent's report) is private unless it is said to be open (`:open`, or
+`for` with `:open`). As soon as something private comes into a marked conversation, an automatic memory reminder too, it
+is private until `new/1`, also after a restart. While it is private, a sub-agent or tool whose model or service is
+outside this machine is refused in plain words, and the model can use a local one. One that is called gets only its
+brief. What goes out is in the ledger first, and `Cascode.sent(path)` lists it: when, to whom, the exact brief, and what
+was read.
+
+```elixir
+{Cascode.Tier.System2,
+ gateway: gateway, api_key: key, private_key: local_key, model: "local-llm/qwen", local: ["local-llm"], labels: true,
+ workspace: "/home/me", recall: recall, remind: remind,          # private: not said to be open
+ delegates: %{
+   "reader" => [description: "reads my files", workspace: "/home/me", tools: ["read"]],
+   "look-up" => [description: "looks things up in the public project files; put nothing personal in the brief",
+                 model: "anthropic/claude-haiku-5-5", workspace: "/srv/public", open: [:workspace], tools: ["read"]]}}
+```
+
+A memory reminder returns the nearest passages, so with a private
+memory a project conversation usually turns private at its first message.
+
+It goes by what is configured: a folder or a memory said to be open is believed (and memory that keeps the conversations
+is not open), so are a provider named in `local` and a backend's `for`; skills and prompts go to whichever model has
+them; and what a person writes in a project conversation counts as open. The judges of `Cascode.Operator.Check`, the
+embedder of the nearest case and what a memory service calls by itself are not under it.
+
 **Hooks** (`Cascode.Hooks`) are the places where something else can watch the loop or say no: an input arriving, each
 tier, each run and sub-agent, each call to the model and to a tool, the decision. They have Claude Code's names where it
 has the same one, and fire whichever backend runs. `ModelText` has a reply's text while it is being written. A process that watches gets messages and can stop nothing; a function

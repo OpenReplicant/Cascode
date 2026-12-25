@@ -77,7 +77,8 @@ defmodule Cascode.System2.Recipes do
   def pick(opts, _class), do: {:ok, opts}
 
   @doc "Whether a run is held to local models: its task is private, or the profile in force is `local only`."
-  def confined?(opts), do: opts.private or (opts.recipes != nil and opts.profile == @local_only)
+  def confined?(opts),
+    do: opts.private or Map.get(opts, :keeps, false) or (opts.recipes != nil and opts.profile == @local_only)
 
   @doc "Why a chat request may not leave, or `nil`. It looks at every model the gateway could take from the request."
   def refuse(request, opts) do
@@ -85,7 +86,13 @@ defmodule Cascode.System2.Recipes do
     outside = Enum.reject([request["model"] | others], &local?(&1, opts.local))
 
     if confined?(opts) and outside != [] do
-      who = if opts.private, do: "a private task", else: "the profile #{@local_only}"
+      who =
+        cond do
+          opts.private -> "a private task"
+          Map.get(opts, :keeps, false) -> "a run that may read private content"
+          true -> "the profile #{@local_only}"
+        end
+
       "#{who} may not use #{Enum.map_join(outside, ", ", &if(is_binary(&1), do: &1, else: inspect(&1)))}"
     end
   end
@@ -97,5 +104,6 @@ defmodule Cascode.System2.Recipes do
          else: (_ -> nil)
   end
 
-  defp local?(model, local), do: is_binary(model) and hd(String.split(model, "/")) in local
+  @doc "Whether a model is of a local provider."
+  def local?(model, local), do: is_binary(model) and hd(String.split(model, "/")) in local
 end

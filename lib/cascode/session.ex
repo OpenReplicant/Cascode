@@ -28,6 +28,10 @@ defmodule Cascode.Session do
   place of one from the same source, of the same type and subject, that has not been started; the ledger says so
   (`dropped`). A decision that crashes is a turn without an answer, and the session goes on.
 
+  **The label.** With System 2's `:labels`, a conversation is private until a person marks it as project work
+  (`mark/1`), which only an empty one may be. It is private again from the moment something private comes into it, and
+  stays so until `new/1`. No tool and no event marks it.
+
   **Cutting in** is a setting (`settings/1`, `configure/2`; in the ledger as `settings`, so a person's choice holds over
   `:settings` after a restart):
 
@@ -119,6 +123,15 @@ defmodule Cascode.Session do
 
   @doc "Begins another conversation. The ledger keeps the one before."
   def new(session), do: GenServer.call(session, :new)
+
+  @doc """
+  Marks the conversation as project work (`:open`): what a person calls, never a model. `{:error, :private}` once it holds
+  a message, since that one was private; `{:error, :no_labels}` when System 2 has no `:labels`.
+  """
+  def mark(session), do: GenServer.call(session, :mark)
+
+  @doc "The conversation's label, `:private` or `:open`."
+  def label(session), do: GenServer.call(session, :label)
 
   @doc "A person's word on the waiting call `id`. `{:error, :not_waiting}` when none waits under that number."
   def answer(session, id, yes?, note \\ nil), do: GenServer.call(session, {:answer, id, yes?, note})
@@ -246,6 +259,8 @@ defmodule Cascode.Session do
         lit: if(now, do: []),
         # how System 2 takes an input that does not say whether it is private
         unmarked: Enum.find_value(tiers, :private, fn {m, o} -> m == Cascode.Tier.System2 && o[:unmarked] end),
+        labels: Enum.any?(tiers, fn {m, o} -> m == Cascode.Tier.System2 && o[:labels] == true end),
+        label: restore_label(lines),
         opts: Keyword.take(opts, [:now]),
         turns: turns,
         next: first + length(turns),
@@ -281,6 +296,16 @@ defmodule Cascode.Session do
     else
       {:error, reason} -> {:stop, reason}
     end
+  end
+
+  # open when this conversation was marked and nothing private came in since, as far as the ledger says
+  defp restore_label(lines) do
+    Enum.reduce(lines, :private, fn
+      %{"entry" => %{"kind" => "conversation"}}, _ -> :private
+      %{"entry" => %{"kind" => "label", "label" => "open"}}, _ -> :open
+      %{"entry" => %{"kind" => "private"}}, _ -> :private
+      _, label -> label
+    end)
   end
 
   defp start_now(nil), do: {:ok, nil}
@@ -377,7 +402,26 @@ defmodule Cascode.Session do
     {forgot, waiting} = Enum.split_with(s.waiting, fn {id, _} -> id in gone end)
     for {_, from} <- forgot, do: GenServer.reply(from, nil)
     s = if s.work && s.work.id in gone, do: stop_work(s, false, "conversation"), else: s
-    {:reply, :ok, tell(%{s | turns: kept, waiting: waiting}, :new)}
+    {:reply, :ok, tell(%{s | turns: kept, waiting: waiting, label: :private}, :new)}
+  end
+
+  def handle_call(:label, _from, s), do: {:reply, s.label, s}
+
+  def handle_call(:mark, _from, s) do
+    cond do
+      not s.labels ->
+        {:reply, {:error, :no_labels}, s}
+
+      s.label == :open ->
+        {:reply, :ok, s}
+
+      Enum.any?(s.turns, &Turn.person?/1) ->
+        {:reply, {:error, :private}, s}
+
+      true ->
+        {:ok, _, _} = Ledger.append(s.loop.ledger, %{"kind" => "label", "label" => "open"})
+        {:reply, :ok, %{s | label: :open}}
+    end
   end
 
   def handle_call({:rate, id, good?, note}, _from, s) do
@@ -447,6 +491,9 @@ defmodule Cascode.Session do
     {:noreply, if(turn, do: put(s, turn.id, &Turn.see(&1, line)), else: s)}
   end
 
+  # something private came in, in the middle of a run: the conversation is private from here on
+  def handle_info({Ledger, %{"entry" => %{"kind" => "private"}}}, s), do: {:noreply, %{s | label: :private}}
+
   # a decision is about its event's turn, in whichever lane it was made
   def handle_info({Ledger, %{"entry" => %{"kind" => "decision", "event" => seq}} = line}, s) when is_integer(seq) do
     case Enum.find(s.turns, &(&1.event == seq and &1.state == :working)) do
@@ -485,6 +532,7 @@ defmodule Cascode.Session do
   def handle_info({ref, decision}, %{work: %{ref: ref} = work} = s) do
     Process.demonitor(ref, [:flush])
     came(s, decision, work)
+    s = if decision["by"]["private"], do: %{s | label: :private}, else: s
     s = %{s | work: nil}
     # a stop may come when the work is done and only its result is on its way: that is not done twice
     again? = work.again and decision["by"]["reason"] == "interrupted" and find(s, work.id) != nil
@@ -566,7 +614,7 @@ defmodule Cascode.Session do
       turn ->
         e = s.events[turn.id]
         s = put(s, turn.id, &%{&1 | state: :working, doing: "looking at it"})
-        input = Map.merge(s.input, Event.input(e.event))
+        input = event_input(s, e.event)
         now = {s.now, s.unmarked}
         task = Task.async(fn -> Cascode.decide(quick, input, event: e.seq, pass: lanes.pass, lit: lit(now, input)) end)
         %{s | quick: %{id: turn.id, ref: task.ref, pid: task.pid}}
@@ -664,6 +712,8 @@ defmodule Cascode.Session do
     s = put(s, turn.id, &%{&1 | state: :working, doing: "reading your message"})
     earlier = Enum.map(said, &find(s, &1))
     input = Map.put(s.input, "text", turn.text)
+    # with labels, a message has the conversation's, whatever `:input` says
+    input = if s.labels, do: Map.put(input, "private", s.label != :open), else: input
 
     input =
       if earlier == [],
@@ -676,12 +726,18 @@ defmodule Cascode.Session do
   defp event_work(s, turn) do
     e = s.events[turn.id]
     s = put(s, turn.id, &%{&1 | state: :working, doing: "thinking about it"})
-    input = Map.merge(s.input, Event.input(e.event))
+    input = event_input(s, e.event)
 
     if e.tried && s.lanes.slow,
       do: work(s, turn.id, s.lanes.slow, input, event: e.seq, tried: e.tried),
       else: work(s, turn.id, s.loop, input, event: e.seq)
   end
+
+  # with labels, an event cannot mark itself: its source may be a model, or what one wrote
+  defp event_input(%{labels: true} = s, event),
+    do: Map.merge(s.input, Map.delete(Event.input(event), "private"))
+
+  defp event_input(s, event), do: Map.merge(s.input, Event.input(event))
 
   defp work(s, id, loop, input, opts) do
     now = {s.now, s.unmarked}

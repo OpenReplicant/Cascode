@@ -20,6 +20,8 @@ defmodule Cascode.System2.Run do
     arguments and the full result) `"backend_tool"` (a
     tool of the backend's own, and its result) and `"changes"` (what an agent elsewhere changed, as patches);
   - `gap`: what `file_gap` filed;
+  - with `:labels`: `private`, that private content came into a run that was not private (`from`: by which tool or
+    sub-agent), and `sent`, what left this machine (`to`, `brief`), see `Cascode.sent/1`;
   - `blocked`: what a hook refused, and why (`Cascode.Hooks`);
   - `run_end`: why it ended, with its steps, tokens, milliseconds and, when the model has a price, dollars; from the loop
     in Elixir also the `messages` of the exchange, as the model had them.
@@ -62,6 +64,7 @@ defmodule Cascode.System2.Run do
     denied: [".env", ".git", ".ssh"],
     outcomes: false,
     in_place: false,
+    labels: false,
     result_chars: 8000,
     remind_chars: nil,
     exchange_chars: 3_000,
@@ -102,6 +105,10 @@ defmodule Cascode.System2.Run do
     if opts.model == nil and recipes == nil, do: raise(ArgumentError, "System 2 needs :model or :recipes")
     opts.unmarked in [:private, :open] || raise ArgumentError, ":unmarked is :private or :open"
     opts.open -- [:workspace, :recall] == [] || raise ArgumentError, ":open takes :workspace and :recall"
+    is_boolean(opts.labels) || raise ArgumentError, ":labels is true or false"
+
+    if opts.labels and opts.unmarked != :private,
+      do: raise(ArgumentError, "with :labels, what is not marked is private")
 
     if opts.api_key != nil and opts.private_key == nil do
       raise ArgumentError, "System 2 needs :private_key beside :api_key: one the gateway holds to local models"
@@ -182,6 +189,7 @@ defmodule Cascode.System2.Run do
       :local,
       :recipes,
       :profile,
+      :labels,
       :ledger_path,
       :folder,
       :hooks
@@ -203,6 +211,23 @@ defmodule Cascode.System2.Run do
   @doc "The options for one task: its label, then the recipe for its class. `{:error, reason}` when there is none."
   def for_task(opts, private, class), do: Recipes.pick(%{opts | private: private}, class || opts.class)
 
+  # whether what a run is given leaves this machine: a backend that says what it is for (`:for`, as Claude Code, which
+  # is for open tasks unless told otherwise) is taken at its word, any other is where its model is
+  defp outside?(%{backend: {backend, own}} = opts) do
+    case own[:for] || (backend == Cascode.System2.ClaudeCode && [:open]) do
+      tasks when is_list(tasks) ->
+        :private not in tasks
+
+      _ ->
+        models = [opts.request["model"] || opts.model | List.wrap(opts.request["fallbacks"])]
+        not Enum.all?(models, &Recipes.local?(&1, opts.local))
+    end
+  end
+
+  # an agent with tools of its own, which the run does not see: unless it is for open tasks only, what it reports may be
+  # from anything
+  defp own_tools?(%{backend: {backend, own}}), do: backend != Loop and own[:for] != [:open]
+
   @doc """
   Runs `task` and returns `{:ok, text, run}` with the backend's last words, or `{:error, reason, run}`; `run` is the
   ledger entry the steps name. `about` is merged into the `run` entry; its `"start"` (`%{"agent" => name}`, with
@@ -212,6 +237,10 @@ defmodule Cascode.System2.Run do
   """
   def run(task, opts, about, record, before \\ %{messages: []}) do
     {backend, _} = opts.backend
+    # with `:labels`, Cascode's own loop on a local model may read what is private in a run that is not: it is held to
+    # local models from the start, and is private from the moment something private comes in
+    keeps = opts.labels and backend == Loop and not outside?(opts) and not Map.get(opts, :reports_out, false)
+    opts = Map.put(opts, :keeps, keeps)
     caps = %{"steps" => opts.steps, "tokens" => opts.tokens, "ms" => opts.time}
     entry = %{"kind" => "run", "task" => task, "backend" => inspect(backend), "model" => opts.model, "caps" => caps}
     entry = Map.put(entry, "private", opts.private)
@@ -236,7 +265,8 @@ defmodule Cascode.System2.Run do
       cwd: cwd,
       deadline: started + opts.time,
       query: asked(about["input"], task),
-      start: about["start"]
+      start: about["start"],
+      agent: about["agent"]
     }
 
     {result, st} =
@@ -261,7 +291,7 @@ defmodule Cascode.System2.Run do
     }
 
     record.(if(status == :ok and entry["parent"] == nil, do: Map.merge(ended, exchange(st, said)), else: ended))
-    Hooks.tell(opts.hooks, ends, Map.put(ended, "private", opts.private))
+    Hooks.tell(opts.hooks, ends, Map.put(ended, "private", st.opts.private))
     {status, said, id}
   end
 
@@ -290,6 +320,7 @@ defmodule Cascode.System2.Run do
     st = %{
       acp: nil,
       run: run.id,
+      agent: run.agent,
       record: fn
         %{"kind" => "run"} = entry -> record.(entry)
         entry -> record.(Map.merge(%{"kind" => "step", "run" => run.id}, entry))
@@ -321,6 +352,8 @@ defmodule Cascode.System2.Run do
     }
 
     with {:refused, :ok} <- {:refused, refused}, {nil, st} <- first(run.start, st, tools, run) do
+      sent(st)
+
       cond do
         loop?(opts.backend) -> within(st, tools, run)
         st.remote -> elsewhere(told(st))
@@ -329,6 +362,14 @@ defmodule Cascode.System2.Run do
     else
       {:refused, {:block, reason}} -> {{:error, "blocked: " <> reason}, st}
       {result, st} -> {result, st}
+    end
+  end
+
+  # what a run outside this machine is about to be given, for the ledger
+  defp sent(%{opts: opts} = st) do
+    if opts.labels and outside?(opts) and not Recipes.confined?(opts) do
+      to = st.agent || "system2"
+      st.record.(%{"kind" => "sent", "run" => st.run, "to" => to, "model" => opts.model, "brief" => told(st).task})
     end
   end
 
@@ -683,7 +724,10 @@ defmodule Cascode.System2.Run do
       :remind_chars,
       :find,
       :ledger_path,
-      :hooks
+      :hooks,
+      :labels,
+      :open,
+      :no_ledger
     ])
     |> Map.put(:run, id)
     |> Map.merge(sources(opts))
@@ -693,6 +737,11 @@ defmodule Cascode.System2.Run do
   # A task that is not private may go to a model outside, so it gets nothing that may hold private data: no memory and
   # no workspace unless they are said to be open, and only the catalog's tools that are for open tasks. A private one
   # gets only the tools that are for private tasks; `beside/2` has seen to it that none there can send what it should not.
+  # With `:labels`, a run that may read what is private has all of it, and so has one that is private: what a tool would
+  # send outside is refused when it is called (`Cascode.System2.Tools`).
+  defp sources(%{labels: true, private: private, keeps: keeps} = opts) when private or keeps,
+    do: %{catalog: opts.catalog}
+
   defp sources(%{private: true} = opts), do: %{catalog: Enum.filter(opts.catalog, &(:private in &1.for))}
 
   defp sources(opts) do
@@ -707,17 +756,64 @@ defmodule Cascode.System2.Run do
   # a sub-agent is a run of its own, recorded through the run that started it; it has no sub-agents unless given some
   defp delegate(opts, id, name, delegate_opts, brief, ask) do
     record = fn entry -> elem(ask.({:record, entry}), 1) end
-    before = if delegate_opts[:in_place], do: ask.({:conversation, name, brief}), else: %{messages: []}
-    about = %{"agent" => name, "parent" => id}
-    about = if delegate_opts[:in_place], do: Map.put(about, "in_place", true), else: about
+    # with `:labels` a run may have become private since it began
+    private = if opts.labels, do: ask.({:label}), else: opts.private
+    own = opts |> for_delegate(delegate_opts) |> options!([delegate_opts[:class]])
 
-    with {:ok, opts} <-
-           opts |> for_delegate(delegate_opts) |> options!([delegate_opts[:class]]) |> for_task(opts.private, nil),
-         {:ok, text, run} <- run(brief, opts, about, record, before) do
-      {:ok, "Report from #{name} (run #{run}):\n#{text}"}
+    with {:ok, child} <- labelled(opts, own, private, name, delegate_opts) do
+      before = if delegate_opts[:in_place], do: ask.({:conversation, name, brief}), else: %{messages: []}
+      about = %{"agent" => name, "parent" => id}
+      about = if delegate_opts[:in_place], do: Map.put(about, "in_place", true), else: about
+      result = run(brief, child, about, record, before)
+      # one that was private from the start, in a run that was not, brings that with its report
+      if child.private and not private, do: ask.({:private, name})
+
+      case result do
+        {:ok, text, run} -> {:ok, "Report from #{name} (run #{run}):\n#{text}"}
+        {:error, reason, run} -> {:error, "#{name} did not finish (run #{run}): #{reason}"}
+      end
     else
-      {:error, reason, run} -> {:error, "#{name} did not finish (run #{run}): #{reason}"}
+      {:refused, why} -> {:error, "#{name} was refused: #{why} Use a tool or sub-agent on this machine instead."}
       {:error, reason} -> {:error, "#{name} did not start: #{reason}"}
+    end
+  end
+
+  # The sub-agent's options with its label and recipe. With `:labels`, one that is outside this machine is for a run that
+  # is not private, gets only its brief, and brings nothing private back to a run that is outside itself
+  defp labelled(%{labels: false}, own, private, _name, _delegate_opts), do: for_task(own, private, nil)
+
+  defp labelled(opts, own, private, _name, delegate_opts) do
+    # as it would run now; one with no recipe for a private task is judged by the one it has for an open one
+    picked = for_task(own, private, nil)
+
+    case with({:error, _} <- picked, do: for_task(own, false, nil)) do
+      {:error, _} ->
+        picked
+
+      {:ok, child} ->
+        outside = outside?(child) or Enum.any?(child.catalog, &Tools.outward?/1)
+        brings = own_tools?(child)
+
+        cond do
+          outside and private ->
+            {:refused,
+             "this conversation is private, and it runs outside this machine or sends what it is given there."}
+
+          outside and delegate_opts[:in_place] ->
+            {:refused, "it would work in this conversation and see it, and it runs outside this machine."}
+
+          outside and brings ->
+            {:refused, "it has tools of its own that may read private content, and its model is outside this machine."}
+
+          brings and outside?(opts) ->
+            {:refused, "what it reports may be private, and you run outside this machine."}
+
+          true ->
+            with {:ok, child} <- picked do
+              child = Map.merge(child, %{private: private or brings, reports_out: outside?(opts), no_ledger: outside})
+              {:ok, child}
+            end
+        end
     end
   end
 
@@ -1018,6 +1114,14 @@ defmodule Cascode.System2.Run do
     end
   end
 
+  defp answer_ask({:label}, st), do: {st.opts.private, st}
+
+  # before what came from a private source goes to the model, the run is private, and the ledger says so
+  defp answer_ask({:private, from}, st) do
+    if not st.opts.private, do: st.record.(%{"kind" => "private", "run" => st.run, "from" => from})
+    {:ok, put_in(st.opts.private, true)}
+  end
+
   defp answer_ask({:reply, reply}, st) do
     st.record.(Map.merge(%{"step" => "model", "turn" => st.steps}, reply))
     cost = st.cost && st.cost + cost(reply, st.opts)
@@ -1036,6 +1140,10 @@ defmodule Cascode.System2.Run do
   end
 
   # a tool's own entry (a gap, a sub-agent's run) says its kind; any other is a step
+  # what a sub-agent read that is private comes to this run with its report
+  defp answer_ask({:record, %{"kind" => "private"} = entry}, st),
+    do: {{:ok, st.record.(entry)}, put_in(st.opts.private, true)}
+
   defp answer_ask({:record, entry}, st), do: {{:ok, st.record.(entry)}, stray(st, entry)}
 
   # loaded during turn n, for the calls that turn n + 1 makes
