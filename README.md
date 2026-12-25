@@ -20,7 +20,7 @@ You need Elixir 1.18 and Erlang/OTP 27. In a new project:
 mix new try_cascode && cd try_cascode
 ```
 
-In `mix.exs`, the library has no dependencies of its own:
+In `mix.exs` (the library itself has no dependencies):
 
 ```elixir
 defp deps do
@@ -77,7 +77,7 @@ so for a service that wants `https://`, run a gateway or proxy on your side.
 export CASCODE_GATEWAY=http://127.0.0.1:8080/v1   # your server's address, up to /v1
 export CASCODE_MODEL=my-model                     # the model's name there
 export CASCODE_API_KEY=                           # set it if the server asks for one
-mix run deps/cascode/examples/ask.exs "What is a ledger?"
+mix run deps/cascode/examples/ask.exs "Name three prime numbers."
 ```
 
 A task is private unless its input says `"private" => false`, and a private task goes only to the providers you name in
@@ -100,7 +100,7 @@ export PAGE_PASSWORD=$(openssl rand -hex 12); echo $PAGE_PASSWORD
 mix run deps/cascode_web/web/examples/page.exs
 ```
 
-Open <http://127.0.0.1:8110> and sign in with any name and that password. Without `CASCODE_MODEL` it answers only its
+The first time, Mix asks to install Hex and rebar. Then open <http://127.0.0.1:8110> and sign in with any name and that password. Without `CASCODE_MODEL` it answers only its
 one rule (ask about "opening hours"); with the settings above it asks your model.
 
 ## What is young

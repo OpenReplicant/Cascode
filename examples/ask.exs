@@ -3,7 +3,7 @@
 #     export CASCODE_GATEWAY=http://127.0.0.1:8080/v1   # the server's address, up to /v1
 #     export CASCODE_MODEL=my-model                     # the model's name, as the server knows it
 #     export CASCODE_API_KEY=...                        # only if the server asks for one
-#     mix run examples/ask.exs "What is a cascode?"
+#     mix run examples/ask.exs "Name three prime numbers."
 gateway = System.get_env("CASCODE_GATEWAY") || raise "set CASCODE_GATEWAY, such as http://127.0.0.1:8080/v1"
 model = System.get_env("CASCODE_MODEL") || raise "set CASCODE_MODEL to a model the gateway serves"
 
