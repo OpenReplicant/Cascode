@@ -180,16 +180,82 @@ defmodule CascodeWeb.WebTest do
     {:ok, _} = Session.configure(ctx.name, %{"interrupt" => [monitor | Session.settings(ctx.name)["interrupt"]]})
     start_web(ctx)
     view = open()
-    assert render(view) =~ "Interrupting"
-    view |> element("#settings form") |> render_change(%{"cut" => "after", "seconds" => "4", "messages" => "each"})
+    assert render(view) =~ "A message cuts in"
+    view |> element("#interrupting") |> render_change(%{"cut" => "after", "seconds" => "4", "messages" => "each"})
     person = %{"exact" => %{"source" => "person", "type" => "message"}}
 
     assert %{"messages" => "each", "interrupt" => [%{"filter" => ^person, "cut_in" => 4000}, ^monitor]} =
              Session.settings(ctx.name)
 
     assert render(view) =~ ~s(value="after" selected)
-    view |> element("#settings form") |> render_change(%{"cut" => "never", "messages" => "last"})
+    view |> element("#interrupting") |> render_change(%{"cut" => "never", "messages" => "last"})
     assert %{"interrupt" => [%{"cut_in" => "never"}, ^monitor]} = Session.settings(ctx.name)
+  end
+
+  # a model server that has two models and answers with the name of the one that was asked
+  defp gateway do
+    {_, port} =
+      Cascode.HTTP.serve(fn
+        %{method: "GET"}, socket ->
+          Cascode.HTTP.respond(socket, 200, [], ~s({"data":[{"id":"cloud/big"},{"id":"local/small"}]}))
+
+        request, socket ->
+          text = "from " <> JSON.decode!(request.body)["model"]
+          Cascode.HTTP.start(socket, 200, [{"content-type", "text/event-stream"}])
+          delta = %{"choices" => [%{"delta" => %{"content" => text}, "finish_reason" => "stop"}]}
+          Cascode.HTTP.chunk(socket, "data: #{JSON.encode!(delta)}\n\ndata: [DONE]\n\n")
+      end)
+
+    {Cascode.Tier.System2, gateway: "http://127.0.0.1:#{port}/v1", model: "local/q", local: ["local"], labels: true}
+  end
+
+  defp chosen(view), do: view |> element("#model select") |> render()
+
+  test "the model is chosen from those of the gateway, and one outside only for project work", ctx do
+    start_session(ctx, gateway())
+    start_web(ctx)
+    view = open()
+    view |> element("#settings summary") |> render_click()
+    shows(view, "local/small")
+    assert chosen(view) =~ ~r/value="cloud\/big"[^>]*disabled/
+    view |> element("#model") |> render_change(%{"model" => "local/small"})
+    say(view, "hello")
+    shows(view, "from local/small")
+    render_click(view, "new")
+    render_click(view, "mark")
+    render_async(view)
+    refute chosen(view) =~ ~r/value="cloud\/big"[^>]*disabled/
+    view |> element("#model") |> render_change(%{"model" => "cloud/big"})
+    say(view, "hello")
+    shows(view, "from cloud/big")
+    view |> element("#model") |> render_change(%{"model" => ""})
+    assert Session.settings(ctx.name)["model"] == nil
+  end
+
+  test "off the record there is another conversation, which is gone when one goes back", ctx do
+    start_session(ctx, gateway())
+    start_web(ctx)
+    view = open()
+    say(view, "for keeps")
+    shows(view, "from local/q")
+    before = File.read!(ctx.path)
+    refute render_click(view, "off the record") =~ "for keeps"
+    assert has_element?(view, "#off-record")
+    say(view, "between us")
+    shows(view, "from local/q")
+    assert render(view) =~ "between us"
+    refute has_element?(view, "button", "Good")
+    # another page has the conversation that is kept
+    refute render(open()) =~ "between us"
+    back = render_click(view, "back")
+    assert back =~ "for keeps" and not (back =~ "between us")
+    assert File.read!(ctx.path) == before
+  end
+
+  test "off the record needs a model", ctx do
+    start_session(ctx, says(&answer/1))
+    start_web(ctx)
+    assert ExUnit.CaptureLog.capture_log(fn -> assert render_click(open(), "off the record") =~ "no model" end)
   end
 
   test "a message that has no answer, and a stop", ctx do

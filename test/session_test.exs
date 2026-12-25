@@ -467,7 +467,7 @@ defmodule Cascode.SessionTest do
              })
 
     assert {:error, _} = Session.configure(session, %{"interrupt" => [%{"filter" => %{"near" => %{}}, "cut_in" => 0}]})
-    assert {:error, "settings are interrupt and messages"} = Session.configure(session, %{"other" => 1})
+    assert {:error, "settings are interrupt, messages and model"} = Session.configure(session, %{"other" => 1})
     never = [%{"filter" => %{"exact" => %{"source" => "person"}}, "cut_in" => "never"}]
     assert {:ok, %{"messages" => "each", "interrupt" => ^never}} = Session.configure(session, %{"interrupt" => never})
     stop_supervised!(session_id(session))
