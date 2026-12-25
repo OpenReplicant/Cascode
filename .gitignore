@@ -6,6 +6,7 @@ morphogen.local.yaml
 /web/_build/
 /web/deps/
 /web/tmp/
+/web/var/
 /var/
 erl_crash.dump
 *.ez

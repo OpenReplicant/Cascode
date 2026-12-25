@@ -1,6 +1,11 @@
 # The words of the System 1 skill standard (draft, 2026-12-24)
 
-For version 0.2 of [skill-standard.md](skill-standard.md). Each word is taken from a published standard, or marked as ours. Nothing in the code has changed yet.
+For version 0.2 of [skill-standard.md](skill-standard.md). Each word is taken from a published standard, or marked as ours.
+
+**What is implemented: version 0.1 only, under its own names.** Nothing here has been renamed or added in the code. The
+"Now called" column also has names from trial conversions of skills (such as `do`, `gives`, `limit`, `on_fail`) that
+[Cascode](../README.md) does not read.
+
 **A System 1 skill is a graph of steps.** A large model drafts it from SKILL.md, a person approves it, a program runs it, and each question in it is answered by
 the cheapest thing that has been shown to answer it well.
 
