@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- **Environments** (`Cascode.Environment`, [docs/environments.md](docs/environments.md)): what a loop senses, does and forgets
+  and which levels answer, described in one JSON file and checked at the start. Several run in one program.
+- **Two sources**: `Cascode.Source.Web` looks at an address now and then, `Cascode.Source.Files` follows a file or a folder.
+- **Actions**: a decision can call an address or a tool named in the description, at most once, after a person's yes when it says so;
+  what it did is an event in the ledger (`Cascode.Environment.Actions`).
+- `Cascode.Session`: an event that is too old is dropped, fields are left out or replaced by a digest before anything is written,
+  `preview/2` says what would be decided without doing it, `stats/1` counts, `reset/2` takes settings back. A turn also has
+  `at`, `action`, `tried` and `did`.
+- **Pages**: the list of environments, one environment with its events, a form to try one and its settings; the JSON API for each
+  environment under `/api/environments/NAME`. A page or an API of one session is as it was.
+- The page example starts two environments; its first page is their list.
+- `Cascode.HTTP` also speaks `https://`, for the sources and actions; the library now needs Erlang's `ssl`.
+
 ## 0.1.0
 
 The first tagged release of `cascode` (the library) and `cascode_web` (its pages).

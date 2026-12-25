@@ -1,7 +1,7 @@
 # cascode_web
 
 Pages for a `Cascode.Session`: the chat, a table of its decisions, and each run as a tree of steps, all updated as
-things happen. It also has a small JSON API for scripts. It is a library; nothing starts unless you start it. It needs no
+things happen; and for environments (`Cascode.Environment`) a list of them and a page on each. It also has a small JSON API for scripts. It is a library; nothing starts unless you start it. It needs no
 Node and no build step.
 
 When the session has a picture of now (`now:` among its options, `Cascode.Now`), a line above the chat lists what is active,
@@ -31,6 +31,18 @@ This gives `/assistant` (the chat), `/assistant/decisions`, `/assistant/runs/:ru
 the session's name, written out in the router (an atom or `{:via, Registry, {Reg, name}}`). The session may start later or
 be restarted; the pages say "not answering" and look again every 2 s. Other options: `:socket` (default `"/live"`) and
 `:on_mount`. The pages use no inline script or style, so a strict content security policy fits.
+
+## Environments
+
+```elixir
+cascode_environments "/environments", environments: ["assistant", "watch"]
+```
+
+in the same way gives the list of the environments at `/environments`, and for each `/environments/NAME` (its events as they come,
+a form to try one, what it senses and does, its settings), `/environments/NAME/chat` when a person is in it,
+`/environments/NAME/decisions` and `/environments/NAME/runs/:run`. A name stands for the session that `Cascode.Environment` starts;
+write `{name, session}` for one that has another. Whoever may open these pages may send events, say yes to an action and change the settings.
+[docs/environments.md](../docs/environments.md) says how an environment is described.
 
 ## Inside another page
 
@@ -66,6 +78,9 @@ children = [
 Supervisor.start_link(children, strategy: :one_for_one)
 ```
 
+With `environments: ["assistant", "watch"]` in place of `:session`, or beside it, the pages of those are at `/environments`; without a
+`:session` that is the first page. `/health` is then 200 while all of them are alive.
+
 `:password` is at least 12 bytes, or a function that returns it (called when it starts, so no child specification or crash
 report holds it). Any name signs in with it, by HTTP Basic. `GET /health` needs no sign-in: 200 while the session is
 alive, else 503. Only one runs per node. It sets Phoenix's JSON library and parameter filter when the host has not.
@@ -81,8 +96,13 @@ GET  /api/settings     POST /api/settings {"messages": "each"}   how it cuts in
 POST /api/interrupt {}     POST /api/new {}
 POST /api/rate {"id": 1, "good": true, "note": "ok"}     POST /api/answer {"id": 1, "yes": true}
 POST /api/outcome {"event": "a-1", "source": "monitor", "outcome": {"source": "env", "result": "good"}}   (or {"decision": 7, ...})
-GET  /api/view
+GET  /api/view     GET /api/stats
+POST /api/preview {"event": {...}}   what would be decided, and done, without doing it
+POST /api/reset {"names": ["rules"]}   takes settings back; without names all of them
 ```
+
+For an environment each of these is under `/api/environments/NAME`, such as `/api/environments/watch/event`. Only an event of a source
+from `post` is taken there; one that does not fit is 400 with the reason, and one of a source that is off is 409.
 
 An outcome's source `person` is a person's word, as `rate` is; `session` is the session's own and refused here.
 

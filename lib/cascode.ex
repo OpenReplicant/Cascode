@@ -33,6 +33,11 @@ defmodule Cascode do
   - `blocked`: the `event` at which a hook said no, and the `reason` (`Cascode.Hooks`);
   - `check`, `stopped` and `resumed`: what a judge said later of an operator's answer, and that an operator may no longer
     say something, or may again (`Cascode.Operator.Check`);
+  - `event`: an `event` as a session took it, before anything is decided; of an environment's own action also `after`, the
+    decision it came of, `chain`, how many actions led to it one after the other, and `noted`, why no level is asked about it;
+    `dropped`: an `event`, by its number, that is not decided, and `why`; `settings`: what a person set (`Cascode.Session`);
+  - `action`: something is about to be done `after` a decision, by its number; the event that says what came of it follows
+    (`Cascode.Environment.Actions`);
   - `conversation` and `permission`: a conversation begins, and a person's word on a call (`Cascode.Session`);
   - with System 2's `:labels`: `label` (a person marked the conversation), `private` (something private came into a run
     that was not) and `sent` (what left this machine, `sent/1`);
@@ -125,6 +130,44 @@ defmodule Cascode do
       decision = Map.put(entry, "seq", seq)
       Hooks.tell(loop.hooks, "PostDecision", decision)
       {decision, %{loop | ledger: ledger}}
+    end
+  end
+
+  @doc """
+  What the levels before System 2 would say to an input, each of them, also after one that answers; nothing is written and
+  nothing is done. As a decision's `"tried"`, with what in the level gave the answer as `"by"`. A level that writes to the
+  ledger as it decides, System 2 above all, is not asked: `"asked" => false`. No hook is told, so what a hook would refuse is
+  not known here. An operator of a skill, or an embedder, is asked, whatever that costs.
+  """
+  @spec preview(t, map) :: [map]
+  def preview(%__MODULE__{} = loop, input) when is_map(input) do
+    for {module, state} <- loop.tiers do
+      about = %{"tier" => Tier.name(module)}
+
+      answer =
+        cond do
+          # it only reads the ledger
+          module == Tier.Skills -> input |> module.decide(state, loop.ledger) |> elem(0)
+          function_exported?(module, :decide, 2) -> module.decide(input, state)
+          true -> nil
+        end
+
+      case answer do
+        nil ->
+          Map.put(about, "asked", false)
+
+        {:answer, action, confidence} ->
+          Map.merge(about, %{"action" => action, "confidence" => confidence})
+
+        {:answer, action, confidence, by} ->
+          Map.merge(about, %{"action" => action, "confidence" => confidence, "by" => by})
+
+        {:abstain, by} ->
+          Map.put(about, "by", by)
+
+        :abstain ->
+          about
+      end
     end
   end
 

@@ -1,6 +1,7 @@
 defmodule CascodeWeb.Feed do
   @moduledoc """
-  What the pages share: the session's turns kept in a socket's assigns (`session`, `turns`, `asking`, `now`, `up`). When the
+  What the pages share: the session's turns kept in a socket's assigns (`session`, `turns`, `asking`, `now`, `up`), and where the
+  other pages are (`base`, `chat`, `environment`, `environments`; nil for one that there is not). When the
   session is down, or goes down, it says so (`up` is false; nil until the page is connected) and looks again every 2 s; when it is back it subscribes again.
   """
   import Phoenix.Component, only: [assign: 2]
@@ -9,8 +10,39 @@ defmodule CascodeWeb.Feed do
 
   @retry 2_000
 
-  @doc "Starts from the session in the page's `session`; subscribes once the socket is connected."
-  def join(socket, %{"cascode" => %{"server" => server, "base" => base, "title" => title}}) do
+  @doc """
+  Starts from the session in the page's `session`, or the one of the environment that its address names; subscribes once the
+  socket is connected. `{:none, path}` when there is none, with where to go.
+  """
+  def join(socket, %{"env" => name}, %{"cascode" => %{"environments" => all, "base" => base}}) do
+    case List.keyfind(all, name, 0) do
+      nil ->
+        {:none, base}
+
+      {name, server} ->
+        own = "#{base}/#{name}"
+        env = known(server)
+        chat = if env && Cascode.Environment.person?(env), do: own <> "/chat"
+        socket = assign(socket, chat: chat, environment: own, environments: base, env: env)
+        start(socket, server, own, if(env, do: env.title, else: name))
+    end
+  end
+
+  def join(socket, _params, %{"cascode" => %{"server" => server, "base" => base, "title" => title}}) do
+    socket = assign(socket, chat: base && base <> "/", environment: nil, environments: nil, env: nil)
+    start(socket, server, base, title)
+  end
+
+  def join(_socket, _params, _session), do: {:none, "/"}
+
+  @doc "The environment of a session, or `nil` while it is not there."
+  def known(server) do
+    Session.environment(server)
+  catch
+    :exit, _ -> nil
+  end
+
+  defp start(socket, server, base, title) do
     socket = assign(socket, session: server, base: base, title: title, turns: [], asking: [], now: nil, up: nil)
     socket = assign(socket, pid: nil, ref: nil, retrying: false)
 
@@ -25,8 +57,6 @@ defmodule CascodeWeb.Feed do
       end
     end
   end
-
-  def join(_socket, _session), do: :none
 
   defp subscribe(socket) do
     case GenServer.whereis(socket.assigns.session) do

@@ -33,12 +33,27 @@ defmodule Cascode.Event do
     bad = for {name, _} <- event, not (is_binary(name) and name =~ @name), do: inspect(name)
 
     cond do
-      bad != [] -> {:error, "attribute names are lower-case letters and digits, not " <> Enum.join(bad, ", ")}
-      not text?(event["source"]) -> {:error, "source must be text"}
-      not text?(event["type"]) -> {:error, "type must be text"}
-      Map.get(event, "specversion", @spec_version) != @spec_version -> {:error, "specversion must be 1.0"}
-      not (is_nil(event["id"]) or text?(event["id"])) -> {:error, "id must be text"}
-      true -> {:ok, Map.merge(%{"specversion" => @spec_version, "id" => id(), "time" => now()}, event)}
+      # CloudEvents' form for bytes: the ledger keeps all it gets
+      is_map_key(event, "data_base64") ->
+        {:error, "data_base64: pictures, sound and files stay out. Send where it is and what was made of it"}
+
+      bad != [] ->
+        {:error, "attribute names are lower-case letters and digits, not " <> Enum.join(bad, ", ")}
+
+      not text?(event["source"]) ->
+        {:error, "source must be text"}
+
+      not text?(event["type"]) ->
+        {:error, "type must be text"}
+
+      Map.get(event, "specversion", @spec_version) != @spec_version ->
+        {:error, "specversion must be 1.0"}
+
+      not (is_nil(event["id"]) or text?(event["id"])) ->
+        {:error, "id must be text"}
+
+      true ->
+        {:ok, Map.merge(%{"specversion" => @spec_version, "id" => id(), "time" => now()}, event)}
     end
   end
 

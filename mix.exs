@@ -15,14 +15,18 @@ defmodule Cascode.MixProject do
       package: [
         licenses: ["MIT"],
         links: %{"GitHub" => "https://github.com/OpenReplicant/Cascode"},
-        files: ~w(lib priv examples docs/guide.md s1-specs/skill-standard.md mix.exs README.md CHANGELOG.md LICENSE)
+        files:
+          ~w(lib priv examples docs/guide.md docs/environments.md s1-specs/skill-standard.md mix.exs README.md CHANGELOG.md LICENSE)
       ],
-      docs: [main: "readme", extras: ["README.md", "docs/guide.md", "s1-specs/skill-standard.md", "CHANGELOG.md"]]
+      docs: [
+        main: "readme",
+        extras: ["README.md", "docs/guide.md", "docs/environments.md", "s1-specs/skill-standard.md", "CHANGELOG.md"]
+      ]
     ]
   end
 
   # a library: nothing starts on its own
-  def application, do: [extra_applications: [:logger, :crypto]]
+  def application, do: [extra_applications: [:logger, :crypto, :ssl]]
 
   defp elixirc_paths(:test), do: ["lib", "test/support"]
   defp elixirc_paths(_), do: ["lib"]
