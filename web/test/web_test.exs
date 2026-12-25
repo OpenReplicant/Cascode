@@ -238,6 +238,8 @@ defmodule CascodeWeb.WebTest do
     view = open()
     say(view, "for keeps")
     shows(view, "from local/q")
+    # the answer shows before the last line on it is written
+    assert Enum.any?(1..500, fn _ -> File.read!(ctx.path) =~ ~s("kind":"outcome") or (Process.sleep(10) && false) end)
     before = File.read!(ctx.path)
     refute render_click(view, "off the record") =~ "for keeps"
     assert has_element?(view, "#off-record")
@@ -250,6 +252,7 @@ defmodule CascodeWeb.WebTest do
     back = render_click(view, "back")
     assert back =~ "for keeps" and not (back =~ "between us")
     assert File.read!(ctx.path) == before
+    refute before =~ "between us"
   end
 
   test "off the record needs a model", ctx do
