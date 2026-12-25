@@ -76,8 +76,8 @@ defmodule CascodeWeb.MountTest do
     chat |> form("#say", text: "hello there") |> render_submit()
     [turn] = Cascode.Session.view(:host_session).turns
     Cascode.Session.await(:host_session, turn.id, 5_000)
-    html = render(page)
-    assert html =~ "hello there"
+    # the answer is there before the page has heard of it
+    html = shown(page, "hello there")
     assert [_] = Regex.scan(~r/<h1/, html)
     refute html =~ "data-phx-link"
     assert has_element?(chat, ~s(.cascode.inside a[href="http://127.0.0.1:1/decisions"][target=_blank]))
@@ -111,4 +111,14 @@ defmodule CascodeWeb.MountTest do
   end
 
   defp answer(%{"text" => text}), do: {:answer, text, 0.8, %{"model" => "m"}}
+
+  defp shown(page, words, tries \\ 100) do
+    html = render(page)
+
+    cond do
+      html =~ words -> html
+      tries == 0 -> flunk("not shown: #{words}")
+      true -> Process.sleep(20) && shown(page, words, tries - 1)
+    end
+  end
 end
