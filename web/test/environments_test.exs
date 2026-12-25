@@ -124,6 +124,8 @@ defmodule CascodeWeb.EnvironmentsTest do
     assert has_element?(view, ~s(#environment-desk h2 a[href="/environments/desk/chat"]))
     assert has_element?(view, ~s(#environment-watch h2 a[href="/environments/watch"]))
     assert has_element?(view, "#environment-watch .shares", "100%")
+    assert has_element?(view, ~s(#environment-watch a[href="/environments/watch"]), "Environment")
+    assert html =~ "what an assistant or watcher senses, may do, and who decides"
     refute html =~ ~r/ style=| on[a-z]+=/
 
     # one that is down is said to be, and the other goes on

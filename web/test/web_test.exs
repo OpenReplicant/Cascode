@@ -258,7 +258,9 @@ defmodule CascodeWeb.WebTest do
   test "off the record needs a model", ctx do
     start_session(ctx, says(&answer/1))
     start_web(ctx)
-    assert ExUnit.CaptureLog.capture_log(fn -> assert render_click(open(), "off the record") =~ "no model" end)
+    view = open()
+    refute has_element?(view, "button", "Off the record")
+    assert ExUnit.CaptureLog.capture_log(fn -> assert render_click(view, "off the record") =~ "no model" end)
   end
 
   test "a message that has no answer, and a stop", ctx do
@@ -279,12 +281,24 @@ defmodule CascodeWeb.WebTest do
     start_web(ctx)
     view = open()
     say(view, "nothing")
-    shows(view, "No answer:")
+    shows(view, "Nothing here knows this yet, and there is no model to ask.")
+    refute render(view) =~ "every tier abstained"
+    decisions = render(open("/decisions"))
+    assert decisions =~ "<th>Level</th>" and not (decisions =~ "Tier")
     say(view, "wait")
     assert_receive {:waiting, _}
     shows(view, "Sending cuts in")
     view |> element("#stop") |> render_click()
     shows(view, "Interrupted.")
+  end
+
+  test "an unknown address has a way back, and a tab says whose page it is", ctx do
+    start_session(ctx, says(&answer/1))
+    start_web(ctx)
+
+    html = html_response(get(auth(), "/nope"), 404)
+    assert html =~ "There is no page at this address" and html =~ ~s(<a href="/">)
+    assert get(auth(), "/").resp_body =~ ~r/<title[^>]*suffix=" · Cascode"[^>]*>\s*Assistant · Cascode/
   end
 
   test "a call that waits is shown, and the person's word is sent", ctx do

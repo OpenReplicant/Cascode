@@ -52,7 +52,7 @@ defmodule CascodeWeb.EnvironmentsLive do
       </header>
       <div class="page wide">
         <p class="hint start">
-          An environment is what a loop senses, what it may do and which levels answer, described in one file.
+          An environment is what an assistant or watcher senses, may do, and who decides, described in one file.
         </p>
         <section :for={r <- @rows} id={"environment-#{r.name}"} class="card">
           <h2 :if={r.env}><.link navigate={r.first}>{r.env.title}</.link></h2>
@@ -64,7 +64,7 @@ defmodule CascodeWeb.EnvironmentsLive do
             <.shares stats={r.stats} levels={Enum.map(r.env.levels, & &1["level"])} />
             <p class="links">
               <.link :if={r.first != r.path} navigate={r.first}>Chat</.link>
-              <.link navigate={r.path}>What it senses and does</.link>
+              <.link navigate={r.path}>Environment</.link>
               <.link navigate={r.path <> "/design"}>Design</.link>
               <.link navigate={r.path <> "/decisions"}>Decisions</.link>
               <span :if={r.chosen != %{}} class="note">Changed since the start: {r.chosen |> Map.keys() |> Enum.join(", ")}</span>

@@ -67,8 +67,8 @@
   .asking pre { max-height: 200px; white-space: pre-wrap; overflow: auto; }
   #say { display: flex; gap: 8px; width: 100%; max-width: 792px; margin: 0 auto; padding: 8px 16px 16px; }
   #say textarea { flex: 1; resize: vertical; padding: 8px; }
-  header nav { display: flex; gap: 12px; }
-  header nav a { color: var(--color-text-secondary); text-decoration: none; padding: 2px 0; }
+  header nav { display: flex; flex-wrap: wrap; gap: 4px 12px; min-width: 0; }
+  header nav a { color: var(--color-text-secondary); text-decoration: none; padding: 2px 0; white-space: nowrap; }
   header nav a[aria-current="page"] { color: var(--color-text-primary); border-bottom: 2px solid var(--color-ring-info); }
   header { flex-wrap: wrap; }
   a { color: var(--color-ring-info); }
@@ -208,7 +208,8 @@
   .talk { margin: 8px 0 0; padding: 0; list-style: none; }
   .talk > li + li { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--color-border-primary); }
   .talk .you { margin-bottom: 6px; padding: 6px 10px; }
-  .design #cascade { overflow: auto hidden; }
+  /* no taller than the window, so that the bar that scrolls it sideways can be seen */
+  .design #cascade { max-height: calc(100dvh - 130px); overflow: auto; scrollbar-color: var(--color-text-secondary) var(--color-background-secondary); }
   .design .events button { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; width: 100%; padding: 4px 8px; border-color: transparent; background: none; text-align: left; }
   .design .events button:is(:hover, [aria-pressed="true"]) { border-color: var(--color-ring-info); }
   .design .events > li { padding: 2px 0; }

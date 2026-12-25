@@ -38,7 +38,7 @@ defmodule CascodeWeb.Map do
       class="map"
       phx-hook="CascodeMap"
       phx-update="ignore"
-      role="img"
+      role="region"
       aria-label={@label}
       data-map={JSON.encode!(Map.put_new(@data, :layout, "lanes"))}
       data-selected={@selected}

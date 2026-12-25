@@ -39,9 +39,14 @@ defmodule CascodeWeb.ChatLive do
         _ -> {"never", 3}
       end
 
-    assign(socket, settings: set, cut: cut, seconds: seconds)
+    assign(socket,
+      settings: set,
+      cut: cut,
+      seconds: seconds,
+      model?: elem(Session.system2(socket.assigns.session), 0) != nil
+    )
   catch
-    :exit, _ -> assign(socket, settings: nil, cut: "now", seconds: 3)
+    :exit, _ -> assign(socket, settings: nil, cut: "now", seconds: 3, model?: false)
   end
 
   # whether the conversation is project work (`Cascode.Session.mark/1`); nil without labels
@@ -218,7 +223,7 @@ defmodule CascodeWeb.ChatLive do
           </div>
         </details>
         <button
-          :if={@kept == nil}
+          :if={@kept == nil and @model?}
           type="button"
           phx-click="off the record"
           title="A conversation beside this one that is kept nowhere. It is gone when you go back or close the page."
@@ -266,7 +271,10 @@ defmodule CascodeWeb.ChatLive do
           <p :if={t.state == :interrupted} class="note">
             {if t.why == "too old", do: "Dropped: it was too old.", else: "Interrupted."}
           </p>
-          <p :if={t.state == :failed} class="note bad" role="alert">No answer: {t.why}</p>
+          <p :if={t.state == :failed and unknown?(t, @model?)} class="note">
+            Nothing here knows this yet, and there is no model to ask.
+          </p>
+          <p :if={t.state == :failed and not unknown?(t, @model?)} class="note bad" role="alert">No answer: {t.why}</p>
           <div :if={t.reply} class="reply"><.said text={t.reply} /></div>
           <footer :if={t.state == :answered}>
             <span>{by(t)}</span>
@@ -326,9 +334,12 @@ defmodule CascodeWeb.ChatLive do
     """
   end
 
+  # every level passed it on, and none of them is a model: nothing went wrong
+  defp unknown?(t, model?), do: not model? and t.why == "every tier abstained"
+
   # how long it took, who answered, and what was done when that was more than the reply
   defp by(t) do
-    level = if t.tier not in [nil, "system2"], do: t.tier
+    level = if t.tier not in [nil, "system2"], do: level(t.tier)
     did = if t.did, do: "#{t.action}: #{t.did.state}"
     [seconds(t.took["ms"]), t.took["model"], level, did] |> Enum.reject(&(&1 in [nil, ""])) |> Enum.join(" · ")
   end

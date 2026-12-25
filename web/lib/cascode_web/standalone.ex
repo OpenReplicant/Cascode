@@ -110,5 +110,30 @@ end
 
 defmodule CascodeWeb.Standalone.ErrorHTML do
   @moduledoc false
+  use Phoenix.Component
+
+  # an address that is not there: a page, with the way back
+  def render("404.html", assigns) do
+    ~H"""
+    <!DOCTYPE html>
+    <html lang="en">
+      <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Not found · Cascode</title>
+        <link rel="stylesheet" href="/assets/app.css" />
+      </head>
+      <body class="cascode-page">
+        <div class="cascode">
+          <div class="page">
+            <h1>There is no page at this address</h1>
+            <p><a href="/">Go to the start</a></p>
+          </div>
+        </div>
+      </body>
+    </html>
+    """
+  end
+
   def render(template, _assigns), do: Phoenix.Controller.status_message_from_template(template)
 end

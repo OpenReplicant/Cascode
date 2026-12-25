@@ -105,7 +105,7 @@ window.cascodeMap = (() => {
   const LAYOUTS = {
     layers: { type: "antv-dagre", rankdir: "LR", nodesep: 14, ranksep: 80, nodeSize: [W, H] },
     web: { type: "d3-force", link: { distance: 120 }, manyBody: { strength: -560 }, collide: { radius: 82 }, x: { strength: 0.07 }, y: { strength: 0.2 } },
-    rings: { type: "concentric", preventOverlap: true, nodeSize: 130, minNodeSpacing: 4 },
+    rings: { type: "concentric", preventOverlap: true, nodeSize: SMALL.rings[0], minNodeSpacing: 4 },
   };
 
   return function (el, first, { pick = () => {} } = {}) {
@@ -180,6 +180,18 @@ window.cascodeMap = (() => {
       return all;
     }
 
+    // a drawing wider than its place says so above itself, and can be scrolled from the keyboard too
+    function wider(yes, c) {
+      if (yes) el.tabIndex = 0; else el.removeAttribute("tabindex");
+      if (!yes) return 0;
+      const more = document.createElement("p");
+      more.className = "more";
+      more.textContent = "There is more to the right: scroll sideways.";
+      Object.assign(more.style, { position: "sticky", top: "0", left: "0", zIndex: "1", width: `${wide}px`, height: "24px", margin: "0", font: `600 13px/24px ${font}`, textAlign: "right", color: c.ink, background: c.warn });
+      el.append(more);
+      return 24;
+    }
+
     // one drawing at a time, and only the last that was asked for
     const later = (work) => (drawing = drawing.then(() => (closed ? null : work())).catch((e) => console.error("map:", e)));
 
@@ -192,12 +204,17 @@ window.cascodeMap = (() => {
       const width = placed() ? Math.max(wide, data.width) : wide;
       const height = placed() ? data.height : spot ? Math.ceil(spot.height) + 2 : Math.max(420, Math.min(720, wide * 0.6));
       const still = spot || placed();
-      el.style.height = `${height + (width > wide ? 16 : 0)}px`;
-      el.style.overflowX = width > wide ? "auto" : "hidden";
       graph?.destroy();
+      // the drawing has a place of its own, under the note
+      el.replaceChildren();
+      const note = wider(width > wide, c);
+      const stage = el.appendChild(document.createElement("div"));
+      Object.assign(stage.style, { position: "relative", width: `${width}px`, height: `${height}px` });
+      el.style.height = `${height + (width > wide ? 16 + note : 0)}px`;
+      el.style.overflowX = width > wide ? "auto" : "hidden";
       const ports = [["n", [0.5, 0]], ["s", [0.5, 1]], ["e", [1, 0.5]], ["w", [0, 0.5]]].map(([key, placement]) => ({ key, placement, r: 0 }));
       graph = new G6.Graph({
-        container: el, width, height, animation: false, data: elements(c, spot), ...(still ? {} : { layout: LAYOUTS[data.layout] }),
+        container: stage, width, height, animation: false, data: elements(c, spot), ...(still ? {} : { layout: LAYOUTS[data.layout] }),
         node: { style: { ports }, state: { selected: { stroke: c.on, lineWidth: 2 }, live: { stroke: c.on, lineWidth: 2, fill: c.info } } },
         edge: { state: { live: { stroke: c.on, strokeOpacity: 1, lineWidth: 2.4 } } },
         // the wheel goes on scrolling the page, except with Ctrl
@@ -206,6 +223,8 @@ window.cascodeMap = (() => {
       graph.on("node:click", (e) => { if (data.parts.some((p) => p.id === e.target.id)) pick(e.target.id); });
       graph.on("canvas:click", () => pick(null));
       await graph.render();
+      // the canvases have nothing to work with a keyboard: Tab passes them by
+      for (const canvas of el.querySelectorAll("canvas")) canvas.tabIndex = -1;
       if (!still) { await graph.fitView(); if (graph.getZoom() > 1) { await graph.zoomTo(1); await graph.fitCenter(); } }
       await graph.setElementState(states());
     }
