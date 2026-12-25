@@ -424,6 +424,8 @@ defmodule Cascode.Environment.DesignTest do
     test "has a person's messages and a reply, and nothing that needs a process of its own", ctx do
       more = @talk |> JSON.decode!() |> put_in(["senses", "clock"], %{"from" => "timer", "every_ms" => 1000})
       more = put_in(more, ["actions", "call"], %{"do" => "tool", "tool" => "x"})
+      assert {:error, why} = Environment.load(from: put_in(more, ["senses", "person", "class"], "chat"))
+      assert why =~ "senses.person.class: a message has none of its own"
       assert {:error, why} = Environment.conversation(Keyword.put(ctx.opts, :from, more))
       assert why =~ "senses.clock: this one is run as a conversation"
       assert why =~ "actions.call: this one is run as a conversation"

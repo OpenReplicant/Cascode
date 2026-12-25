@@ -487,6 +487,10 @@ defmodule Cascode.Environment do
       need(s["limit"] == nil or limit?(s["limit"]), at <> "limit: " <> limit_form()),
       need(s["class"] == nil or is_binary(s["class"]), at <> "class: a text"),
       need(
+        s["from"] != "person" or s["class"] == nil,
+        at <> "class: a message has none of its own; say it at the level model"
+      ),
+      need(
         s["every_ms"] == nil or (span?(s["every_ms"]) and s["every_ms"] >= 100),
         at <> "every_ms: a number of ms, from 100"
       ),

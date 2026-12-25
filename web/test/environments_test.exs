@@ -96,6 +96,17 @@ defmodule CascodeWeb.EnvironmentsTest do
     end
   end
 
+  test "the first page is the chat of the session's own environment, which leads to its other pages", ctx do
+    :ok = stop_supervised(CascodeWeb)
+    desk = Environment.session("desk")
+    start_supervised!({CascodeWeb, session: desk, environments: ["watch", "desk"], password: @password, port: 0})
+    assert redirected_to(get(auth(), "/")) == "/environments/desk/chat"
+    assert has_element?(open("/environments/desk/chat"), "nav a[href='/environments/desk/design']")
+    # those of the session alone are still there
+    assert html_response(get(auth(), "/decisions"), 200)
+    assert ctx.watch
+  end
+
   test "the first page is the list of environments, and none is shown without the password", ctx do
     for path <- ["/", "/environments", "/environments/watch", "/environments/desk/chat"],
         do: assert(get(build_conn(), path).status == 401)

@@ -13,7 +13,8 @@ defmodule CascodeWeb do
   - `:session`, the session's name, as `GenServer.start_link/3` takes it. The session may start later, and
     be restarted; the pages say "not answering" meanwhile. Its chat is the first page;
   - `:environments`, the names of environments, or `{name, session}` for one whose session has another name. They are at
-    `/environments`, which is the first page when there is no `:session`. One of the two is required, and both may be given;
+    `/environments`, which is the first page when there is no `:session`. One of the two is required, and both may be given:
+    when the session is one of the environments, the first page is its chat there;
   - `:password` (required), at least 12 bytes, or a function of no arguments that returns it, which is called here, so
     that no child specification or supervisor report holds it. Any name signs in with it;
   - `:port` (8110), `:bind` (`{127, 0, 0, 1}`) and `:title` ("Assistant").
