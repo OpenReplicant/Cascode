@@ -98,7 +98,8 @@ not private gets no memory, workspace, tool or ledger entry that may hold privat
 
 **Labels** (`labels: true` on System 2, off by default) let a local model hand public look-ups to a model outside while
 what is personal stays here. A program decides what is private, by where it came from; no model does. A conversation is
-private until a person marks it as project work, before its first message (`Cascode.Session.mark/1`). A source (the
+private until a person marks it as project work, before its first message (`Cascode.Session.mark/1`; the page's button
+"Project work"). A source (the
 workspace, memory, a tool of the catalog, a sub-agent's report) is private unless it is said to be open (`:open`, or
 `for` with `:open`). As soon as something private comes into a marked conversation, an automatic memory reminder too, it
 is private until `new/1`, also after a restart. While it is private, a sub-agent or tool whose model or service is

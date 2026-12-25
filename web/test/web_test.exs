@@ -316,6 +316,27 @@ defmodule CascodeWeb.WebTest do
     shows(view, "two")
   end
 
+  test "a conversation is marked as project work by a button, before it has a message", ctx do
+    path = ctx.path
+    opts = [gateway: "http://127.0.0.1:9/v1", model: "local/q", local: ["local"], labels: true]
+    start_supervised!({Session, loop: [ledger_path: path, tiers: [{Cascode.Tier.System2, opts}]], name: ctx.name})
+    start_web(ctx)
+    view = open()
+    shows(view, "Project work")
+    view |> element("button", "Project work") |> render_click()
+    assert Session.label(ctx.name) == :open
+    shows(view, "may go outside")
+    :ok = Session.new(ctx.name)
+    shows(view, "phx-click=\"mark\"")
+    refute render(view) =~ "may go outside"
+  end
+
+  test "without labels there is no such button", ctx do
+    start_session(ctx, says(&answer/1))
+    start_web(ctx)
+    refute render(open()) =~ "Project work"
+  end
+
   test "the API", ctx do
     test = self()
 

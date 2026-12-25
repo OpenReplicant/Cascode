@@ -133,6 +133,9 @@ defmodule Cascode.Session do
   @doc "The conversation's label, `:private` or `:open`."
   def label(session), do: GenServer.call(session, :label)
 
+  @doc "The label when System 2 has `:labels`, else `nil`: there is nothing to show or mark."
+  def marking(session), do: GenServer.call(session, :marking)
+
   @doc "A person's word on the waiting call `id`. `{:error, :not_waiting}` when none waits under that number."
   def answer(session, id, yes?, note \\ nil), do: GenServer.call(session, {:answer, id, yes?, note})
 
@@ -406,6 +409,8 @@ defmodule Cascode.Session do
   end
 
   def handle_call(:label, _from, s), do: {:reply, s.label, s}
+
+  def handle_call(:marking, _from, s), do: {:reply, if(s.labels, do: s.label), s}
 
   def handle_call(:mark, _from, s) do
     cond do
