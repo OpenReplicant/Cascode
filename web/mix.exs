@@ -11,6 +11,8 @@ defmodule CascodeWeb.MixProject do
       elixir: "~> 1.18",
       elixirc_paths: elixirc_paths(Mix.env()),
       start_permanent: Mix.env() == :prod,
+      # new versions are taken when a week old, by when most that were tampered with have been found; HEX_COOLDOWN=0d (or 3d, 2w) sets another wait
+      hex: [cooldown: "7d"],
       deps: [
         # the repository's root. From git, take this package with `subdir: "web"`: `sparse:` would leave the root out
         {:cascode, path: ".."},

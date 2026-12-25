@@ -231,6 +231,13 @@ and `:hooks` of `Cascode.Environment`. A tool that the agent is to have also nee
   those of each helper, which can be turned off; and what cuts in on the model. They
   are in the ledger and hold after a restart. "Back to the description" takes them back.
 
+- **The model** is chosen under "Settings" of the chat, from those that the gateway lists. A private conversation is answered only by one of the
+  providers in `local`, whatever is chosen; the others are for a conversation marked as project work.
+- **Off the record**, on the chat, begins a conversation beside the one that is kept. Its ledger is in memory only, no memory takes it in, no hook
+  hears of it, and only a local model answers. The agent keeps its files and may look things up in its memory, but it has no tools of
+  servers, no helpers that work elsewhere or with such tools, and cannot write anything. It is gone when you go back or close the page, also when the connection breaks
+  off. What the gateway and the model's server keep of a call is up to them: see that the gateway logs no content.
+
 The actions, their addresses, the agent's tools, files and memory, what is forgotten and what waits for a yes are shown there and
 changed only in the file, since they widen what the loop may do.
 

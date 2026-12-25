@@ -30,16 +30,25 @@ defmodule Cascode.StubGateway do
     {:ok, agent} = Agent.start_link(fn -> {replies, []} end)
 
     {_, port} =
-      HTTP.serve(fn request, socket ->
-        seen = Map.put(JSON.decode!(request.body), "key", request.headers["authorization"])
+      HTTP.serve(fn
+        %{method: "GET", path: "/v1/models"} = request, socket ->
+          ids =
+            if request.headers["authorization"] == "Bearer local-key",
+              do: ~w(local/q),
+              else: ~w(cloud/haiku local/small local/q)
 
-        reply =
-          Agent.get_and_update(agent, fn
-            {[last], requests} -> {last, {[last], requests ++ [seen]}}
-            {[reply | rest], requests} -> {reply, {rest, requests ++ [seen]}}
-          end)
+          HTTP.respond(socket, 200, [], JSON.encode!(%{"data" => for(id <- ids, do: %{"id" => id})}))
 
-        answer(reply, socket)
+        request, socket ->
+          seen = Map.put(JSON.decode!(request.body), "key", request.headers["authorization"])
+
+          reply =
+            Agent.get_and_update(agent, fn
+              {[last], requests} -> {last, {[last], requests ++ [seen]}}
+              {[reply | rest], requests} -> {reply, {rest, requests ++ [seen]}}
+            end)
+
+          answer(reply, socket)
       end)
 
     {"http://127.0.0.1:#{port}/v1", fn -> agent |> Agent.get(&elem(&1, 1)) end}

@@ -19,7 +19,8 @@ defmodule CascodeWeb.ChatLive do
 
       socket ->
         socket = assign(socket, draft: 0, page_title: socket.assigns.title, inside: socket.parent_pid != nil)
-        {:ok, socket |> settings() |> marking()}
+        # `kept`: the session that this conversation is beside, while this one is off the record
+        {:ok, socket |> assign(kept: nil, off_why: nil, models: nil) |> settings() |> marking()}
     end
   end
 
@@ -49,6 +50,17 @@ defmodule CascodeWeb.ChatLive do
   catch
     :exit, _ -> assign(socket, label: nil)
   end
+
+  # the gateway is asked for its models when the choice is looked at, and may take a while
+  defp models(socket) do
+    session = socket.assigns.session
+    start_async(socket, :models, fn -> Session.models(session) end)
+  end
+
+  @impl true
+  def handle_async(:models, {:ok, {:ok, models}}, socket), do: {:noreply, assign(socket, models: models)}
+  def handle_async(:models, {:ok, {:error, why}}, socket), do: {:noreply, assign(socket, models: why)}
+  def handle_async(:models, _, socket), do: {:noreply, assign(socket, models: "the session is not there")}
 
   # something private may come in with any change, and ends it
   @impl true
@@ -84,6 +96,36 @@ defmodule CascodeWeb.ChatLive do
     end
   end
 
+  def handle_event("models", _, socket), do: {:noreply, models(socket)}
+
+  def handle_event("model", %{"model" => model}, socket) do
+    case Feed.call(socket, &Session.configure(&1, %{"model" => if(model != "", do: model)})) do
+      {:noreply, socket} -> {:noreply, settings(socket)}
+    end
+  end
+
+  # it ends with this page, which asked for it
+  def handle_event("off the record", _, %{assigns: %{kept: nil, session: session}} = socket) do
+    case Session.off_record(session) do
+      {:ok, off} -> {:noreply, socket |> assign(kept: session, off_why: nil) |> move(off)}
+      {:error, _} -> {:noreply, assign(socket, off_why: "That cannot be done here: there is no model to talk to.")}
+    end
+  catch
+    :exit, _ -> {:noreply, socket}
+  end
+
+  def handle_event("back", _, %{assigns: %{kept: kept, session: off}} = socket) when kept != nil do
+    socket = socket |> assign(kept: nil) |> move(kept)
+
+    try do
+      GenServer.stop(off)
+    catch
+      :exit, _ -> :ok
+    end
+
+    {:noreply, socket}
+  end
+
   def handle_event("interrupt", _, socket), do: Feed.call(socket, &Session.interrupt/1)
   def handle_event("new", _, socket), do: relabel(socket, &Session.new/1)
   # only from this button: a person's act, never a model's
@@ -97,15 +139,22 @@ defmodule CascodeWeb.ChatLive do
     end
   end
 
+  defp move(socket, session) do
+    socket = socket |> Feed.move(session) |> update(:draft, &(&1 + 1)) |> settings() |> marking()
+    if socket.assigns.models, do: models(socket), else: socket
+  end
+
   defp relabel(socket, fun) do
     {:noreply, socket} = Feed.call(socket, fun)
-    {:noreply, marking(socket)}
+    socket = marking(socket)
+    # what may go where depends on it
+    {:noreply, if(socket.assigns.models, do: models(socket), else: socket)}
   end
 
   @impl true
   def render(assigns) do
     ~H"""
-    <div class={["cascode", @inside && "inside"]}>
+    <div class={["cascode", @inside && "inside", @kept && "off-record"]}>
       <.header
         base={@base}
         chat={@chat}
@@ -117,28 +166,67 @@ defmodule CascodeWeb.ChatLive do
         inside={@inside}
       >
         <details :if={@settings} id="settings" class="settings" phx-mounted={JS.ignore_attributes(["open"])}>
-          <summary>Interrupting</summary>
-          <form id="interrupting" phx-change="settings">
-            <label>
-              A message cuts in
-              <select name="cut">
-                <option value="now" selected={@cut == "now"}>at once</option>
-                <option value="after" selected={@cut == "after"}>after a pause</option>
-                <option value="never" selected={@cut == "never"}>never: it waits</option>
-              </select>
-            </label>
-            <label>
-              Pause (s) <input type="number" name="seconds" min="1" max="60" value={@seconds} disabled={@cut != "after"} />
-            </label>
-            <label>
-              Messages that waited
-              <select name="messages">
-                <option value="last" selected={@settings["messages"] == "last"}>only the last is answered</option>
-                <option value="each" selected={@settings["messages"] == "each"}>each is answered</option>
-              </select>
-            </label>
-          </form>
+          <summary phx-click="models">Settings</summary>
+          <div>
+            <form id="model" phx-change="model">
+              <label>
+                Model
+                <select name="model" disabled={@models == nil}>
+                  <option value="" selected={@settings["model"] == nil}>the usual one</option>
+                  <option :if={chosen_alone?(@settings["model"], @models)} value={@settings["model"]} selected>
+                    {@settings["model"]}
+                  </option>
+                  <optgroup :for={{title, some} <- grouped(@models)} label={title}>
+                    <option
+                      :for={m <- some}
+                      value={m["id"]}
+                      selected={@settings["model"] == m["id"]}
+                      disabled={not m["may"]}
+                    >
+                      {m["id"]}
+                    </option>
+                  </optgroup>
+                </select>
+              </label>
+              <p :if={is_binary(@models)} class="note">No list: {@models}.</p>
+              <p :if={is_list(@models) and Enum.any?(@models, &(not &1["may"]))} class="note">
+                This conversation is private, so only models of this machine answer{if @label == :private,
+                  do: ". Begin a new one and choose Project work for the others"}.
+              </p>
+            </form>
+            <form id="interrupting" phx-change="settings">
+              <label>
+                A message cuts in
+                <select name="cut">
+                  <option value="now" selected={@cut == "now"}>at once</option>
+                  <option value="after" selected={@cut == "after"}>after a pause</option>
+                  <option value="never" selected={@cut == "never"}>never: it waits</option>
+                </select>
+              </label>
+              <label>
+                Pause (s)
+                <input type="number" name="seconds" min="1" max="60" value={@seconds} disabled={@cut != "after"} />
+              </label>
+              <label>
+                Messages that waited
+                <select name="messages">
+                  <option value="last" selected={@settings["messages"] == "last"}>only the last is answered</option>
+                  <option value="each" selected={@settings["messages"] == "each"}>each is answered</option>
+                </select>
+              </label>
+            </form>
+          </div>
         </details>
+        <button
+          :if={@kept == nil}
+          type="button"
+          phx-click="off the record"
+          title="A conversation beside this one that is kept nowhere. It is gone when you go back or close the page."
+        >
+          Off the record
+        </button>
+        <span :if={@kept} id="off-record" class="note">Off the record</span>
+        <button :if={@kept} type="button" phx-click="back">Forget it and go back</button>
         <button
           :if={@label == :private and not Enum.any?(@turns, &Cascode.Session.Turn.person?/1)}
           type="button"
@@ -148,13 +236,18 @@ defmodule CascodeWeb.ChatLive do
           Project work
         </button>
         <span :if={@label == :open} id="project" class="note">Project work: may go outside</span>
-        <button :if={@turns != []} type="button" phx-click="new">New conversation</button>
+        <button :if={@turns != [] and @kept == nil} type="button" phx-click="new">New conversation</button>
       </.header>
 
       <.now :if={@now} things={@now} />
 
       <main id="turns" phx-hook="CascodeFollow">
-        <p :if={@turns == []} class="hint">Ask something. What it does shows here as it works.</p>
+        <p :if={@off_why} class="note bad" role="alert">{@off_why}</p>
+        <p :if={@turns == [] and @kept == nil} class="hint">Ask something. What it does shows here as it works.</p>
+        <p :if={@kept} class="hint">
+          Nothing said here is written down or remembered, and it stays on this machine. It can still look things up in your files and its memory, but
+          not on the web. It is gone when you go back or close the page.
+        </p>
         <article :for={t <- @turns} id={"turn-#{t.id}"}>
           <div class={if Cascode.Session.Turn.person?(t), do: "you", else: "event"}>{t.text}</div>
           <.steps :if={t.state == :working} steps={t.steps} results={false} />
@@ -177,8 +270,8 @@ defmodule CascodeWeb.ChatLive do
           <div :if={t.reply} class="reply"><.said text={t.reply} /></div>
           <footer :if={t.state == :answered}>
             <span>{by(t)}</span>
-            <.rating turn={t} />
-            <.to :if={t.run && @base} path={@base <> "/runs/#{t.run}"} inside={@inside}>Run</.to>
+            <.rating :if={@kept == nil} turn={t} />
+            <.to :if={t.run && @base && @kept == nil} path={@base <> "/runs/#{t.run}"} inside={@inside}>Run</.to>
           </footer>
         </article>
       </main>
@@ -239,6 +332,17 @@ defmodule CascodeWeb.ChatLive do
     did = if t.did, do: "#{t.action}: #{t.did.state}"
     [seconds(t.took["ms"]), t.took["model"], level, did] |> Enum.reject(&(&1 in [nil, ""])) |> Enum.join(" · ")
   end
+
+  # one that was chosen and is not on the list, or whose list is still to come
+  defp chosen_alone?(nil, _), do: false
+  defp chosen_alone?(model, models), do: not is_list(models) or not Enum.any?(models, &(&1["id"] == model))
+
+  defp grouped(models) when is_list(models) do
+    {here, away} = Enum.split_with(models, & &1["local"])
+    Enum.reject([{"On this machine", here}, {"Outside", away}], &(elem(&1, 1) == []))
+  end
+
+  defp grouped(_), do: []
 
   defp working?(turns), do: Enum.any?(turns, &(&1.state in [:working, :waiting]))
   defp hint(turns), do: if(working?(turns), do: "Sending cuts in on what it is doing", else: "Message")

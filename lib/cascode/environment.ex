@@ -738,8 +738,13 @@ defmodule Cascode.Environment do
 
   @doc "The environment with what its digests are keyed by, kept beside the ledger, so that a value is known again."
   def open(%__MODULE__{} = env, ledger) do
-    if Enum.any?(env.senses, fn {_, s} -> s["digest"] != [] end), do: %{env | salt: salt(ledger <> ".salt")}, else: env
+    if Enum.any?(env.senses, fn {_, s} -> s["digest"] != [] end),
+      do: %{env | salt: salt(if(ledger == :memory, do: :memory, else: ledger <> ".salt"))},
+      else: env
   end
+
+  # what is not kept needs none that lasts
+  defp salt(:memory), do: :crypto.strong_rand_bytes(32)
 
   defp salt(path) do
     with {:error, :enoent} <- File.read(path) do

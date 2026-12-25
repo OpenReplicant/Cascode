@@ -58,6 +58,12 @@ defmodule CascodeWeb.Feed do
     end
   end
 
+  @doc "Looks at another session from now on, with none of what the one before showed."
+  def move(socket, session) do
+    if ref = socket.assigns.ref, do: Process.demonitor(ref, [:flush])
+    subscribe(assign(socket, session: session, turns: [], asking: [], now: nil, pid: nil, ref: nil))
+  end
+
   defp subscribe(socket) do
     case GenServer.whereis(socket.assigns.session) do
       pid when is_pid(pid) ->

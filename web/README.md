@@ -61,7 +61,7 @@ That page decides who sees it: whoever does can read the conversation and speak 
 loads two files from there: `app.css`, which changes nothing outside the chat, and `hooks.js`, before its own script, which puts the chat's hooks in
 `window.liveHooks` for its `LiveSocket`. In there the chat has no heading of its own, fits a width of 280 pixels, and takes the colours that the page sets,
 by the names of the MCP Apps standard (`--color-background-primary` and so on) and `--color-active`, for what is active. `:base` is where the
-decisions and runs are; they open in a window of their own, and without it there are no links to them. The ids `turns`, `say`, `settings`, `interrupting`, `now` and `stop` are
+decisions and runs are; they open in a window of their own, and without it there are no links to them. The ids `turns`, `say`, `settings`, `interrupting`, `model`, `now` and `stop` are
 its own. Draw it once the page is connected: then one that cannot start does not take the page with it.
 
 ## Running alone
@@ -97,7 +97,7 @@ Same sign-in; POST needs `content-type: application/json` (415 otherwise).
 ```
 POST /api/say {"text": "hi", "wait": true}   the turn, once it has ended; without wait, {"id"}
 POST /api/event {"event": {"type": "alert", "source": "monitor"}, "replace": false, "wait": true}   the same, for an event
-GET  /api/settings     POST /api/settings {"messages": "each"}   how it cuts in
+GET  /api/settings     POST /api/settings {"messages": "each"}   how it cuts in, and which "model" answers
 POST /api/interrupt {}     POST /api/new {}
 POST /api/rate {"id": 1, "good": true, "note": "ok"}     POST /api/answer {"id": 1, "yes": true}
 POST /api/outcome {"event": "a-1", "source": "monitor", "outcome": {"source": "env", "result": "good"}}   (or {"decision": 7, ...})

@@ -65,6 +65,7 @@ defmodule Cascode.System2.Run do
     denied: [".env", ".git", ".ssh"],
     outcomes: false,
     in_place: false,
+    choice: nil,
     labels: false,
     result_chars: 8000,
     remind_chars: nil,
@@ -214,7 +215,15 @@ defmodule Cascode.System2.Run do
   end
 
   @doc "The options for one task: its label, then the recipe for its class. `{:error, reason}` when there is none."
-  def for_task(opts, private, class), do: Recipes.pick(%{opts | private: private}, class || opts.class)
+  def for_task(opts, private, class) do
+    with {:ok, opts} <- Recipes.pick(%{opts | private: private}, class || opts.class), do: {:ok, chosen(opts)}
+  end
+
+  # the model that a person chose, where the task may go to it; otherwise the one of the description or the recipe stays
+  defp chosen(%{choice: choice} = opts) when is_binary(choice),
+    do: if(Recipes.refuse(%{"model" => choice}, opts), do: opts, else: %{opts | model: choice})
+
+  defp chosen(opts), do: opts
 
   # whether what a run is given leaves this machine: a backend that says what it is for (`:for`, as Claude Code, which
   # is for open tasks unless told otherwise) is taken at its word, any other is where its model is

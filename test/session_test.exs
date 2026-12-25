@@ -467,7 +467,7 @@ defmodule Cascode.SessionTest do
              })
 
     assert {:error, _} = Session.configure(session, %{"interrupt" => [%{"filter" => %{"near" => %{}}, "cut_in" => 0}]})
-    assert {:error, "settings are interrupt and messages"} = Session.configure(session, %{"other" => 1})
+    assert {:error, "settings are interrupt, messages and model"} = Session.configure(session, %{"other" => 1})
     never = [%{"filter" => %{"exact" => %{"source" => "person"}}, "cut_in" => "never"}]
     assert {:ok, %{"messages" => "each", "interrupt" => ^never}} = Session.configure(session, %{"interrupt" => never})
     stop_supervised!(session_id(session))
@@ -617,6 +617,14 @@ defmodule Cascode.SessionTest do
     assert length(entries(ctx, "outcome")) == length(entries(ctx, "decision"))
   end
 
+  defp stopped?(pid) do
+    case Process.info(pid, :messages) do
+      {:messages, waiting} -> Enum.any?(waiting, &(&1 in [:interrupt, {:cascode, :interrupt}]))
+      # the stop has ended it
+      nil -> true
+    end
+  end
+
   test "wherever a stop finds the work before the model has it, it is interrupted and goes again", ctx do
     test = self()
 
@@ -635,6 +643,8 @@ defmodule Cascode.SessionTest do
       {:ok, _} = Session.say(session, "question")
       assert_receive {:at, ^stage, pid}, 5000
       {:ok, _} = Session.event(session, alert())
+      # the stop goes from one process to the next, so it may take a moment to get there
+      assert Enum.any?(1..500, fn _ -> stopped?(pid) or (Process.sleep(10) && false) end)
       send(pid, :go)
 
       assert [%{"ended" => "interrupted", "stopped_by" => "event", "again" => true}, _, _] = own(ctx, 3)
