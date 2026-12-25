@@ -26,6 +26,10 @@ defmodule Cascode.Environment do
     `model` or of one of its helpers. What the description says goes over them;
   - `:embed`, `%{name => {module, function, args}}`, for the `"embed"` of the level `nearest`;
   - `:operators`, what fills the operators of the level `skills` (`Cascode.Tier.Skills`);
+  - `:design`, `true` when what is written here may be changed from the pages (`Cascode.Environment.Design`), what it may do and reach
+    included. Only for a file, which must be writable;
+  - `:designer`, options of `Cascode.Tier.System2` for the model that helps with that (`Cascode.Environment.Designer`), or a function that returns
+    them; the environment's own model unless given;
   - `:hooks`, the loop's hooks, and `:session`, more options of `Cascode.Session`, such as `:now`.
   """
   use Supervisor
@@ -33,7 +37,7 @@ defmodule Cascode.Environment do
   alias Cascode.Environment.{Actions, Agent, Fields}
 
   @enforce_keys [:name]
-  @derive {Inspect, except: [:salt]}
+  @derive {Inspect, except: [:salt, :design]}
   defstruct [
     :name,
     :title,
@@ -45,7 +49,9 @@ defmodule Cascode.Environment do
     actions: %{},
     levels: [],
     settings: %{},
-    chain: 3
+    chain: 3,
+    # what `Cascode.Environment.Design` needs to work on it
+    design: nil
   ]
 
   @type t :: %__MODULE__{}
@@ -89,6 +95,8 @@ defmodule Cascode.Environment do
 
   def start_link(opts) do
     with {:ok, env} <- load(opts),
+         # all of it is under one supervisor, so all of it can be started again
+         env = put_in(env.design.whole, true),
          {:ok, children} <- children([{:env, env} | opts]),
          do: Supervisor.start_link(__MODULE__, children)
   end
@@ -228,9 +236,9 @@ defmodule Cascode.Environment do
   def load(opts) do
     from = Keyword.fetch!(opts, :from)
 
-    with {:ok, map, dir} <- read(from),
+    with {:ok, map, dir, text} <- read(from),
          [] <- wrong(map, opts, dir) do
-      {:ok, build(map, dir)}
+      {:ok, %{build(map, dir) | design: design(map, dir, text, opts)}}
     else
       {:error, why} ->
         {:error, "environment #{from}: #{why}"}
@@ -242,11 +250,26 @@ defmodule Cascode.Environment do
     end
   end
 
-  defp read(%{} = map), do: {:ok, map, File.cwd!()}
+  # the options may hold keys, so they are only within functions
+  defp design(map, dir, text, opts) do
+    %{
+      described: map,
+      dir: dir,
+      file: text && Path.expand(opts[:from]),
+      sum: text && __MODULE__.Design.sum(text),
+      open: opts[:design] == true,
+      whole: false,
+      operators: Map.keys(opts[:operators] || %{}),
+      check: fn map -> wrong(map, opts, dir) end,
+      designer: fn -> if is_function(opts[:designer], 0), do: opts[:designer].(), else: opts[:designer] end
+    }
+  end
+
+  defp read(%{} = map), do: {:ok, map, File.cwd!(), nil}
 
   defp read(path) when is_binary(path) do
     with {:ok, text} <- File.read(path), {:ok, map} <- JSON.decode(text) do
-      {:ok, map, Path.dirname(Path.expand(path))}
+      {:ok, map, Path.dirname(Path.expand(path)), text}
     else
       {:error, {:unexpected_end, _}} -> {:error, "the JSON ends too soon"}
       {:error, {_, at}} when is_integer(at) -> {:error, "not JSON: byte #{at + 1} does not belong there"}
