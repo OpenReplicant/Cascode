@@ -6,17 +6,22 @@ defmodule CascodeWeb.MixProject do
     [
       app: :cascode_web,
       version: "0.1.0",
+      description: "Pages for a Cascode session: the chat, its decisions and each run's steps.",
+      source_url: "https://github.com/OpenReplicant/Cascode",
       elixir: "~> 1.18",
       elixirc_paths: elixirc_paths(Mix.env()),
       start_permanent: Mix.env() == :prod,
       deps: [
+        # the repository's root. From git, take this package with `subdir: "web"`: `sparse:` would leave the root out
         {:cascode, path: ".."},
         {:phoenix, "1.8.19"},
         {:phoenix_live_view, "1.2.18"},
         {:phoenix_html, "4.4.0"},
         {:bandit, "1.16.0"},
         {:lazy_html, "0.1.17", only: :test}
-      ]
+      ],
+      package: [licenses: ["MIT"], links: %{"GitHub" => "https://github.com/OpenReplicant/Cascode"}],
+      docs: [main: "readme", extras: ["README.md"]]
     ]
   end
 

@@ -1,8 +1,8 @@
 # System 1 skills and a dual-process harness: design specs
 
 > **History (2026-12-21).** All of this describes the Python version, at the tag `archive/python-1`; its install steps and
-> commands do not work here. Only [skill-standard.md](skill-standard.md) is current. What runs now is in the
-> [README](../README.md).
+> commands do not work here. Only [skill-standard.md](skill-standard.md) is current, with [terms.md](terms.md), a draft
+> for its next version. What runs now is in the [README](../README.md).
 >
 > Status (2026-12-07): this is the original design, amended in each file's Changes. Much of it is history:
 > SystemOneHarness is removed (the harness's contracts are `modules.md` and `cascode/core/`), and skills use the

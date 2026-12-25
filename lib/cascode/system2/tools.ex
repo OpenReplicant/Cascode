@@ -68,13 +68,14 @@ defmodule Cascode.System2.Tools do
         {"delegate", "Give a sub-agent a task and get its report. #{sees} Agents: #{agents}",
          %{"agent" => %{"type" => "string", "enum" => cfg.delegates |> Map.keys() |> Enum.sort()}, "brief" => string()},
          ["agent", "brief"]},
-      {"ledger",
-       "Look up past decisions by words#{if cfg.outcomes, do: ", with how they came out"}, or one entry's full text by seq.",
-       %{
-         "words" => string(),
-         "seq" => integer("an entry's number"),
-         "from" => integer("character to start at, for a long entry")
-       }, []},
+      !cfg[:no_ledger] &&
+        {"ledger",
+         "Look up past decisions by words#{if cfg.outcomes, do: ", with how they came out"}, or one entry's full text by seq.",
+         %{
+           "words" => string(),
+           "seq" => integer("an entry's number"),
+           "from" => integer("character to start at, for a long entry")
+         }, []},
       {"file_gap", "File a capability that is missing: what you needed and could not do.", %{"gap" => string()},
        ["gap"]},
       cfg.catalog != [] &&
@@ -142,9 +143,12 @@ defmodule Cascode.System2.Tools do
   after it call it, when that is not the tool's name.
   """
   def call(name, args, cfg, ask, as \\ nil) do
+    cfg = if cfg[:labels], do: %{cfg | private: ask.({:label})}, else: cfg
+    there? = Enum.any?(specs(cfg), &(elem(&1, 0) == name))
+
     {status, text} =
       try do
-        if Enum.any?(specs(cfg), &(elem(&1, 0) == name)),
+        if there?,
           do: allowed(name, args, cfg, ask, as || name),
           else: {:error, guard(name, cfg)}
       rescue
@@ -152,6 +156,10 @@ defmodule Cascode.System2.Tools do
       end
 
     text = scrub(text)
+    # before the text goes anywhere: an error of a private source may hold as much as its answer
+    if cfg[:labels] && there? && text != "" && private_source?(name, args, cfg, as),
+      do: ask.({:private, as || name})
+
     ok? = status == :ok
 
     {:ok, seq} =
@@ -160,6 +168,41 @@ defmodule Cascode.System2.Tools do
     about = %{"run" => cfg.run, "tool" => as || name, "arguments" => args, "result" => text, "ledger" => seq}
     Hooks.tell(cfg.hooks, if(ok?, do: "PostToolUse", else: "PostToolUseFailure"), about)
     {ok?, cut(text, 0, cfg.result_chars) <> "\n[ledger #{seq}]"}
+  end
+
+  @doc "Whether a tool of the catalog sends what it is given outside this machine, or may not be given what is private."
+  def outward?(tool), do: tool[:sends] == true or :private not in tool.for
+
+  # Whether what a call returns is private: it is, unless its source is said to be open (`:open`, or a tool's `for`).
+  # `now` is asked for open things only in an open run. A sub-agent's report has the label of its run, which says so itself
+  defp private_source?(_name, _args, _cfg, "now"), do: false
+
+  defp private_source?("read", args, cfg, _as) do
+    skills? = cfg.skills != nil and is_binary(args["path"]) and match?(["skills" | _], Path.split(args["path"]))
+    cfg.workspace != nil and not skills? and :workspace not in cfg.open
+  end
+
+  defp private_source?(name, _args, cfg, _as) when name in ["recall", "note"], do: :recall not in cfg.open
+  defp private_source?("use_tool", %{"name" => name}, cfg, _as), do: private_tool?(name, cfg)
+  defp private_source?(name, _args, cfg, _as), do: private_tool?(name, cfg)
+
+  defp private_tool?(name, cfg), do: Enum.any?(cfg.catalog, &(&1.name == name and :open not in &1.for))
+
+  # with `:labels`, what goes out is in the ledger before it goes, and nothing goes from a private run
+  defp send_to(tool, args, cfg, ask) do
+    cond do
+      !cfg[:labels] or not outward?(tool) ->
+        tool.run.(args)
+
+      cfg.private ->
+        {:error,
+         "#{tool.name} was refused: this conversation is private, and #{tool.name} sends what it is given outside " <>
+           "this machine. Use a tool or sub-agent on this machine instead."}
+
+      true ->
+        ask.({:record, %{"kind" => "sent", "run" => cfg.run, "to" => tool.name, "brief" => args}})
+        tool.run.(args)
+    end
   end
 
   defp allowed(name, args, cfg, ask, as) do
@@ -252,7 +295,7 @@ defmodule Cascode.System2.Tools do
     tool = Enum.find(cfg.catalog, &(&1.name == name))
 
     if tool && ask.({:loaded?, name}) == {:ok, true},
-      do: tool.run.(args["arguments"] || %{}),
+      do: send_to(tool, args["arguments"] || %{}, cfg, ask),
       else: {:error, guard(name, cfg)}
   end
 
@@ -260,13 +303,13 @@ defmodule Cascode.System2.Tools do
     do:
       {:error, "No sub-agent is at work, so there is nothing for use_tool to call. Give the work to one with delegate."}
 
-  defp run(name, args, cfg, _ask) do
+  defp run(name, args, cfg, ask) do
     case Enum.find(cfg.catalog, &(&1.name == name)) || Enum.find(list(cfg), &(&1["name"] == name)) do
       nil ->
         {:error, guard(name, cfg)}
 
-      %{run: run} ->
-        run.(args)
+      %{run: _} = tool ->
+        send_to(tool, args, cfg, ask)
 
       tool ->
         {:error, "#{name} cannot take #{JSON.encode!(args)}. Parameters: #{JSON.encode!(tool["inputSchema"])}"}
@@ -324,15 +367,19 @@ defmodule Cascode.System2.Tools do
     Enum.filter(lines, &(&1["entry"]["kind"] in shown))
   end
 
-  # the entries of open runs, and the decisions and what was taught on open inputs
+  # the entries of open runs, and the decisions and what was taught on open inputs. A run that something private came
+  # into is not open, nor is its decision, whatever its input said
   defp open(lines, unmarked) do
+    since = for %{"entry" => %{"kind" => "private", "run" => run}} <- lines, into: MapSet.new(), do: run
+
     lines
     |> Enum.reduce({[], MapSet.new()}, fn %{"seq" => seq, "entry" => e} = line, {kept, seqs} ->
       from = e["run"] || e["decision"] || (is_map(e["by"]) && e["by"]["run"])
 
       open? =
         cond do
-          e["kind"] == "run" -> e["private"] == false
+          e["kind"] == "run" -> e["private"] == false and seq not in since
+          is_map(e["by"]) && e["by"]["private"] -> false
           from -> from in seqs
           is_map(e["input"]) -> not Recipes.private?(e["input"], unmarked)
           true -> false

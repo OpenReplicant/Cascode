@@ -9,7 +9,13 @@ as each message lights it and as it fades.
 
 ## Mounting in a Phoenix app
 
-Add `{:cascode_web, path: "..."}`, make sure your endpoint has `socket "/live", Phoenix.LiveView.Socket`, and in your
+Add the dependency (it brings `cascode` along):
+
+```elixir
+{:cascode_web, git: "https://github.com/OpenReplicant/Cascode", tag: "v0.1.0", subdir: "web"}
+```
+
+Take it with `subdir:`, not `sparse:`: the package needs the library at the repository's root. Then make sure your endpoint has `socket "/live", Phoenix.LiveView.Socket`, and in your
 router, inside a scope that already checks who is looking:
 
 ```elixir
@@ -42,6 +48,9 @@ decisions and runs are; they open in a window of their own, and without it there
 its own. Draw it once the page is connected: then one that cannot start does not take the page with it.
 
 ## Running alone
+
+[`examples/page.exs`](examples/page.exs) is a script that does this. In a script, end with `Process.sleep(:infinity)`: with
+`mix run --no-halt` the script's process ends and takes its supervisor with it.
 
 ```elixir
 # in your supervision tree, or on its own

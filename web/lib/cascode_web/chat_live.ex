@@ -18,8 +18,8 @@ defmodule CascodeWeb.ChatLive do
         {:ok, redirect(socket, to: "/")}
 
       socket ->
-        {:ok,
-         socket |> assign(draft: 0, page_title: socket.assigns.title, inside: socket.parent_pid != nil) |> settings()}
+        socket = assign(socket, draft: 0, page_title: socket.assigns.title, inside: socket.parent_pid != nil)
+        {:ok, socket |> settings() |> marking()}
     end
   end
 
@@ -43,8 +43,19 @@ defmodule CascodeWeb.ChatLive do
     :exit, _ -> assign(socket, settings: nil, cut: "now", seconds: 3)
   end
 
+  # whether the conversation is project work (`Cascode.Session.mark/1`); nil without labels
+  defp marking(socket) do
+    assign(socket, label: Session.marking(socket.assigns.session))
+  catch
+    :exit, _ -> assign(socket, label: nil)
+  end
+
+  # something private may come in with any change, and ends it
   @impl true
-  def handle_info(msg, socket), do: Feed.info(msg, socket)
+  def handle_info(msg, socket) do
+    {:noreply, socket} = Feed.info(msg, socket)
+    {:noreply, marking(socket)}
+  end
 
   @impl true
   def handle_event("say", %{"text" => text}, socket) do
@@ -74,7 +85,9 @@ defmodule CascodeWeb.ChatLive do
   end
 
   def handle_event("interrupt", _, socket), do: Feed.call(socket, &Session.interrupt/1)
-  def handle_event("new", _, socket), do: Feed.call(socket, &Session.new/1)
+  def handle_event("new", _, socket), do: relabel(socket, &Session.new/1)
+  # only from this button: a person's act, never a model's
+  def handle_event("mark", _, socket), do: relabel(socket, &Session.mark/1)
   def handle_event("rate", params, socket), do: Feed.rate(socket, params)
 
   def handle_event("answer", %{"asked" => id, "yes" => yes}, socket) do
@@ -82,6 +95,11 @@ defmodule CascodeWeb.ChatLive do
       {id, ""} -> Feed.call(socket, &Session.answer(&1, id, yes == "true"))
       _ -> {:noreply, socket}
     end
+  end
+
+  defp relabel(socket, fun) do
+    {:noreply, socket} = Feed.call(socket, fun)
+    {:noreply, marking(socket)}
   end
 
   @impl true
@@ -112,6 +130,15 @@ defmodule CascodeWeb.ChatLive do
             </label>
           </form>
         </details>
+        <button
+          :if={@label == :private and not Enum.any?(@turns, &Cascode.Session.Turn.person?/1)}
+          type="button"
+          phx-click="mark"
+          title="Public look-ups may then go to services outside this machine. Put nothing private in this conversation."
+        >
+          Project work
+        </button>
+        <span :if={@label == :open} id="project" class="note">Project work: may go outside</span>
         <button :if={@turns != []} type="button" phx-click="new">New conversation</button>
       </.header>
 

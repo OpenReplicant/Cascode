@@ -7,9 +7,17 @@ defmodule Cascode.MixProject do
     [
       app: :cascode,
       version: "0.1.0",
+      description: "An agent loop: cheap answers first, a language model last, every decision in a ledger.",
+      source_url: "https://github.com/OpenReplicant/Cascode",
       elixir: "~> 1.18",
       elixirc_paths: elixirc_paths(Mix.env()),
-      deps: []
+      deps: [],
+      package: [
+        licenses: ["MIT"],
+        links: %{"GitHub" => "https://github.com/OpenReplicant/Cascode"},
+        files: ~w(lib priv examples docs/guide.md s1-specs/skill-standard.md mix.exs README.md CHANGELOG.md LICENSE)
+      ],
+      docs: [main: "readme", extras: ["README.md", "docs/guide.md", "s1-specs/skill-standard.md", "CHANGELOG.md"]]
     ]
   end
 

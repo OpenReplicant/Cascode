@@ -1,7 +1,16 @@
 # The System 1 skill standard, v0.1
 
 An ordinary Agent Skill plus an optional `system1/` folder that decides some of the skill's inputs without a model.
-An agent that knows nothing of System 1 uses the skill as before. This replaces the draft in
+An agent that knows nothing of System 1 uses the skill as before. "System 1" is the quick, cheap way of deciding;
+"System 2" is a language model that reads the skill.
+
+**What is implemented.** [Cascode](../README.md), in Elixir, reads this format: the manifest and staleness, triggers,
+rules and trees, operators and their checks in use, the labelled examples (`Cascode.Operator.Linear`) and the eval cases
+(`Cascode.Skill.cases/1`). Of SKILL.md it reads only that `name` is the folder's name; running `skills-ref` is left to
+you. `calibration.json` and `ledger.jsonl` are only left out of the hashes. There is no signing, and nothing here measures
+a skill against its eval cases.
+
+This replaces the draft in
 [skill-spec.md](skill-spec.md), which the Python line was built from; what changed is at the end. The code is
 `lib/cascode/skill.ex`, `triggers.ex`, `fast_path.ex`, `operator.ex`, `operator/linear.ex`, `operator/check.ex`, `condition.ex` and `tier/skills.ex`.
 
@@ -20,6 +29,8 @@ order-desk/
 ```
 
 `test/fixtures/skills/order-desk` is a complete example.
+
+Where the words of version 0.2 are to come from is in [terms.md](terms.md), a draft.
 
 ## SKILL.md
 
@@ -46,7 +57,7 @@ another SKILL.md, or when a file is missing or not listed. A stale skill must no
 logs why, and its inputs go on to the next tier.
 
 The hashes catch a file that changed without review. They do not prove who wrote it: whoever can write the files can
-write the manifest too. Signing is the judge's (build step 9).
+write the manifest too. Signing is not built; it is for the judge (a program outside the skill, such as Morphogen).
 
 ## Conditions
 
@@ -137,7 +148,7 @@ person. The skill has no part in it.
 
 ## data/
 
-A skill ships what its fillers are made from (Pete, 2026-12-22), one file for each operator, one example a line:
+A skill ships what its fillers are made from, one file for each operator, one example a line:
 
 ```json
 {"input": {"text": "Which port has the gateway?"}, "output": "lookup", "source": "written"}
@@ -172,5 +183,5 @@ hand them to a tier, because what is expected must never reach a decision.
 5. **`operators.json` is new (2026-12-22).** A tree could test fields only; the draft put one decision model behind the
    whole skill. Now any joint may be a question, and what answers it is the deployment's. `data/` ships its examples.
 6. **Not carried over until a skill needs them:** `config.yaml`, `observer.py`, `actuator.py` and `model/` (code and
-   models run behind a port, later in the plan), the manifest's `risk`, `environments` and `decision`, the conformance
+   models run behind a port, not yet built), the manifest's `risk`, `environments` and `decision`, the conformance
    levels, and the minimum numbers of eval cases.

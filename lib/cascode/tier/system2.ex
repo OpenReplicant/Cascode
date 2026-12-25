@@ -31,6 +31,19 @@ defmodule Cascode.Tier.System2 do
   is not private may use a model outside, so it gets no source that may hold private data (`:open`). `"private"`, and
   `"class"` when there are recipes, say how to treat the task; the agent does not see them.
 
+  **Labels** (`labels: true`; off, all above holds as said). What a run holds is labelled by where it came from: a
+  source is private unless it is said to be open (`:open` for `:workspace` and `:recall`, `for` with `:open` for a tool
+  of the catalog), and a run is as private as the most private thing that went into it. A program decides, never a model.
+
+  - Cascode's own loop on a local model reads private sources also in a run that is not private. It is then held to
+    local models from its start, and is private from the moment one of them answers, or a sub-agent's report does:
+    entry `private`, and the decision's `by` has `"private" => true`.
+  - A sub-agent or tool is outside when its model is, when its backend is not `for` private tasks, when it `sends`, or
+    when a tool of the catalog is not for private tasks. It is called only while the run is not private, else the model
+    is told why not. Outside, a sub-agent gets only its brief: no `ledger` tool, nothing private, never in place.
+  - An agent with tools of its own (any backend but Cascode's loop) reports as private unless it is `for: [:open]`.
+  - What goes out is in the ledger first, entry `sent` (`Cascode.sent/1`).
+
   Options of this tier, which its delegates share:
 
   - `:gateway` (an OpenAI-compatible `http://` address ending in `/v1`), the only way to a model; `:api_key`, and with
@@ -39,6 +52,7 @@ defmodule Cascode.Tier.System2 do
     `"class"` (`Cascode.System2.Recipes`), and `:profile`, the one in force in place of the table's;
   - `:local`, the local providers, when there is no table to name them: `["local-llm"]` for `local-llm/...`;
   - `:unmarked` (default `:private`): what a task is when its input does not say; `:open` is the other.
+  - `:labels` (default `false`): as above. Not with `unmarked: :open`.
 
   Options of this tier and of each of its `:delegates`:
 
@@ -58,6 +72,9 @@ defmodule Cascode.Tier.System2 do
     first turn. What it returns goes with the task, as a step `remind` in the ledger; `{:ok, ""}` adds nothing. It needs a
     backend that is a loop in Elixir, and `:recall` in `:open` covers it too. `:remind_chars` is the most of it that the model
     sees (default 4000, or `:result_chars` if that is less);
+  - `:remind_open`, with `:labels`: what reminds a run that is not private, in place of `:remind`. It must return open
+    things only, such as `Cascode.System2.Graphboard.remind/1` with `:visibility`, and the run stays open. A private run
+    is reminded by `:remind`;
   - `:now`, a function of `[private:, said:]` that returns text on what is active now (`Cascode.Now.text/2`), which goes with
     the task as `:remind`'s does, as a step `now`. A session with a picture of now sets it. Asked for a task that is not private, it must
     give nothing that is; `said` is what the model has from the conversation. A sub-agent gets none unless given one;
@@ -67,7 +84,7 @@ defmodule Cascode.Tier.System2 do
     are put after the call that started it, and when it has reported all of that is taken away again and only the report
     stays. A model server with one slot then reads nothing twice, but what it reads fills the same context. Its tools are
     named in that text and called through `use_tool`, so that the list at the start of the prompt stays as it is. It has
-    this tier's model and `:request`, and Cascode's own loop, and no `:remind`, `:now`, `:catalog` or `:delegates`;
+    this tier's model and `:request`, and Cascode's own loop, and no `:remind`, `:remind_open`, `:now`, `:catalog` or `:delegates`;
   - `:catalog`, the tools behind `find_tools`: `%{name:, description:, parameters:, example:, for:, run:}`, where `run`
     takes the arguments and returns `{:ok, text}` or `{:error, text}`. `for` lists the tasks that may use it:
     `:private` when it sends nothing outside this machine, `:open` when it returns nothing private. With
@@ -114,7 +131,9 @@ defmodule Cascode.Tier.System2 do
       spawn_monitor(fn -> exit({:ran, Run.run(task, opts, about, record, %{messages: before})}) end)
 
     {result, ends, ledger} = serve(pid, ref, ledger, [])
+    {private, ends} = Enum.split_with(ends, &(&1["kind"] == "private"))
     by = %{"model" => opts.model} |> Map.merge(took(ends)) |> put("class", opts.class)
+    by = if private == [], do: by, else: Map.put(by, "private", true)
     by = if opts.class, do: Map.put(by, "profile", opts.profile), else: by
 
     with {:ok, text, run} <- result,
@@ -145,13 +164,13 @@ defmodule Cascode.Tier.System2 do
   defp put(map, key, value), do: Map.put(map, key, value)
 
   # the run works in its own process; its steps are appended here, by the ledger's one writer, which keeps the ends of
-  # the run and its sub-agents, last first
+  # the run and its sub-agents, last first, and what says that something private came in
   defp serve(pid, ref, ledger, ends) do
     receive do
       {:ask, from, {:record, entry}} ->
         {:ok, seq, ledger} = Ledger.append(ledger, entry)
         Run.answer(from, seq)
-        serve(pid, ref, ledger, if(entry["kind"] == "run_end", do: [entry | ends], else: ends))
+        serve(pid, ref, ledger, if(entry["kind"] in ["run_end", "private"], do: [entry | ends], else: ends))
 
       {:cascode, :interrupt} ->
         send(pid, :interrupt)
@@ -201,7 +220,7 @@ defmodule Cascode.Tier.System2 do
     run = by["run"]
 
     cond do
-      not opts.private and Recipes.private?(input, opts.unmarked) -> []
+      not opts.private and (Recipes.private?(input, opts.unmarked) or by["private"] == true) -> []
       messages = run && (Ledger.run_end(ledger, run) || %{})["messages"] -> messages
       true -> [said("user", text), said("assistant", by["text"] || "(no answer: #{by["reason"] || "none"})")]
     end
