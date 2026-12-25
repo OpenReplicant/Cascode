@@ -146,6 +146,7 @@ levels answer, and the agent in it: its model, prompt, tools, files, memory and 
 
 - [docs/environments.md](docs/environments.md): describing an environment in a file.
 - [docs/guide.md](docs/guide.md): skills, System 2, privacy, text from strangers, hooks, sessions, events, the graph.
+- [docs/claude-server.md](docs/claude-server.md): your own programs use Claude through your own Claude Code; for one person only.
 - [web/README.md](web/README.md): the pages and their JSON API.
 - [s1-specs/skill-standard.md](s1-specs/skill-standard.md): the skill format.
 - [CHANGELOG.md](CHANGELOG.md).
