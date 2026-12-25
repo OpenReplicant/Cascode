@@ -23,6 +23,9 @@ defmodule Cascode.ClaudeServer.Chat do
       {:ok, %{} = request} -> {:ok, ask(request, models, effort)}
       _ -> refuse("The body is not a JSON object.")
     end
+  rescue
+    # a list where a text belongs, and the like
+    _ -> {:error, {400, "invalid_request", "The request is not formed as OpenAI's API has it."}}
   catch
     {:refuse, why} -> {:error, why}
   end

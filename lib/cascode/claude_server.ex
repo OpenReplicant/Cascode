@@ -80,9 +80,9 @@ defmodule Cascode.ClaudeServer do
   end
 
   defp address(text) do
-    case :inet.parse_strict_address(String.to_charlist(text)) do
+    case :inet.parse_ipv4strict_address(String.to_charlist(text)) do
       {:ok, ip} -> ip
-      _ -> raise ArgumentError, "CLAUDE_SERVER_IP is no address: #{text}"
+      _ -> raise ArgumentError, "CLAUDE_SERVER_IP is no IPv4 address: #{text}"
     end
   end
 
@@ -139,8 +139,6 @@ defmodule Cascode.ClaudeServer do
       {:reply, :busy, st}
     else
       folder = Path.join(System.tmp_dir!(), "cascode-claude-" <> random())
-      File.mkdir!(folder)
-      File.chmod!(folder, 0o700)
       Process.monitor(pid)
       Process.send_after(self(), {:late, pid, folder}, st.time)
       {:reply, {:ok, folder}, put_in(st.runs[pid], %{folder: folder, os: nil, late: false, over: false})}
@@ -223,9 +221,13 @@ defmodule Cascode.ClaudeServer do
       else: refuse(socket, {401, "invalid_api_key", "This server wants its key: authorization: Bearer KEY."})
   catch
     # a client that has gone
-    :exit, :normal -> :ok
+    :exit, :normal ->
+      :ok
+
     # neither the request nor the reason is logged: both may hold what was asked
-    kind, _ -> Logger.error("Claude server: a request failed (#{kind}, #{where(__STACKTRACE__)})")
+    kind, _ ->
+      Logger.error("Claude server: a request failed (#{kind}, #{where(__STACKTRACE__)})")
+      Process.get(:begun) || refuse(socket, {500, "server_failed", "This server failed. Its log says where."})
   end
 
   defp where([{module, function, _, _} | _]), do: "in #{inspect(module)}.#{function}"
@@ -258,6 +260,8 @@ defmodule Cascode.ClaudeServer do
 
   defp complete(ask, folder, socket, about) do
     began = System.monotonic_time(:millisecond)
+    File.mkdir!(folder)
+    File.chmod!(folder, 0o700)
     id = "chatcmpl-" <> random()
 
     # the answer's head waits for the first word, so that what fails before it has its own status

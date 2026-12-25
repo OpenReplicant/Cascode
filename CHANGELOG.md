@@ -31,6 +31,8 @@
 - **Pages**: the list of environments, one environment with its events, a form to try one and its settings; the JSON API for each
   environment under `/api/environments/NAME`. A page or an API of one session is as it was.
 - The page example starts two environments; its first page is their list.
+- **Claude through your own Claude Code** (`Cascode.ClaudeServer`, [docs/claude-server.md](docs/claude-server.md)): a small server with OpenAI's
+  chat API that starts `claude -p` for each request, for one person's own programs and own subscription. It is off unless you start it.
 - `Cascode.HTTP` also speaks `https://`, for the sources and actions; the library now needs Erlang's `ssl`.
 
 ## 0.1.0

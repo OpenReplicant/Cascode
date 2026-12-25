@@ -59,7 +59,8 @@ defmodule Cascode.ClaudeServer.Run do
       ])
 
     with {:os_pid, os} <- Port.info(port, :os_pid), do: opened.(os)
-    :inet.setopts(socket, active: :once)
+    # a client that no longer reads counts as gone
+    :inet.setopts(socket, active: :once, send_timeout: 30_000, send_timeout_close: true)
 
     st = %{ask: ask, port: port, socket: socket, say: say, late?: late?, feed: ask.lines, part: [], text: [], calls: []}
     st = Map.merge(st, %{usage: nil, stop: nil, said: false, error: nil, limit: nil})

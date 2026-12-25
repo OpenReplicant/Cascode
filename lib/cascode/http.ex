@@ -10,8 +10,8 @@ defmodule Cascode.HTTP do
   @max_body 64 * 1024 * 1024
 
   @doc """
-  Serves `handler.(request, socket)` on 127.0.0.1 and a free port, or on the `:ip` and `:port` given, each connection in its own process linked to the
-  server's, which is linked to the caller. A request is `%{method:, path:, headers:, body:}` (header names in lower
+  Serves `handler.(request, socket)` on 127.0.0.1 and a free port, or on the `:ip` and `:port` given, each connection in
+  its own process linked to the server's, which is linked to the caller. A request is `%{method:, path:, headers:, body:}` (header names in lower
   case); the handler answers with `respond/4`, or `start/3` and then `chunk/2`. Returns `{pid, port}`.
   """
   def serve(handler, at \\ []) do
