@@ -8,7 +8,7 @@ defmodule CascodeWeb.EnvironmentLive do
   use Phoenix.LiveView
   import CascodeWeb.Components
   alias Cascode.Session
-  alias CascodeWeb.{EnvironmentMap, Feed, Fields}
+  alias CascodeWeb.{Conditions, EnvironmentMap, Feed, Fields}
   alias Phoenix.LiveView.JS
 
   @every 2_000
@@ -44,7 +44,8 @@ defmodule CascodeWeb.EnvironmentLive do
 
   defp look(socket) do
     s = socket.assigns.session
-    env = socket.assigns.env || Feed.known(s)
+    # another one once a design was saved
+    env = Feed.known(s) || socket.assigns.env
     pick = socket.assigns.pick || (env && env |> kinds() |> List.first() |> then(&(&1 && elem(&1, 0))))
 
     {stats, settings} = {Session.stats(s), Session.settings(s)}
@@ -355,7 +356,7 @@ defmodule CascodeWeb.EnvironmentLive do
     <h2>rules</h2>
     <p>The first that holds says what to do.</p>
     <ul>
-      <li :for={r <- @settings["rules"]}>{words(r["when"])} → <strong>{r["action"]}</strong></li>
+      <li :for={r <- @settings["rules"]}>{Conditions.words(r["when"])} → <strong>{r["action"]}</strong></li>
     </ul>
     <details id="rules" phx-mounted={JS.ignore_attributes(["open"])}>
       <summary>Change them</summary>
@@ -749,27 +750,6 @@ defmodule CascodeWeb.EnvironmentLive do
       "#{String.replace_prefix(f.path, "data.", "")}#{if f.required, do: " *"} (#{f.about})"
     end
     |> Enum.join(", ")
-  end
-
-  @ops %{
-    "eq" => "is",
-    "ne" => "is not",
-    "gt" => "is above",
-    "lt" => "is below",
-    "matches" => "matches",
-    "in" => "is one of"
-  }
-
-  @doc "A condition of a rule in words."
-  def words(%{"all" => []}), do: "always"
-  def words(%{"all" => all}), do: Enum.map_join(all, " and ", &words/1)
-  def words(%{"any" => any}), do: "(" <> Enum.map_join(any, " or ", &words/1) <> ")"
-  def words(%{"not" => one}), do: "not (" <> words(one) <> ")"
-  def words(%{"field" => field, "exists" => there}), do: "#{field} is #{if there, do: "there", else: "not there"}"
-
-  def words(%{"field" => field} = c) do
-    [{op, value}] = c |> Map.delete("field") |> Map.to_list()
-    "#{field} #{@ops[op]} #{if is_binary(value), do: value, else: JSON.encode!(value)}"
   end
 
   defp did(%{state: :working}), do: "· being done…"

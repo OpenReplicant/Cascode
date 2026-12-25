@@ -1,7 +1,7 @@
 # cascode_web
 
 Pages for a `Cascode.Session`: the chat, a table of its decisions, and each run as a tree of steps, all updated as
-things happen; and for environments (`Cascode.Environment`) a list of them and a page on each. It also has a small JSON API for scripts. It is a library; nothing starts unless you start it. It needs no
+things happen; and for environments (`Cascode.Environment`) a list of them, a page on each, and one to design it. It also has a small JSON API for scripts. It is a library; nothing starts unless you start it. It needs no
 Node and no build step.
 
 When the session has a picture of now (`now:` among its options, `Cascode.Now`), a line above the chat lists what is active,
@@ -39,7 +39,7 @@ cascode_environments "/environments", environments: ["assistant", "watch"]
 ```
 
 in the same way gives the list of the environments at `/environments`, and for each `/environments/NAME` (its events as they come,
-a form to try one, what it senses and does, its settings), `/environments/NAME/chat` when a person is in it,
+a form to try one, what it senses and does, its settings), `/environments/NAME/design` (the whole cascade, to change), `/environments/NAME/chat` when a person is in it,
 `/environments/NAME/decisions` and `/environments/NAME/runs/:run`. A name stands for the session that `Cascode.Environment` starts;
 write `{name, session}` for one that has another. Whoever may open these pages may send events, say yes to an action and change the settings.
 [docs/environments.md](../docs/environments.md) says how an environment is described.

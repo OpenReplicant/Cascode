@@ -18,9 +18,9 @@ defmodule CascodeWeb.Router do
       cascode_environments "/environments", environments: ["assistant", "watch"]
 
   They are the list at the path, and for each environment `path/NAME` (what it senses, does and forgets, its events, and a
-  form to try one), `path/NAME/chat` for one with a person in it, `path/NAME/decisions` and `path/NAME/runs/:run`.
+  form to try one), `path/NAME/design` (each rule and each step of its skills, to change with a model's help), `path/NAME/chat` for one with a person in it, `path/NAME/decisions` and `path/NAME/runs/:run`.
   `:environments` holds names, or `{name, session}` for one whose session has another name. Whoever may open these pages may
-  send events and change the settings.
+  send events and change the settings, and what an environment may do when it was started with `design: true`.
 
   Options: `:session` (required; a name that can be written out in the router, such as an atom or `{:via, Registry,
   {Reg, name}}`; the process may start later), `:title`, `:socket` (the path of the socket, "/live") and `:on_mount`
@@ -75,6 +75,7 @@ defmodule CascodeWeb.Router do
                        mount do
           live "/", CascodeWeb.EnvironmentsLive, :environments, private: private
           live "/:env", CascodeWeb.EnvironmentLive, :environment, private: private
+          live "/:env/design", CascodeWeb.DesignLive, :design, private: private
           live "/:env/chat", CascodeWeb.ChatLive, :chat, private: private
           live "/:env/decisions", CascodeWeb.DecisionsLive, :decisions, private: private
           live "/:env/runs/:run", CascodeWeb.RunLive, :run, private: private

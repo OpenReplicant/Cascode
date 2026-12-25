@@ -40,7 +40,13 @@ window.cascodeMap = (() => {
     register(ExtensionCategory.NODE, "cascode-part", Part);
     register(ExtensionCategory.NODE, "cascode-group", Group);
     // a link that was given its way
-    register(ExtensionCategory.EDGE, "cascode-way", class extends BaseEdge { getKeyPath(a) { return way(a.way); } });
+    register(ExtensionCategory.EDGE, "cascode-way", class extends BaseEdge {
+      getKeyPath(a) { return way(a.way); }
+      render(a = this.parsedAttributes, box = this) {
+        super.render(a, box);
+        this.upsert("said", "text", a.said ? { ...line(a.said, ...a.saidAt, 90, 11, a.dim), textAlign: "center" } : false, box);
+      }
+    });
   }
 
   // "M1 2 C3 4 5 6 7 8 H9" as a list of steps
@@ -129,7 +135,7 @@ window.cascodeMap = (() => {
       const edges = (spot?.narrow ? between(group) : data.links).filter((l) => known(l.from) && known(l.to)).map((l) => {
         const from = { zIndex: 2, stroke: c.dim, strokeOpacity: 0.55, lineWidth: 1.3, endArrow: true, endArrowSize: 6, lineDash: l.loose ? [5, 4] : 0 };
         const id = `${l.from}|${l.to}`;
-        if (placed()) return { id, source: l.from, target: l.to, type: "cascode-way", style: { ...from, way: l.path } };
+        if (placed()) return { id, source: l.from, target: l.to, type: "cascode-way", style: { ...from, way: l.path, said: l.text, saidAt: l.text_at, dim: c.dim } };
         const [a, b] = [l.from, l.to].map((id) => column[group[id] ?? id]);
         const same = a === b, near = same && spot && Math.abs(spot.at[l.from]?.y - spot.at[l.to]?.y) < H + GAP + 1;
         const down = spot && (spot.narrow || near);
@@ -169,7 +175,8 @@ window.cascodeMap = (() => {
       const has = (id) => lit.has(id) || data.parts.some((p) => p.group === id && lit.has(p.id));
       for (const p of data.parts) all[p.id] = [...(p.id === selected ? ["selected"] : []), ...(lit.has(p.id) ? ["live"] : [])];
       const near = Object.fromEntries(data.links.map((l) => [`${l.from}|${l.to}`, l.of ?? [l.from, l.to]]));
-      for (const e of graph.getEdgeData()) all[e.id] = (has(e.source) && has(e.target)) || (selected && near[e.id]?.includes(selected)) ? ["live"] : [];
+      const on = new Set(data.links.filter((l) => l.lit).map((l) => `${l.from}|${l.to}`));
+      for (const e of graph.getEdgeData()) all[e.id] = on.has(e.id) || (has(e.source) && has(e.target)) || (selected && near[e.id]?.includes(selected)) ? ["live"] : [];
       return all;
     }
 
@@ -212,7 +219,7 @@ window.cascodeMap = (() => {
 
     return {
       show(next) {
-        const shape = (d) => JSON.stringify([d.layout, d.groups, d.links, d.notes, d.parts.map((p) => [p.id, p.group, p.at])]);
+        const shape = (d) => JSON.stringify([d.layout, d.groups, d.links.map((l) => ({ ...l, lit: 0 })), d.notes, d.parts.map((p) => [p.id, p.group, p.at])]);
         const same = shape(next) === shape(data);
         data = next;
         if (!same || !graph) return later(draw);
@@ -220,6 +227,7 @@ window.cascodeMap = (() => {
           const c = colours(el);
           graph.updateNodeData(data.parts.map((p) => ({ id: p.id, style: changing(p, c) })));
           await graph.draw();
+          await graph.setElementState(states());
         });
       },
       select(id) { selected = id; mark(); },

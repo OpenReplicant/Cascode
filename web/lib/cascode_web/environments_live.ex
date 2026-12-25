@@ -65,6 +65,7 @@ defmodule CascodeWeb.EnvironmentsLive do
             <p class="links">
               <.link :if={r.first != r.path} navigate={r.first}>Chat</.link>
               <.link navigate={r.path}>What it senses and does</.link>
+              <.link navigate={r.path <> "/design"}>Design</.link>
               <.link navigate={r.path <> "/decisions"}>Decisions</.link>
               <span :if={r.chosen != %{}} class="note">Changed since the start: {r.chosen |> Map.keys() |> Enum.join(", ")}</span>
             </p>

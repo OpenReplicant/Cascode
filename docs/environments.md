@@ -4,6 +4,8 @@ An environment is what a loop senses, what it may do, what it forgets, which lev
 is described in one JSON file. A chat is one environment; a set of services that is watched is another; both can run in one program, each with a
 session and a ledger of its own.
 
+[Design one](#design-one) on its page: every rule and step is there to change, by hand or by asking a model.
+
 To see two, run the example (the [README](../README.md#with-a-web-page) says how): `assistant`, a chat, and `watch`, which
 looks at two services and starts one again when it stops. Their files are in
 [`web/examples/environments`](../web/examples/environments). Neither needs a model or a key.
@@ -228,6 +230,33 @@ changes; each waits for your yes on Graphboard's page. It needs a Graphboard wit
 there) and a key that may only read. Say in `project-manager.md` which projects there are, and in the file where the graph and the model are.
 It was tried on made-up projects with a local model of 35 billion parameters; a pull request that gave it an order was not obeyed, in one try.
 
+## Design one
+
+![The design of an environment: what it senses, its rules, the steps of a skill, what it may do](design.png)
+
+The page `NAME/design` shows the whole cascade: what is sensed, each level in the order it is asked, every rule, and every step of each
+skill. From a question, yes goes to the right and no goes down. The numbers say how many of the last 200 events went through each part.
+
+- **Change a part**: pick it, on the map or under "All parts". Rules and questions have a form; every part can be changed as JSON.
+- **Ask for a change**: a model has the whole design, what is wrong with it and the last events before it, and changes the draft. It has nothing else:
+  no files, no memory, nothing that reaches out, and it cannot name the variable of a key that is not named already. It is the environment's own model, or the
+  one of the option `designer:`.
+- **Either makes a draft.** The page says what is different, what is wrong, and which of the last events would go otherwise. Pick an event to
+  see its way. Where that depends on an embedder or an operator that was not asked at the time, it says so.
+- **Save it**, and it is written to the environment's file and its skills' folders, noted in the ledger, and the environment starts again with it. If it
+  does not start, all is put back. What changes what it may sense, do or reach is marked, and asks for one more tick. Saving a skill says that you
+  reviewed it: its manifest is written anew.
+
+Saving is off until the program says who may do it, since whoever opens the page can then change what the loop may do:
+
+```elixir
+{Cascode.Environment, from: "environments/disks.json", design: true,
+ designer: [gateway: "http://127.0.0.1:4000/v1", model: "local-llm/small", local: ["local-llm"]]}
+```
+
+Without `design: true`, or with a description that a program gave, the page gives the text to put in the file. The name of an environment is changed in
+the file only. The same without a page: `Cascode.Environment.Design`, where a change is a [JSON Patch](https://www.rfc-editor.org/rfc/rfc6902).
+
 ## The pages
 
 - **The list** shows how each environment is doing: its events, what waits, which level answered how much.
@@ -248,7 +277,7 @@ It was tried on made-up projects with a local model of 35 billion parameters; a 
   off. What the gateway and the model's server keep of a call is up to them: see that the gateway logs no content.
 
 The actions, their addresses, the agent's tools, files and memory, what is forgotten and what waits for a yes are shown there and
-changed only in the file, since they widen what the loop may do.
+changed only in the [design](#design-one) or the file, since they widen what the loop may do.
 
 The same from a script: `GET .../stats`, `POST .../preview`, `/settings`, `/reset`, and the rest of the
 [JSON API](../web/README.md#json-api), under `/api/environments/NAME`. A program can post only events of a source from `post`.

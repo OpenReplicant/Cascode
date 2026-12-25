@@ -9,7 +9,7 @@ defmodule Cascode.Environment.Designer do
   design does not name already, since that is how a key would be sent somewhere.
 
   The model is the one of the environment, as it is set now, or the one of `:designer`. A design with what has happened is private, as a
-  message to the environment's own model is.
+  message to the environment's own model is, unless `:designer` has `private: false`.
   """
   alias Cascode.{JSON, Session}
   alias Cascode.Environment.Design
@@ -137,7 +137,9 @@ defmodule Cascode.Environment.Designer do
 
     case {env.design && env.design.designer.(), own} do
       {[_ | _] = given, _} ->
-        {:ok, given, private?}
+        # what a design and its events may be shown to is for whoever gave the model to say
+        {private, given} = Keyword.pop(given, :private, private?)
+        {:ok, given, private}
 
       {_, nil} ->
         {:error, "there is no model here"}

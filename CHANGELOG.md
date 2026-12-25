@@ -9,6 +9,9 @@
   changes while it runs.
 - **A map of an environment** on its page: pick a part to see what it is and to set it; events light up what they go through.
   `CascodeWeb.Map` draws any parts and links, and `map.js` works without LiveView. It brings G6 5.1.1 (MIT), fetched only by a page with a map.
+- **A page to design an environment** (`Cascode.Environment.Design`, `NAME/design`): the whole cascade as a map, every rule and every step of a skill, with how
+  many events went there. Parts are changed by hand or by a model that has the design before it (`Cascode.Environment.Designer`); a draft is tried on the last events
+  and saved to the files by a person, with `design: true`. `Cascode.Patch` is JSON Patch (RFC 6902), `Cascode.Session.past/2` the last decisions.
 - **Off the record**: a conversation beside the one that is kept, on the page or with `Cascode.Session.off_record/1`. Its ledger is in memory
   (`Cascode.Ledger.open(:memory)`), no hook hears of it, only local models answer, and it is gone with the page.
 - **The model is chosen on the page**, from those that the gateway lists (`Cascode.Session.models/1`, the setting `"model"`). One outside this machine
