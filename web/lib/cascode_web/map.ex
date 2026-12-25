@@ -7,10 +7,14 @@ defmodule CascodeWeb.Map do
   `data` is a map:
 
   - `groups`, each `%{id, title, column}`: those of one column stand one under another;
-  - `parts`, each `%{id, group, title}` and any of `about` (a few words under the title), `count`, `strong` (a coloured edge) and `off`;
-  - `links`, each `%{from, to}`, a part or a whole group, and `loose` for a dashed one;
+  - `parts`, each `%{id, group, title}` and any of `about` (a few words under the title), `count`, `strong` (a coloured edge), `off`, `loose` (a
+    dashed edge) and `mark`, a coloured box: `"on"` or `"warn"`;
+  - `links`, each `%{from, to}`, a part or a whole group, and `loose` for a dashed one. Those of the part that is picked are lit, or with `of` (a
+    list of ids) those that stand for a link of it;
   - `layout`: `"lanes"` (the default) puts the groups side by side, or one under another where it is narrow. `"layers"`, `"web"` and `"rings"`
-    leave the groups out and put the parts in the order of their links, as a net, or in circles.
+    leave the groups out and put the parts in the order of their links, as a net, or in circles. With `"placed"` the page says where things are:
+    `width` and `height`; `at` of each part, `[x, y, width, height]` from the top left; `holds` of a part that others are drawn in; `path` of
+    each link, an SVG path of M, C, H and L; and `notes`, each `%{x, y, text}`.
 
   A click sends the event `pick` with the part's id as `"part"`, or `nil` for a click beside them. `live/3` lights parts for a moment. The page
   should have the same parts as buttons too (`parts/1`): a drawing is of no use to a keyboard or a screen reader.
