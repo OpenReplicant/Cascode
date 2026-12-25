@@ -450,28 +450,44 @@ defmodule Cascode.Environment.Design do
       skills = for {name, s} <- design["skills"], s != now["skills"][name], do: {name, s}
       whole = supervisor(env, session)
 
-      try do
+      write = [fn -> file(env, design, old) end | Enum.map(skills, &fn -> write(env, design, &1) end)]
+
+      with {:ok, undo} <- written(write),
+           # what cannot start is found while what runs still does
+           :ok <- env.design.try.() |> put_back(undo) do
         note(session, env, design["environment"], Map.new(skills))
-        undo = [fn -> File.write!(env.design.file, old) end | Enum.map(skills, &write(env, design, &1))]
-        File.write!(env.design.file, text(design["environment"], old))
-
-        # what cannot start is found while what runs still does
-        case env.design.try.() do
-          :ok ->
-            start(whole, undo)
-
-          {:error, why} ->
-            Enum.each(undo, & &1.())
-            {:error, "it would not start, and all is as it was: #{why}"}
-        end
-      rescue
-        e in File.Error -> {:error, Exception.message(e)}
+        start(whole, undo)
       end
     else
       [_ | _] = wrong -> {:error, Enum.join(wrong, "; ")}
       {:error, why} when is_atom(why) -> {:error, "#{env.design.file}: #{:file.format_error(why)}"}
       error -> error
     end
+  end
+
+  # each writes something and returns what puts it back. When one cannot, those before it are put back
+  defp written(all) do
+    Enum.reduce_while(all, {:ok, []}, fn write, {:ok, undo} ->
+      try do
+        {:cont, {:ok, [write.() | undo]}}
+      rescue
+        e in File.Error ->
+          Enum.each(undo, & &1.())
+          {:halt, {:error, "it could not be written, and all is as it was: #{Exception.message(e)}"}}
+      end
+    end)
+  end
+
+  defp put_back(:ok, _), do: :ok
+
+  defp put_back({:error, why}, undo) do
+    Enum.each(undo, & &1.())
+    {:error, "it would not start, and all is as it was: #{why}"}
+  end
+
+  defp file(env, design, old) do
+    File.write!(env.design.file, text(design["environment"], old))
+    fn -> File.write!(env.design.file, old) end
   end
 
   # what was set of these while it ran would lie over what is now written
@@ -510,23 +526,31 @@ defmodule Cascode.Environment.Design do
           do: {key, Path.join(own, file)}
 
     old = for file <- [Path.join(own, "manifest.json") | Enum.map(files, &elem(&1, 1))], do: {file, File.read(file)}
-    File.mkdir_p!(own)
-    if new?, do: File.write!(Path.join(dir, "SKILL.md"), Skill.words(name, s["about"]))
 
-    for {key, file} <- files do
-      if s[key] in [nil, %{}], do: File.rm(file), else: File.write!(file, text(s[key]))
-    end
-
-    Skill.pin(dir)
-
-    fn ->
+    undo = fn ->
       if new?,
-        do: File.rm_rf!(dir),
+        do: File.rm_rf(dir),
         else:
           for(
             {file, was} <- old,
-            do: with({:ok, bytes} <- was, do: File.write!(file, bytes), else: (_ -> File.rm(file)))
+            do: with({:ok, bytes} <- was, do: File.write(file, bytes), else: (_ -> File.rm(file)))
           )
+    end
+
+    try do
+      File.mkdir_p!(own)
+      if new?, do: File.write!(Path.join(dir, "SKILL.md"), Skill.words(name, s["about"]))
+
+      for {key, file} <- files do
+        if s[key] in [nil, %{}], do: File.rm(file), else: File.write!(file, text(s[key]))
+      end
+
+      Skill.pin(dir)
+      undo
+    rescue
+      e in File.Error ->
+        undo.()
+        reraise e, __STACKTRACE__
     end
   end
 

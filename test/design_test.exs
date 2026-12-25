@@ -320,6 +320,24 @@ defmodule Cascode.Environment.DesignTest do
     assert {:error, "its description was given by a program" <> _} = Design.save(ctx.session, design)
   end
 
+  test "what cannot be written changes nothing, not even what was set", ctx do
+    begin(ctx)
+    {:ok, _} = Session.configure(ctx.session, %{"rules" => [@full]})
+    {:ok, design} = Design.open(ctx.session)
+    text = File.read!(ctx.path)
+    own = Path.join(ctx.tmp_dir, "skills/tapes/system1")
+    was = File.read!(Path.join(own, "triggers.json"))
+    # the triggers are written, and then this is not
+    File.chmod!(Path.join(own, "fast_path.json"), 0o400)
+    on_exit(fn -> File.chmod(Path.join(own, "fast_path.json"), 0o600) end)
+    draft = patch!(design, "replace", "/skills/tapes/triggers/priority", 9)
+    assert {:error, "it could not be written, and all is as it was: " <> _} = Design.save(ctx.session, draft)
+    assert File.read!(ctx.path) == text
+    assert File.read!(Path.join(own, "triggers.json")) == was
+    assert %{"rules" => [@full]} = Session.chosen(ctx.session)
+    refute Enum.any?(Ledger.read(ctx.opts[:ledger]), &(&1["entry"]["kind"] == "design"))
+  end
+
   test "one that does not start again is put back as it was", ctx do
     # what fills this operator says something that its contract does not have, which is found as it starts
     operators = Map.put(ctx.opts[:operators], "is-odd", run: fn _ -> :not_sure end, cuts: %{"maybe" => 0.5})
