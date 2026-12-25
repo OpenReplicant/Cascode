@@ -1,0 +1,76 @@
+{
+  "name": "watch",
+  "title": "Services watched",
+  "about": "Two services are looked at. The shop is started again when it stops; the mail only when a person says yes.",
+  "senses": {
+    "shop": {
+      "from": "web",
+      "about": "The shop, which stops now and then.",
+      "url": "http://127.0.0.1:8119/shop",
+      "every_ms": 2000,
+      "age_ms": 60000
+    },
+    "mail": {
+      "from": "web",
+      "about": "The mail, which stops once.",
+      "url": "http://127.0.0.1:8119/mail",
+      "every_ms": 2000,
+      "age_ms": 600000
+    },
+    "monitor": {
+      "from": "post",
+      "about": "What a monitoring program would send to POST /api/environments/watch/event.",
+      "types": {
+        "disk": {
+          "about": "how full a disk is",
+          "data": {
+            "type": "object",
+            "properties": {
+              "used": {"type": "number", "minimum": 0, "maximum": 1, "description": "the share that is used"},
+              "host": {"type": "string", "maxLength": 80},
+              "kind": {"type": "string", "enum": ["system", "backup"]},
+              "user": {"type": "string", "description": "who filled it"}
+            },
+            "required": ["used"]
+          }
+        }
+      },
+      "forget": ["data.user"],
+      "digest": ["data.host"],
+      "age_ms": 300000,
+      "limit": {"count": 30, "ms": 60000}
+    }
+  },
+  "actions": {
+    "start the shop": {"do": "http", "url": "http://127.0.0.1:8119/shop/start"},
+    "start the mail": {"do": "http", "url": "http://127.0.0.1:8119/mail/start", "ask": true},
+    "free some space": {
+      "do": "http",
+      "url": "http://127.0.0.1:8119/disk/clean",
+      "body": {"kind": {"field": "data.kind"}, "used": {"field": "data.used"}},
+      "limit": {"count": 3, "ms": 600000}
+    },
+    "nothing": {"do": "nothing"}
+  },
+  "levels": [
+    {"level": "cache"},
+    {
+      "level": "rules",
+      "rules": [
+        {
+          "when": {"all": [{"field": "type", "eq": "web.down"}, {"field": "source", "eq": "shop"}]},
+          "action": "start the shop",
+          "confidence": 0.95
+        },
+        {
+          "when": {"all": [{"field": "type", "eq": "web.down"}, {"field": "source", "eq": "mail"}]},
+          "action": "start the mail",
+          "confidence": 0.8
+        },
+        {"when": {"field": "type", "eq": "web.up"}, "action": "nothing"},
+        {"when": {"field": "data.used", "gt": 0.9}, "action": "free some space", "confidence": 0.9},
+        {"when": {"field": "data.used", "lt": 0.8}, "action": "nothing"}
+      ]
+    }
+  ]
+}

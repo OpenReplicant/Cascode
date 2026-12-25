@@ -13,15 +13,63 @@ defmodule CascodeWeb.API do
   - `POST /api/outcome` `{"decision"}` or `{"event", "source"}`, with `{"outcome": {"source", "result", ...}}`: what came
     of a decision, from whoever saw it (`Cascode.Session.outcome/3`); `{"decision"}`, its number, or 404 when there is
     none yet. The session writes its own for each decision (`Cascode.Session.Outcome`), so its source, `"session"`, is 400;
+  - `POST /api/preview` `{"event"}`: what would be decided and done, without doing it (`Cascode.Session.preview/2`);
+  - `GET /api/stats`: how it is doing (`Cascode.Session.Stats`);
+  - `POST /api/reset` `{"names"}`: takes back what was set, all of it or the settings named;
   - `GET /api/view`: `{"turns", "asking", "now"}`; `now` is what is active, null without a picture of now.
+
+  Each of these is there for every environment too, as `/api/environments/NAME/event` and so on. An event sent here may only
+  be of a source that the environment takes from other programs (`"from": "post"`); one of a source that is off is 409.
 
   A bad request is 400, an unknown number 404, a session that is not there 503, each with `{"message"}`.
   """
   use Plug.Router
   alias Cascode.Session
 
+  plug :environment
   plug :match
   plug :dispatch
+
+  # the same paths after the name of an environment are about that one
+  defp environment(%{path_info: ["environments", name | rest]} = conn, _) do
+    case List.keyfind(Application.get_env(:cascode_web, :environments, []), name, 0) do
+      {_, server} -> %{Plug.Conn.put_private(conn, :cascode_server, server) | path_info: rest}
+      nil -> conn |> error(404, "no such environment") |> Plug.Conn.halt()
+    end
+  end
+
+  defp environment(conn, _), do: conn
+
+  get "/stats" do
+    up(conn, fn s -> send_json(conn, 200, Session.stats(s)) end)
+  end
+
+  post "/preview" do
+    with {:ok, body} <- body(conn), {:ok, event} <- object(body["event"]) do
+      up(conn, fn s ->
+        case Session.preview(s, event) do
+          {:ok, about} -> send_json(conn, 200, about)
+          {:error, why} -> error(conn, 400, why)
+        end
+      end)
+    else
+      {:error, conn} -> conn
+      {:bad, why} -> error(conn, 400, why)
+    end
+  end
+
+  post "/reset" do
+    with_body(conn, fn body ->
+      if body["names"] == nil or (is_list(body["names"]) and Enum.all?(body["names"], &is_binary/1)) do
+        up(conn, fn s ->
+          {:ok, all} = Session.reset(s, body["names"])
+          send_json(conn, 200, all)
+        end)
+      else
+        error(conn, 400, "names is a list of settings")
+      end
+    end)
+  end
 
   get "/view" do
     up(conn, fn s -> send_json(conn, 200, Session.view(s)) end)
@@ -30,9 +78,11 @@ defmodule CascodeWeb.API do
   post "/say" do
     with {:ok, body} <- body(conn), {:ok, text} <- text(body["text"]), {:ok, wait} <- flag(body, "wait", false) do
       up(conn, fn s ->
-        {:ok, id} = Session.say(s, text)
-
-        if wait, do: turn(conn, Session.await(s, id)), else: send_json(conn, 200, %{id: id})
+        case Session.say(s, text) do
+          {:ok, id} when wait -> turn(conn, Session.await(s, id))
+          {:ok, id} -> send_json(conn, 200, %{id: id})
+          {:error, why} -> error(conn, 400, why)
+        end
       end)
     else
       {:error, conn} -> conn
@@ -46,10 +96,11 @@ defmodule CascodeWeb.API do
          {:ok, replace} <- flag(body, "replace", false),
          {:ok, wait} <- flag(body, "wait", false) do
       up(conn, fn s ->
-        case Session.event(s, event, replace: replace) do
+        case Session.event(s, event, replace: replace, posted: true) do
           {:ok, id} when wait -> turn(conn, Session.await(s, id))
           {:ok, id} -> send_json(conn, 200, %{id: id})
           {:error, {:too_many, why}} -> error(conn, 429, why)
+          {:error, {:off, why}} -> error(conn, 409, why)
           {:error, why} -> error(conn, 400, why)
         end
       end)
@@ -183,9 +234,17 @@ defmodule CascodeWeb.API do
   defp result(conn, {:error, _}), do: error(conn, 404, "no such decision, or nothing waits under that number")
 
   defp up(conn, fun) do
-    case GenServer.whereis(Application.fetch_env!(:cascode_web, :session)) do
-      nil -> error(conn, 503, "the session is not answering")
-      _ -> fun.(Application.fetch_env!(:cascode_web, :session))
+    server = conn.private[:cascode_server] || Application.fetch_env!(:cascode_web, :session)
+
+    cond do
+      server == nil ->
+        error(conn, 404, "there is no session of its own here: name an environment, /api/environments/NAME/...")
+
+      GenServer.whereis(server) == nil ->
+        error(conn, 503, "the session is not answering")
+
+      true ->
+        fun.(server)
     end
   catch
     :exit, _ -> error(conn, 503, "the session is not answering")

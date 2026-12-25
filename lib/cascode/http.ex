@@ -1,6 +1,7 @@
 defmodule Cascode.HTTP do
   @moduledoc """
-  The little HTTP/1.1 the System 2 tier needs, on `:gen_tcp`: a server on 127.0.0.1 and a client for `http://` URLs.
+  The little HTTP/1.1 that Cascode needs, on `:gen_tcp`: a server on 127.0.0.1 and a client for `http://` URLs, and
+  `https://` ones (`:ssl`, the certificate checked against the machine's own list).
 
   One request per connection. Both ends belong to the process that uses them, so stopping that process closes its
   sockets; a model server then stops generating for a run that has ended.
@@ -88,23 +89,87 @@ defmodule Cascode.HTTP do
           {:ok, acc} | {:error, term}
         when acc: term
   def request(method, url, headers, body, acc, fun, timeout \\ 600_000) do
-    %URI{scheme: "http", host: host, port: port} = uri = URI.parse(url)
+    %URI{scheme: scheme, host: host, port: port} = uri = URI.parse(url)
     path = (uri.path || "/") <> if(uri.query, do: "?" <> uri.query, else: "")
     length = IO.iodata_length(body)
     headers = [{"host", "#{host}:#{port}"}, {"connection", "close"}, {"content-length", "#{length}"} | headers]
     head = [method, " ", path, " HTTP/1.1\r\n", for({k, v} <- headers, do: [k, ": ", v, "\r\n"]), "\r\n"]
 
-    with {:ok, s} <-
-           :gen_tcp.connect(String.to_charlist(host), port, [:binary, active: false, packet: :http_bin], 10_000) do
+    with {:ok, s} <- connect(scheme, String.to_charlist(host), port) do
       try do
-        with :ok <- :gen_tcp.send(s, [head, body]),
+        with :ok <- transport(s).send(s, [head, body]),
              {:ok, status, headers} <- read_head(s, timeout),
              do: read_body(s, headers, fun.({:head, status, headers}, acc), fun, timeout)
       after
-        :gen_tcp.close(s)
+        transport(s).close(s)
       end
     end
   end
+
+  @opts [:binary, active: false, packet: :http_bin]
+  defp connect("http", host, port), do: :gen_tcp.connect(host, port, @opts, 10_000)
+
+  defp connect("https", host, port) do
+    match = [match_fun: :public_key.pkix_verify_hostname_match_fun(:https)]
+    tls = [verify: :verify_peer, cacerts: :public_key.cacerts_get(), customize_hostname_check: match, log_level: :error]
+    :ssl.connect(host, port, @opts ++ tls, 10_000)
+  end
+
+  defp transport(s) when elem(s, 0) == :sslsocket, do: :ssl
+  defp transport(_), do: :gen_tcp
+
+  defp options(s, opts), do: if(transport(s) == :ssl, do: :ssl.setopts(s, opts), else: :inet.setopts(s, opts))
+
+  @doc """
+  A request to an address that is not trusted to answer well: `{:ok, status, headers, body}` or `{:error, why}`, never a
+  crash. `:timeout` is for all of it (default 10,000 ms), and of the body no more than `:most` bytes are read (default
+  65,536). It follows no redirect: that is the caller's to decide.
+  """
+  def ask(method, url, headers, body, opts \\ []) do
+    most = opts[:most] || 65_536
+
+    collect = fn
+      {:head, status, headers}, _ -> {status, headers, ""}
+      {:data, _}, {_, _, got} = all when byte_size(got) >= most -> throw({:enough, all})
+      {:data, data}, {status, headers, got} -> {status, headers, got <> data}
+    end
+
+    {pid, ref} =
+      spawn_monitor(fn ->
+        got =
+          try do
+            request(method, url, headers, body, nil, collect, opts[:timeout] || 10_000)
+          catch
+            {:enough, all} -> {:ok, all}
+            # no report of it: the headers may hold a key
+            _, _ -> {:error, :bad_answer}
+          end
+
+        exit({:shutdown, got})
+      end)
+
+    receive do
+      {:DOWN, ^ref, _, _, {:shutdown, {:ok, {status, headers, got}}}} ->
+        {:ok, status, headers, binary_part(got, 0, min(byte_size(got), most))}
+
+      {:DOWN, ^ref, _, _, {:shutdown, {:error, why}}} ->
+        {:error, why}
+
+      {:DOWN, ^ref, _, _, _} ->
+        {:error, :bad_answer}
+    after
+      opts[:timeout] || 10_000 ->
+        Process.exit(pid, :kill)
+        receive(do: ({:DOWN, ^ref, _, _, _} -> {:error, :timeout}))
+    end
+  end
+
+  @doc "Why a request failed, in a few words."
+  def why(:timeout), do: "no answer in time"
+  def why(:closed), do: "it closed the connection"
+  def why(reason) when is_atom(reason) and reason != :bad_answer, do: to_string(:inet.format_error(reason))
+  def why({:tls_alert, {kind, _}}), do: "TLS: #{kind}"
+  def why(_), do: "not an answer in HTTP"
 
   @doc "Sends a body and returns the whole answer: `{:ok, status, body}`."
   def fetch(method, url, headers, body, timeout \\ 600_000) do
@@ -118,7 +183,7 @@ defmodule Cascode.HTTP do
   end
 
   defp read_head(s, timeout) do
-    with {:ok, {:http_response, _, status, _}} <- :gen_tcp.recv(s, 0, timeout),
+    with {:ok, {:http_response, _, status, _}} <- transport(s).recv(s, 0, timeout),
          {:ok, headers} <- read_headers(s, timeout) do
       if status in 100..199, do: read_head(s, timeout), else: {:ok, status, headers}
     else
@@ -128,7 +193,7 @@ defmodule Cascode.HTTP do
   end
 
   defp read_headers(s, timeout, acc \\ %{}) do
-    case :gen_tcp.recv(s, 0, timeout) do
+    case transport(s).recv(s, 0, timeout) do
       {:ok, {:http_header, _, name, _, value}} ->
         read_headers(s, timeout, Map.put(acc, name |> to_string() |> String.downcase(), value))
 
@@ -147,18 +212,18 @@ defmodule Cascode.HTTP do
     if String.downcase(Map.get(headers, "transfer-encoding", "")) == "chunked" do
       read_chunks(s, acc, fun, timeout)
     else
-      :ok = :inet.setopts(s, packet: :raw)
+      :ok = options(s, packet: :raw)
       left = headers["content-length"] && String.to_integer(headers["content-length"])
       read_rest(s, left, acc, fun, timeout)
     end
   end
 
   defp read_chunks(s, acc, fun, timeout) do
-    :ok = :inet.setopts(s, packet: :line)
+    :ok = options(s, packet: :line)
 
-    with {:ok, line} <- :gen_tcp.recv(s, 0, timeout),
+    with {:ok, line} <- transport(s).recv(s, 0, timeout),
          {size, _} <- Integer.parse(line, 16) do
-      :ok = :inet.setopts(s, packet: :raw)
+      :ok = options(s, packet: :raw)
 
       if size == 0 do
         {:ok, acc}
@@ -176,7 +241,7 @@ defmodule Cascode.HTTP do
   defp read_rest(_s, 0, acc, _fun, _timeout), do: {:ok, acc}
 
   defp read_rest(s, left, acc, fun, timeout) do
-    case :gen_tcp.recv(s, 0, timeout) do
+    case transport(s).recv(s, 0, timeout) do
       {:ok, data} -> read_rest(s, left && max(left - byte_size(data), 0), fun.({:data, data}, acc), fun, timeout)
       {:error, :closed} when left == nil -> {:ok, acc}
       {:error, reason} -> {:error, reason}
@@ -184,5 +249,5 @@ defmodule Cascode.HTTP do
   end
 
   defp read_exactly(_s, 0, _timeout), do: {:ok, ""}
-  defp read_exactly(s, n, timeout), do: :gen_tcp.recv(s, n, timeout)
+  defp read_exactly(s, n, timeout), do: transport(s).recv(s, n, timeout)
 end

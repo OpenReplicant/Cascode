@@ -6,7 +6,7 @@ defmodule Cascode.Session do
   session; a source that acts on the answers to its events subscribes with a filter (`Cascode.Event.Filter`) and gets
   only those.
 
-  A source is any process that calls `event/3`: `Cascode.Source.Timer` and `Cascode.Source.Graph` are two; another is
+  A source is any process that calls `event/3` (`Cascode.Source` names those that are here); another is
   started beside the session, under the same supervisor, and finds it by name.
 
       {:ok, session} = Cascode.Session.start_link(loop: [ledger_path: path, tiers: [{Cascode.Tier.System2, opts}]])
@@ -58,6 +58,9 @@ defmodule Cascode.Session do
   - `:exchanges`, how many of the last ones go with a message at the least (default 6; with it up to 11 do, since the oldest are left
     out six at a time);
   - `:limit`, `{count, ms}`: how many events one source may send in that time (default `{60, 60_000}`); more are refused;
+  - `:environment`, a `Cascode.Environment`, which starts a session with it: the session then takes only the events that are
+    described there, without what is to be forgotten, and drops those that are too old. `"senses"` and `"rules"` are then
+    settings too, `reset/2` takes back what was set, and `preview/2` says what would be decided;
   - `:name`, as `GenServer.start_link/3` takes it.
 
   A subscriber gets `{Cascode.Session, session, change}`:
@@ -75,10 +78,12 @@ defmodule Cascode.Session do
   is written of it; one that was made just before the session was killed may be there without its outcome.
   """
   use GenServer
-  alias Cascode.{Event, Ledger, Now}
+  alias Cascode.{Environment, Event, Ledger, Now}
   alias Cascode.Event.Filter
-  alias Cascode.Session.{Outcome, Turn}
+  alias Cascode.Session.{Outcome, Stats, Turn}
   alias Cascode.System2.Recipes
+
+  require Logger
 
   @wait 300_000
   @no "the person said no. Do not ask again; go on without it"
@@ -97,21 +102,65 @@ defmodule Cascode.Session do
     GenServer.start_link(__MODULE__, opts, name)
   end
 
-  @doc "Says something, and returns the number of its turn."
-  @spec say(GenServer.server(), String.t()) :: {:ok, integer}
+  @doc "Says something, and returns the number of its turn. An environment without a person takes no messages."
+  @spec say(GenServer.server(), String.t()) :: {:ok, integer} | {:error, String.t()}
   def say(session, text) when is_binary(text), do: GenServer.call(session, {:say, text})
 
   @doc """
   An event from a source (`Cascode.Event`: `"type"` and `"source"` at least; what it lacks is filled in), and the number
   of its turn; `{:error, {:too_many, why}}` past the source's limit. With `replace: true` it takes the place of one from
   the same source, of the same type and subject, that has not been started. A person's message is said, with `say/2`.
+
+  In an environment, `{:error, why}` too for an event that does not fit, and `{:error, {:off, why}}` for a source that is
+  off. `posted: true` says that it comes from another program: only a source from `"post"` may send one so.
   """
-  @spec event(GenServer.server(), map, keyword) :: {:ok, integer} | {:error, String.t() | {:too_many, String.t()}}
+  @spec event(GenServer.server(), map, keyword) ::
+          {:ok, integer} | {:error, String.t() | {:too_many | :off, String.t()}}
   def event(session, event, opts \\ []) do
     with {:ok, event} <- Event.check(event) do
       if event["source"] == "person" and event["type"] == "message",
         do: {:error, "a person's message is said, not sent as an event"},
-        else: GenServer.call(session, {:event, event, opts[:replace] == true})
+        else:
+          GenServer.call(session, {:event, event, opts[:replace] == true, if(opts[:posted], do: :posted, else: :own)})
+    end
+  end
+
+  @doc false
+  # what came of the action of a decision, by its number: `Cascode.Environment.Actions` tells it
+  def acted(session, event, decision), do: GenServer.call(session, {:acted, event, decision})
+
+  @doc "Whether events are taken from `source` now."
+  def on?(session, source), do: GenServer.call(session, {:on?, source})
+
+  @doc "The environment it was started with (`Cascode.Environment`), or `nil`."
+  def environment(session), do: GenServer.call(session, :environment)
+
+  @doc "How it is doing, in numbers (`Cascode.Session.Stats`)."
+  def stats(session), do: GenServer.call(session, :stats)
+
+  @doc """
+  What would come of an event, or of a person's message (`%{"type" => "message", "source" => "person", "data" => %{"text" =>
+  text}}`), without writing or doing anything, and without counting it: `{:ok, about}`, or `{:error, why}` when it would not
+  be taken. `about` has
+
+  - `"event"`, as it would be kept: without what the environment forgets;
+  - `"levels"`, what each level says (`Cascode.preview/2`);
+  - `"decision"`, the one that would answer, `nil` when none does, or `%{"tier" => "system2", "asked" => false}` when the model
+    would be asked, which is not done here;
+  - `"action"`, what the environment would then do, as described there;
+  - `"off"`, whether the source is off now, so that a real event would be refused.
+
+  The levels are asked in the calling process.
+  """
+  @spec preview(GenServer.server(), map) :: {:ok, map} | {:error, String.t()}
+  def preview(session, event) do
+    with {:ok, event} <- Event.check(event),
+         {:ok, event, input, loop, off?} <- GenServer.call(session, {:preview, event}) do
+      levels = Cascode.preview(loop, input)
+      env = environment(session)
+      decision = Enum.find(levels, &(&1["action"] != nil or &1["asked"] == false))
+      action = env && decision["action"] && Environment.action(env, decision["action"])
+      {:ok, %{"event" => event, "levels" => levels, "decision" => decision, "action" => action, "off" => off?}}
     end
   end
 
@@ -194,8 +243,17 @@ defmodule Cascode.Session do
   @doc "How it cuts in, as `configure/2` takes it."
   def settings(session), do: GenServer.call(session, :settings)
 
-  @doc "Changes how it cuts in (`\"interrupt\"`, `\"messages\"`; what is left out stays), and returns all of it."
+  @doc """
+  Changes how it cuts in (`\"interrupt\"`, `\"messages\"`), and in an environment also `\"senses\"` and `\"rules\"`
+  (`Cascode.Environment.check_settings/2`); what is left out stays, of one source too. Returns all of it.
+  """
   def configure(session, settings), do: GenServer.call(session, {:configure, settings})
+
+  @doc "Takes back what was set while it ran, all of it or the settings named, to what `:settings` and the environment say."
+  def reset(session, names \\ nil), do: GenServer.call(session, {:reset, names})
+
+  @doc "What was set while it ran, and still holds: the names of the settings, in a map as `configure/2` took them."
+  def chosen(session), do: GenServer.call(session, :chosen)
 
   @doc "The settings, filled in from the defaults, or why they are not right."
   def check_settings(settings, now \\ @settings)
@@ -240,7 +298,10 @@ defmodule Cascode.Session do
     tiers = Keyword.get(loop, :tiers, [])
     loop = if opts[:now], do: Keyword.put(loop, :tiers, tell_now(tiers, self())), else: loop
 
-    with {:ok, settings} <- check_settings(opts[:settings] || %{}),
+    env = opts[:environment] && Environment.open(opts[:environment], Keyword.fetch!(loop, :ledger_path))
+
+    with {:ok, settings} <-
+           check_settings(if(env, do: Map.take(env.settings, ~w(interrupt messages)), else: opts[:settings] || %{})),
          {:ok, now} <- start_now(opts[:now]),
          {:ok, loop} <- Cascode.new(Keyword.put(loop, :hooks, hooks)) do
       :ok = Ledger.follow(loop.ledger)
@@ -251,10 +312,11 @@ defmodule Cascode.Session do
       stored = for %{"seq" => seq, "entry" => %{"kind" => "event", "event" => e}} <- lines, into: %{}, do: {seq, e}
       said = for %{"entry" => %{"kind" => "settings", "settings" => set}} <- lines, do: set
 
-      settings =
-        with [_ | _] <- said, {:ok, set} <- check_settings(List.last(said), settings), do: set, else: (_ -> settings)
+      base = if env, do: Map.merge(settings, env.settings), else: settings
+      chosen = still(List.last(said) || %{}, env)
 
       s = %{
+        environment: env,
         loop: loop,
         lanes: lanes(loop, watcher),
         input: opts[:input] || %{},
@@ -267,7 +329,11 @@ defmodule Cascode.Session do
         opts: Keyword.take(opts, [:now]),
         turns: turns,
         next: first + length(turns),
-        settings: settings,
+        # what it was started with, what was set since, and the two together
+        base: base,
+        chosen: chosen,
+        settings: together(base, chosen),
+        stats: Enum.reduce(lines, Stats.new(), &Stats.see(&2, &1)),
         limit: opts[:limit] || @limit,
         exchanges: exchanges,
         counts: %{},
@@ -281,6 +347,8 @@ defmodule Cascode.Session do
         waiting: []
       }
 
+      s = put_rules(s)
+
       # what was not decided before the restart waits again
       # an event of a ledger from before events were in it is not there to go again
       lost = for t <- turns, not Turn.person?(t), not Turn.ended?(t), stored[t.event] == nil, do: t.id
@@ -293,12 +361,63 @@ defmodule Cascode.Session do
             not Turn.person?(t),
             not Turn.ended?(t),
             into: %{},
-            do: {t.id, waits(s, stored[t.event], t.event)}
+            do: {t.id, waits(s, stored[t.event], t.event, came_at(t.at))}
 
       {:ok, %{s | turns: turns, events: events}, {:continue, :go}}
     else
       {:error, reason} -> {:stop, reason}
     end
+  end
+
+  # what was set before a restart, less what does not fit any more, since the description may have changed
+  defp still(said, env) do
+    Map.filter(said, fn {name, value} ->
+      fits? = match?({:ok, _}, checked(env, %{name => value}))
+
+      if not fits?,
+        do: Logger.warning("the setting #{name} from before the restart does not fit any more, and is left out")
+
+      fits?
+    end)
+  end
+
+  defp checked(env, given) do
+    {own, more} = if(is_map(given), do: Map.split(given, ~w(senses rules)), else: {%{}, given})
+
+    with {:ok, _} <- check_settings(more),
+         :ok <-
+           if(env, do: Environment.check_settings(env, own), else: if(own == %{}, do: :ok, else: check_settings(own))),
+         do: {:ok, given}
+  end
+
+  # of the sources, what was set of each lies over what is said of it
+  defp together(base, set) do
+    Map.merge(base, set, fn
+      "senses", a, b -> Map.merge(a, b, fn _, a, b -> Map.merge(a, b) end)
+      _, _, b -> b
+    end)
+  end
+
+  # the rules are a setting too, and are used from the next event on
+  defp put_rules(%{settings: %{"rules" => rules}} = s) do
+    put = fn
+      %{tiers: tiers} = loop ->
+        %{loop | tiers: for({m, state} <- tiers, do: {m, if(m == Cascode.Tier.RuleMatch, do: rules, else: state)})}
+
+      nil ->
+        nil
+    end
+
+    %{s | loop: put.(s.loop), lanes: s.lanes |> Map.update!(:quick, put) |> Map.update!(:slow, put)}
+  end
+
+  defp put_rules(s), do: s
+
+  defp came_at(nil), do: System.os_time(:millisecond)
+
+  defp came_at(at) do
+    {:ok, at, _} = DateTime.from_iso8601(at)
+    DateTime.to_unix(at, :millisecond)
   end
 
   # open when this conversation was marked and nothing private came in since, as far as the ledger says
@@ -333,7 +452,11 @@ defmodule Cascode.Session do
     end
   end
 
-  defp waits(s, event, seq), do: %{event: event, seq: seq, lane: if(s.lanes.quick, do: :quick, else: :slow), tried: nil}
+  # an event is as old as it says, and at least as old as it has been here
+  defp waits(s, event, seq, came) do
+    born = min(Environment.born(event) || came, came)
+    %{event: event, seq: seq, lane: if(s.lanes.quick, do: :quick, else: :slow), tried: nil, born: born}
+  end
 
   defp guard(_session, [], _wait), do: []
 
@@ -352,37 +475,86 @@ defmodule Cascode.Session do
 
   @impl true
   def handle_call({:say, text}, _from, s) do
-    {:ok, seq, _} =
-      Ledger.append(s.loop.ledger, %{"kind" => "event", "event" => Event.new("message", "person", %{"text" => text})})
-
-    if s.now, do: Now.event(s.now, text)
-
-    turn = %{Turn.new(s.next, text) | event: seq}
-    s = put(%{s | next: s.next + 1, turns: s.turns ++ [turn]}, turn.id, & &1)
-    {:reply, {:ok, turn.id}, arrived(s, turn)}
+    if s.environment && not Environment.person?(s.environment),
+      do: {:reply, {:error, "there is no person in this environment, so it takes no messages"}, s},
+      else: said(text, s)
   end
 
-  def handle_call({:event, event, replace?}, _from, s) do
-    case count(s, event["source"]) do
-      {:ok, s} ->
-        s = if replace?, do: replace(s, event), else: s
-        {:ok, seq, _} = Ledger.append(s.loop.ledger, %{"kind" => "event", "event" => event})
-        if s.now, do: Now.event(s.now, event)
-        turn = %{Turn.new(s.next, Event.label(event), event) | event: seq}
+  def handle_call({:event, event, replace?, how}, _from, s) do
+    with {:ok, event} <- takes(s, event, how), {:ok, s} <- count(s, event["source"]) do
+      {id, s} = came_in(s, event, %{}, replace?)
+      {:reply, {:ok, id}, s}
+    else
+      {:error, why} = error ->
+        why = with {_, why} <- why, do: why
+        {:reply, error, %{s | stats: Stats.refused(s.stats, event["source"], why)}}
+    end
+  end
 
-        s = %{
-          s
-          | next: s.next + 1,
-            turns: forget(s.turns) ++ [turn],
-            events: Map.put(s.events, turn.id, waits(s, event, seq))
-        }
+  # what an action did is always written down. The levels are asked about it when the environment senses its own actions, and
+  # not for ever: after so many that led to one another it is only noted
+  def handle_call({:acted, event, decision}, _from, s) do
+    led = Ledger.fetch(s.loop.ledger, decision)["event"]
+    chain = ((led && Ledger.fetch(s.loop.ledger, led)["chain"]) || 0) + 1
+    more = %{"after" => decision, "chain" => chain}
 
-        s = put(s, turn.id, & &1)
-        s = if s.lanes.quick, do: next_quick(s), else: arrived(s, turn)
-        {:reply, {:ok, turn.id}, s}
+    noted =
+      cond do
+        Environment.own_actions(s.environment) == nil -> "not sensed"
+        chain > s.environment.chain -> "#{s.environment.chain} actions led to this one"
+        true -> nil
+      end
 
-      {:error, _} = too_many ->
-        {:reply, too_many, s}
+    with nil <- noted, {:ok, event} <- takes(s, event, :own), {:ok, s} <- count(s, event["source"]) do
+      {_, s} = came_in(s, event, more, false)
+      {:reply, :ok, s}
+    else
+      why ->
+        why = with({:error, why} <- why, do: with({_, why} <- why, do: why))
+        # what is forgotten of an action is, also when nobody is asked about it
+        event = with({:ok, kept} <- Environment.take(s.environment, event, :own), do: kept, else: (_ -> event))
+
+        {:ok, _, _} =
+          Ledger.append(s.loop.ledger, Map.merge(more, %{"kind" => "event", "event" => event, "noted" => why}))
+
+        {:reply, :ok, s}
+    end
+  end
+
+  def handle_call({:on?, source}, _from, s), do: {:reply, s.settings["senses"][source]["on"] != false, s}
+  def handle_call(:environment, _from, s), do: {:reply, s.environment && %{s.environment | salt: nil}, s}
+
+  def handle_call(:stats, _from, s) do
+    waiting = Enum.count(s.turns, &(not Turn.ended?(&1)))
+    {:reply, Stats.show(s.stats, waiting), s}
+  end
+
+  def handle_call(:chosen, _from, s), do: {:reply, s.chosen, s}
+
+  def handle_call({:preview, %{"source" => "person", "type" => "message"} = event}, _from, s) do
+    text = is_map(event["data"]) && event["data"]["text"]
+
+    cond do
+      not is_binary(text) or String.trim(text) == "" ->
+        {:reply, {:error, "data.text: missing"}, s}
+
+      s.environment && not Environment.person?(s.environment) ->
+        {:reply, {:error, "there is no person in this environment"}, s}
+
+      true ->
+        {:reply, {:ok, event, message_input(s, text), s.loop, false}, s}
+    end
+  end
+
+  def handle_call({:preview, event}, _from, s) do
+    env = s.environment
+
+    case if(env, do: Environment.take(env, event, :own), else: {:ok, event}) do
+      {:ok, event} ->
+        {:reply, {:ok, event, event_input(s, event), s.loop, s.settings["senses"][event["source"]]["on"] == false}, s}
+
+      error ->
+        {:reply, error, s}
     end
   end
 
@@ -461,6 +633,8 @@ defmodule Cascode.Session do
   def handle_call({:ask, event, tool, wait}, {pid, _} = from, s) do
     id = System.unique_integer([:positive, :monotonic])
     call = %{id: id, run: event["run"], tool: tool, arguments: Turn.cut(event["arguments"])}
+    # one that is no step of a run is the action of a decision
+    call = if event["run"], do: call, else: Map.put(call, :decision, event["decision"])
     timer = Process.send_after(self(), {:unanswered, id, div(wait, 1000)}, wait)
 
     {:noreply,
@@ -479,40 +653,35 @@ defmodule Cascode.Session do
   def handle_call(:settings, _from, s), do: {:reply, s.settings, s}
 
   def handle_call({:configure, settings}, _from, s) do
-    case check_settings(settings, s.settings) do
-      {:ok, all} ->
-        {:ok, _, _} = Ledger.append(s.loop.ledger, %{"kind" => "settings", "settings" => all})
-        {:reply, {:ok, all}, %{s | settings: all}}
+    case checked(s.environment, settings) do
+      {:ok, _} ->
+        # how it cuts in is one choice, so the two of it are set together
+        cuts =
+          if Map.take(settings, ~w(interrupt messages)) == %{},
+            do: %{},
+            else: Map.take(s.settings, ~w(interrupt messages))
+
+        s = choose(s, together(s.chosen, Map.merge(cuts, settings)))
+        {:reply, {:ok, s.settings}, s}
 
       error ->
         {:reply, error, s}
     end
   end
 
+  def handle_call({:reset, names}, _from, s) do
+    s = choose(s, if(names, do: Map.drop(s.chosen, names), else: %{}))
+    {:reply, {:ok, s.settings}, s}
+  end
+
+  # the ledger has only what was set, so that the rest goes on following what the session is started with
+  defp choose(s, chosen) do
+    {:ok, _, _} = Ledger.append(s.loop.ledger, %{"kind" => "settings", "settings" => chosen})
+    put_rules(%{s | chosen: chosen, settings: together(s.base, chosen)})
+  end
+
   @impl true
-  # what comes of a decision, whenever
-  def handle_info({Ledger, %{"entry" => %{"kind" => "outcome", "decision" => seq}} = line}, s) do
-    turn = Enum.find(s.turns, &(&1.decision == seq))
-    {:noreply, if(turn, do: put(s, turn.id, &Turn.see(&1, line)), else: s)}
-  end
-
-  # something private came in, in the middle of a run: the conversation is private from here on
-  def handle_info({Ledger, %{"entry" => %{"kind" => "private"}}}, s), do: {:noreply, %{s | label: :private}}
-
-  # a decision is about its event's turn, in whichever lane it was made
-  def handle_info({Ledger, %{"entry" => %{"kind" => "decision", "event" => seq}} = line}, s) when is_integer(seq) do
-    case Enum.find(s.turns, &(&1.event == seq and &1.state == :working)) do
-      %{id: id} -> {:noreply, put(s, id, &Turn.see(&1, line))}
-      nil -> {:noreply, at_work(s, &Turn.see(&1, line))}
-    end
-  end
-
-  # the rest is about what System 2 is working on
-  def handle_info({Ledger, line}, s) do
-    s = if s.work, do: update_in(s.work.runs, &Outcome.hear(&1, line["seq"], line["entry"])), else: s
-    {:noreply, at_work(s, &Turn.see(&1, line))}
-  end
-
+  def handle_info({Ledger, line}, s), do: heard(line, %{s | stats: Stats.see(s.stats, line)})
   def handle_info({:cascode, event}, s), do: {:noreply, at_work(s, &Turn.hear(&1, event))}
 
   def handle_info({ref, result}, %{quick: %{ref: ref, id: id}} = s) do
@@ -592,6 +761,36 @@ defmodule Cascode.Session do
 
   def handle_info(_, s), do: {:noreply, s}
 
+  ## What the ledger says
+
+  # what comes of a decision, whenever
+  defp heard(%{"entry" => %{"kind" => "outcome", "decision" => seq}} = line, s) do
+    turn = Enum.find(s.turns, &(&1.decision == seq))
+    {:noreply, if(turn, do: put(s, turn.id, &Turn.see(&1, line)), else: s)}
+  end
+
+  defp heard(%{"entry" => %{"kind" => kind, "after" => seq}} = line, s) when kind in ~w(action event) do
+    turn = Enum.find(s.turns, &(&1.decision == seq))
+    {:noreply, if(turn, do: put(s, turn.id, &Turn.see(&1, line)), else: s)}
+  end
+
+  # something private came in, in the middle of a run: the conversation is private from here on
+  defp heard(%{"entry" => %{"kind" => "private"}}, s), do: {:noreply, %{s | label: :private}}
+
+  # a decision is about its event's turn, in whichever lane it was made
+  defp heard(%{"entry" => %{"kind" => "decision", "event" => seq}} = line, s) when is_integer(seq) do
+    case Enum.find(s.turns, &(&1.event == seq and &1.state == :working)) do
+      %{id: id} -> {:noreply, put(s, id, &Turn.see(&1, line))}
+      nil -> {:noreply, at_work(s, &Turn.see(&1, line))}
+    end
+  end
+
+  # the rest is about what System 2 is working on
+  defp heard(line, s) do
+    s = if s.work, do: update_in(s.work.runs, &Outcome.hear(&1, line["seq"], line["entry"])), else: s
+    {:noreply, at_work(s, &Turn.see(&1, line))}
+  end
+
   @impl true
   def terminate(_reason, s) do
     for work <- [s.work, s.quick], work, do: Process.exit(work.pid, :kill)
@@ -610,8 +809,33 @@ defmodule Cascode.Session do
 
   ## The lanes
 
+  # an event has waited as long as it may, or was too old as it came: it is dropped, not acted on. This is looked at when
+  # something could be begun, so nothing is begun too late
+  defp expire(%{environment: nil} = s), do: s
+
+  defp expire(s) do
+    now = System.os_time(:millisecond)
+
+    old =
+      for {id, e} <- s.events,
+          age = s.settings["senses"][e.event["source"]]["age_ms"],
+          now - e.born > age,
+          do: {id, e.seq}
+
+    Enum.reduce(old, s, fn {id, seq}, s ->
+      if match?(%{state: :waiting}, find(s, id)) do
+        {:ok, _, _} = Ledger.append(s.loop.ledger, %{"kind" => "dropped", "event" => seq, "why" => "too old"})
+        put(%{s | events: Map.delete(s.events, id)}, id, &Turn.old/1)
+      else
+        s
+      end
+    end)
+  end
+
   # the quick levels take the events one by one, in the order they came
   defp next_quick(%{quick: nil, lanes: %{quick: quick} = lanes} = s) when quick != nil do
+    s = expire(s)
+
     case Enum.find(s.turns, &(&1.state == :waiting and s.events[&1.id][:lane] == :quick)) do
       nil ->
         s
@@ -628,11 +852,45 @@ defmodule Cascode.Session do
 
   defp next_quick(s), do: s
 
+  defp said(text, s) do
+    {:ok, seq, _} =
+      Ledger.append(s.loop.ledger, %{"kind" => "event", "event" => Event.new("message", "person", %{"text" => text})})
+
+    if s.now, do: Now.event(s.now, text)
+
+    turn = %{Turn.new(s.next, text) | event: seq, at: at(s, seq)}
+    s = put(%{s | next: s.next + 1, turns: s.turns ++ [turn]}, turn.id, & &1)
+    {:reply, {:ok, turn.id}, arrived(s, turn)}
+  end
+
+  # another source's event: into the ledger, and down the levels
+  defp came_in(s, event, more, replace?) do
+    s = if replace?, do: replace(s, event), else: s
+    {:ok, seq, _} = Ledger.append(s.loop.ledger, Map.merge(more, %{"kind" => "event", "event" => event}))
+    if s.now, do: Now.event(s.now, event)
+    at = at(s, seq)
+    turn = %{Turn.new(s.next, Event.label(event), event) | event: seq, at: at}
+
+    s = %{
+      s
+      | next: s.next + 1,
+        turns: forget(s.turns) ++ [turn],
+        events: Map.put(s.events, turn.id, waits(s, event, seq, came_at(at)))
+    }
+
+    s = put(s, turn.id, & &1)
+    {turn.id, if(s.lanes.quick, do: next_quick(s), else: arrived(s, turn))}
+  end
+
+  defp at(s, seq), do: s.loop.ledger |> Ledger.at(seq) |> DateTime.to_iso8601()
+
   # something has come to wait for System 2: it starts it, or cuts in, or waits, as the settings say
   defp arrived(%{work: nil} = s, _turn), do: next(s)
 
   defp arrived(s, turn) do
-    case cut_in(s, turn) do
+    s = expire(s)
+
+    case if(match?(%{state: :waiting}, find(s, turn.id)), do: cut_in(s, turn), else: "never") do
       "never" ->
         s
 
@@ -669,7 +927,7 @@ defmodule Cascode.Session do
 
     if Turn.person?(turn) do
       s = put(s, id, &%{&1 | state: :interrupted, why: "put back", doing: nil})
-      copy = %{Turn.new(s.next, turn.text) | event: turn.event}
+      copy = %{Turn.new(s.next, turn.text) | event: turn.event, at: turn.at}
       put(%{s | next: s.next + 1, turns: s.turns ++ [copy]}, copy.id, & &1)
     else
       s = update_in(s.events[id], &%{&1 | lane: :slow})
@@ -696,6 +954,8 @@ defmodule Cascode.Session do
 
   # System 2 takes a person's messages first, then the events, one at a time
   defp next(%{work: nil} = s) do
+    s = expire(s)
+
     case up_next(s) do
       nil ->
         s
@@ -716,9 +976,7 @@ defmodule Cascode.Session do
     s = Enum.reduce(said, s, &put(&2, &1, fn t -> if t.state == :waiting, do: %{t | state: :interrupted}, else: t end))
     s = put(s, turn.id, &%{&1 | state: :working, doing: "reading your message"})
     earlier = Enum.map(said, &find(s, &1))
-    input = Map.put(s.input, "text", turn.text)
-    # with labels, a message has the conversation's, whatever `:input` says
-    input = if s.labels, do: Map.put(input, "private", s.label != :open), else: input
+    input = message_input(s, turn.text)
 
     input =
       if earlier == [],
@@ -726,6 +984,12 @@ defmodule Cascode.Session do
         else: Map.put(input, "earlier", earlier |> recent(s.exchanges) |> Enum.map(&exchange/1))
 
     work(s, turn.id, s.loop, input, event: turn.event)
+  end
+
+  # with labels, a message has the conversation's, whatever `:input` says
+  defp message_input(s, text) do
+    input = Map.put(s.input, "text", text)
+    if s.labels, do: Map.put(input, "private", s.label != :open), else: input
   end
 
   defp event_work(s, turn) do
@@ -773,9 +1037,23 @@ defmodule Cascode.Session do
     end
   end
 
+  # an environment takes what is described there, from a source that is on
+  defp takes(%{environment: nil}, event, _how), do: {:ok, event}
+
+  defp takes(s, %{"source" => source} = event, how) do
+    with {:ok, _} = taken <- Environment.take(s.environment, event, how) do
+      if s.settings["senses"][source]["on"], do: taken, else: {:error, {:off, "#{source} is off"}}
+    end
+  end
+
   # a source may send so many events in a while
   defp count(s, source) do
-    {most, ms} = s.limit
+    {most, ms} =
+      case s.settings["senses"][source]["limit"] do
+        %{"count" => most, "ms" => ms} -> {most, ms}
+        nil -> s.limit
+      end
+
     now = System.monotonic_time(:millisecond)
 
     case s.counts[source] do
@@ -807,7 +1085,9 @@ defmodule Cascode.Session do
   defp stop_work(%{work: nil} = s, _again, _by), do: s
 
   defp stop_work(s, again, by) do
-    s = Enum.reduce(Map.keys(s.asking), s, &close(&2, &1, {:block, "interrupted"}, "session"))
+    # an action that waits for a yes is no part of the run
+    runs = for {id, a} <- s.asking, a.call.run, do: id
+    s = Enum.reduce(runs, s, &close(&2, &1, {:block, "interrupted"}, "session"))
     Cascode.interrupt(s.work.pid)
     # it may be stopped twice before it ends: the first says what stopped it, and any may say that it does not go again
     again = again and (s.work.stopped == nil or s.work.again)
@@ -820,7 +1100,8 @@ defmodule Cascode.Session do
     Process.cancel_timer(asked.timer)
     entry = %{"kind" => "permission", "tool" => asked.call.tool, "yes" => answer == :ok, "by" => who}
     entry = with {:block, reason} <- answer, do: Map.put(entry, "reason", reason), else: (:ok -> entry)
-    {:ok, _, _} = Ledger.append(s.loop.ledger, Map.put(entry, "run", asked.call.run))
+    about = if asked.call.run, do: %{"run" => asked.call.run}, else: %{"decision" => asked.call.decision}
+    {:ok, _, _} = Ledger.append(s.loop.ledger, Map.merge(entry, about))
     GenServer.reply(asked.from, answer)
     tell_asking(s)
   end

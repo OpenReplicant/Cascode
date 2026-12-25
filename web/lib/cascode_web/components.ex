@@ -3,6 +3,9 @@ defmodule CascodeWeb.Components do
   use Phoenix.Component
 
   attr :base, :string, required: true
+  attr :chat, :any, default: nil, doc: "the path of the chat, if there is one"
+  attr :environment, :any, default: nil, doc: "the path of the environment's page, if it has one"
+  attr :environments, :any, default: nil, doc: "the path of the list of environments, if there is one"
   attr :current, :atom, required: true
   attr :up, :any, required: true, doc: "whether the session answers; nil while the page connects"
   attr :title, :string, required: true
@@ -14,7 +17,9 @@ defmodule CascodeWeb.Components do
     <header>
       <h1 :if={!@inside}>{@title}</h1>
       <nav :if={!@inside} aria-label="Pages">
-        <.link navigate={@base <> "/"} aria-current={@current == :chat && "page"}>Chat</.link>
+        <.link :if={@environments} navigate={@environments}>All environments</.link>
+        <.link :if={@chat} navigate={@chat} aria-current={@current == :chat && "page"}>Chat</.link>
+        <.link :if={@environment} navigate={@environment} aria-current={@current == :environment && "page"}>Environment</.link>
         <.link navigate={@base <> "/decisions"} aria-current={@current == :decisions && "page"}>Decisions</.link>
       </nav>
       <span class={["up", @up && "on"]} role="status">{status(@up)}</span>
@@ -33,6 +38,103 @@ defmodule CascodeWeb.Components do
     ~H"""
     <.link :if={!@inside} navigate={@path}>{render_slot(@inner_block)}</.link>
     <a :if={@inside} href={@path} target="_blank" rel="noreferrer">{render_slot(@inner_block)}</a>
+    """
+  end
+
+  @doc "The name of a level, for a person: what a description calls it."
+  def level("exact_cache"), do: "cache"
+  def level("rule_match"), do: "rules"
+  def level("nearest_case"), do: "nearest"
+  def level("system2"), do: "model"
+  def level("abstain"), do: "none"
+  def level(tier), do: tier
+
+  @doc "How long ago a time in ISO 8601 was."
+  def ago(nil), do: "never"
+
+  def ago(at) do
+    {:ok, at, _} = DateTime.from_iso8601(at)
+
+    case max(DateTime.diff(DateTime.utc_now(), at), 0) do
+      s when s < 60 -> "#{s} s ago"
+      s when s < 3600 -> "#{div(s, 60)} min ago"
+      s when s < 172_800 -> "#{div(s, 3600)} h ago"
+      s -> "#{div(s, 86_400)} days ago"
+    end
+  end
+
+  attr :stats, :map, required: true, doc: "as `Cascode.Session.stats/1` gives them"
+  attr :asking, :integer, required: true, doc: "how many actions wait for a yes"
+
+  @doc "How an environment is doing, in numbers, with the events of the last hour as bars."
+  def numbers(assigns) do
+    assigns = assign(assigns, most: max(Enum.max(assigns.stats.events), 1), sum: Enum.sum(assigns.stats.events))
+
+    ~H"""
+    <dl class="numbers">
+      <div>
+        <dt>Events, last hour</dt>
+        <dd>
+          {@sum}
+          <svg viewBox="0 0 240 24" role="img" aria-label={"#{@sum} events in the last hour, at most #{@most} in a minute"}>
+            <rect class="floor" x="0" y="23" width="240" height="1" />
+            <g :for={{n, i} <- Enum.with_index(@stats.events)}>
+              <title>{n} {if i == 59, do: "in this minute", else: "#{59 - i} min ago"}</title>
+              <rect class="hit" x={i * 4} y="0" width="4" height="24" />
+              <rect :if={n > 0} x={i * 4} y={23 - bar(n, @most)} width="3" height={bar(n, @most)} rx="1" />
+            </g>
+          </svg>
+        </dd>
+      </div>
+      <div>
+        <dt>This minute</dt>
+        <dd>{List.last(@stats.events)}</dd>
+      </div>
+      <div>
+        <dt>Last event</dt>
+        <dd>{ago(@stats.last)}</dd>
+      </div>
+      <div>
+        <dt>Waiting</dt>
+        <dd>{@stats.waiting}</dd>
+      </div>
+      <div :if={@asking > 0} class="asks">
+        <dt>For your yes</dt>
+        <dd>{@asking}</dd>
+      </div>
+      <div :if={@stats.refused.count > 0}>
+        <dt>Refused</dt>
+        <dd>{@stats.refused.count}</dd>
+      </div>
+      <div :if={@stats.dropped["too old"]}>
+        <dt>Too old</dt>
+        <dd>{@stats.dropped["too old"]}</dd>
+      </div>
+    </dl>
+    """
+  end
+
+  defp bar(n, most), do: max(round(n / most * 22), 2)
+
+  attr :stats, :map, required: true
+  attr :levels, :list, required: true, doc: "the names of the levels, in their order"
+
+  @doc "Which share of the last decisions each level made."
+  def shares(assigns) do
+    counts = for {tier, n} <- assigns.stats.levels, into: %{}, do: {level(tier), n}
+    assigns = assign(assigns, rows: for(name <- assigns.levels ++ ["none"], do: {name, counts[name] || 0}))
+
+    ~H"""
+    <p :if={@stats.of == 0} class="note">Nothing has been decided yet.</p>
+    <table :if={@stats.of > 0} class="shares">
+      <caption>Who answered the last {if @stats.of == 1, do: "event", else: "#{@stats.of} events"}</caption>
+      <tr :for={{name, n} <- @rows} :if={name != "none" or n > 0}>
+        <th scope="row">{name}</th>
+        <td><meter min="0" max={@stats.of} value={n}>{n}</meter></td>
+        <td>{round(n / @stats.of * 100)}%</td>
+        <td class="note">{n}</td>
+      </tr>
+    </table>
     """
   end
 

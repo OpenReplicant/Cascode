@@ -1,0 +1,24 @@
+{
+  "name": "assistant",
+  "title": "Assistant",
+  "about": "A chat. One rule knows the opening hours; with a model it answers the rest.",
+  "senses": {
+    "person": {"from": "person"}
+  },
+  "actions": {
+    "reply": {"do": "reply"}
+  },
+  "levels": [
+    {"level": "cache"},
+    {
+      "level": "rules",
+      "rules": [
+        {
+          "when": {"field": "text", "matches": "(?i)opening hours"},
+          "action": "We are open from 9 to 17 on weekdays.",
+          "confidence": 1.0
+        }
+      ]
+    }
+  ]
+}

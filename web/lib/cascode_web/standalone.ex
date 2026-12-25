@@ -27,6 +27,7 @@ defmodule CascodeWeb.Standalone do
     plug :protect_from_forgery
     plug :put_secure_browser_headers, %{"content-security-policy" => @csp, "cache-control" => "no-store"}
     plug :let_in
+    plug :first_page
   end
 
   pipeline :api do
@@ -42,6 +43,11 @@ defmodule CascodeWeb.Standalone do
 
   scope "/" do
     pipe_through :page
+
+    cascode_environments("/environments",
+      environments: {:env, :cascode_web, :environments},
+      on_mount: CascodeWeb.Standalone.SignedIn
+    )
 
     cascode_session("/",
       session: {:env, :cascode_web, :session},
@@ -59,6 +65,16 @@ defmodule CascodeWeb.Standalone do
     end
   end
 
+  # without a session of its own, the first page is the list of the environments
+  defp first_page(%{path_info: ["environments" | _]} = conn, _), do: conn
+  defp first_page(%{path_info: ["assets" | _]} = conn, _), do: conn
+
+  defp first_page(conn, _) do
+    if Application.fetch_env!(:cascode_web, :session),
+      do: conn,
+      else: conn |> Phoenix.Controller.redirect(to: "/environments") |> halt()
+  end
+
   defp let_in(conn, _), do: put_session(conn, "signed_in", true)
 end
 
@@ -71,11 +87,17 @@ defmodule CascodeWeb.Standalone.SignedIn do
 end
 
 defmodule CascodeWeb.Standalone.Health do
-  @moduledoc "200 while the session's process is alive, else 503."
+  @moduledoc "200 while the session's process is alive, and that of every environment, else 503."
   def init(opts), do: opts
 
   def call(conn, _) do
-    alive = match?(pid when is_pid(pid), GenServer.whereis(Application.fetch_env!(:cascode_web, :session)))
+    session = Application.fetch_env!(:cascode_web, :session)
+
+    all =
+      for({_, server} <- Application.get_env(:cascode_web, :environments, []), do: server) ++
+        List.wrap(session && [session])
+
+    alive = Enum.all?(all, &is_pid(GenServer.whereis(&1)))
     if alive, do: Plug.Conn.send_resp(conn, 200, "ok"), else: Plug.Conn.send_resp(conn, 503, "not answering")
   end
 end

@@ -181,7 +181,9 @@ with a filter in CloudEvents' own form (`Cascode.Event.Filter`: exact, prefix, s
 of its events. Each source may send so many events in a while, and a newer event may take the place of one like it that
 waits. How things cut in is a setting a person can change (rules by filter: at once, after a pause that a later message
 starts again, or never; and whether only the last of the waiting messages is answered, or each), kept in the ledger.
-`Cascode.Source.Timer` and `Cascode.Source.Graph` are the sources besides a person. The tiers see an event without its
+Besides a person there are the sources `Cascode.Source.Timer`, `Cascode.Source.Graph`, `Cascode.Source.Web` (an address that is
+looked at) and `Cascode.Source.Files` (a file or folder that is followed). All of this can be described in one file, with what may be done and what
+is never written down: [environments.md](environments.md). The tiers see an event without its
 `id` and `time`, so a repeat is decided alike; the decision has what every tier said (`tried`) and the loop's `version`, so that how well a
 policy did, and what another would have done, can be worked out later.
 

@@ -70,8 +70,8 @@ IO.inspect({decision["tier"], decision["action"]})    # {"exact_cache", "look_up
 
 ## With a model
 
-Any server that speaks the OpenAI chat API will do, on your machine or elsewhere. Cascode connects over `http://` only,
-so for a service that wants `https://`, run a gateway or proxy on your side.
+Any server that speaks the OpenAI chat API will do, on your machine or elsewhere. The model's
+server is reached over `http://` only, so for a service that wants `https://`, run a gateway or proxy on your side.
 
 ```sh
 export CASCODE_GATEWAY=http://127.0.0.1:8080/v1   # your server's address, up to /v1
@@ -85,8 +85,8 @@ A task is private unless its input says `"private" => false`, and a private task
 
 ## With a web page
 
-`cascode_web` is a second package in this repository: a chat, the decisions and each run's steps, as they happen. Use
-this dependency in place of the one above (it brings `cascode` along):
+`cascode_web` is a second package in this repository. It shows the environments that run, what each senses and does, its
+events and decisions as they happen, and a chat for one with a person in it. Use this dependency in place of the one above (it brings `cascode` along):
 
 ```elixir
 defp deps do
@@ -100,8 +100,27 @@ export PAGE_PASSWORD=$(openssl rand -hex 12); echo $PAGE_PASSWORD
 mix run deps/cascode_web/web/examples/page.exs
 ```
 
-The first time, Mix asks to install Hex and rebar. Then open <http://127.0.0.1:8110> and sign in with any name and that password. Without `CASCODE_MODEL` it answers only its
-one rule (ask about "opening hours"); with the settings above it asks your model.
+The first time, Mix asks to install Hex and rebar. Then open <http://127.0.0.1:8110> and sign in with any name and that password. Two
+environments run, without a model or a key:
+
+- **Assistant**, a chat. Without `CASCODE_MODEL` it answers only its one rule (ask about "opening hours"); with the settings
+  above it asks your model.
+- **Services watched**, which is no chat. Two made-up services are looked at. One stops every minute and a rule has it started again; for the other a
+  person is asked first. With "Try an event" you see which level would answer an event, and what would be done, before anything is.
+
+![One environment: a call that waits for a yes, its events as they come, and an event that is tried](docs/environments.png)
+
+## Your own environment
+
+An environment is one JSON file: what the loop senses (a person, a web address, a file or folder, a timer, events that another program
+posts), how old an event may be, what is never written down, what may be done and what of that needs a person's yes, and which
+levels answer.
+
+```elixir
+{Cascode.Environment, from: "environments/watch.json"}
+```
+
+[docs/environments.md](docs/environments.md) shows how to write one, and what a voice or a camera would need.
 
 ## What is young
 
@@ -114,6 +133,7 @@ one rule (ask about "opening hours"); with the settings above it asks your model
 
 ## Read on
 
+- [docs/environments.md](docs/environments.md): describing an environment in a file.
 - [docs/guide.md](docs/guide.md): skills, System 2, privacy, hooks, sessions, events, the graph.
 - [web/README.md](web/README.md): the pages and their JSON API.
 - [s1-specs/skill-standard.md](s1-specs/skill-standard.md): the skill format.

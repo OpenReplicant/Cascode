@@ -12,10 +12,10 @@ defmodule CascodeWeb.ChatLive do
   alias Phoenix.LiveView.JS
 
   @impl true
-  def mount(_params, session, socket) do
-    case Feed.join(socket, session) do
-      :none ->
-        {:ok, redirect(socket, to: "/")}
+  def mount(params, session, socket) do
+    case Feed.join(socket, params, session) do
+      {:none, path} ->
+        {:ok, redirect(socket, to: path)}
 
       socket ->
         socket = assign(socket, draft: 0, page_title: socket.assigns.title, inside: socket.parent_pid != nil)
@@ -106,7 +106,16 @@ defmodule CascodeWeb.ChatLive do
   def render(assigns) do
     ~H"""
     <div class={["cascode", @inside && "inside"]}>
-      <.header base={@base} current={:chat} up={@up} title={@title} inside={@inside}>
+      <.header
+        base={@base}
+        chat={@chat}
+        environment={@environment}
+        environments={@environments}
+        current={:chat}
+        up={@up}
+        title={@title}
+        inside={@inside}
+      >
         <details :if={@settings} id="settings" class="settings" phx-mounted={JS.ignore_attributes(["open"])}>
           <summary>Interrupting</summary>
           <form id="interrupting" phx-change="settings">
@@ -161,11 +170,13 @@ defmodule CascodeWeb.ChatLive do
           <div :if={t.state in [:working, :interrupted] and t.said} class="reply"><.said text={t.said} /></div>
           <p :if={t.state == :working} class="doing">{if @asking == [], do: t.doing, else: "waiting for your word"}…</p>
           <p :if={t.state == :waiting} class="doing">next…</p>
-          <p :if={t.state == :interrupted} class="note">Interrupted.</p>
+          <p :if={t.state == :interrupted} class="note">
+            {if t.why == "too old", do: "Dropped: it was too old.", else: "Interrupted."}
+          </p>
           <p :if={t.state == :failed} class="note bad" role="alert">No answer: {t.why}</p>
           <div :if={t.reply} class="reply"><.said text={t.reply} /></div>
           <footer :if={t.state == :answered}>
-            <span>{seconds(t.took["ms"])} · {t.took["model"]}{if t.tier not in [nil, "system2"], do: " · #{t.tier}"}</span>
+            <span>{by(t)}</span>
             <.rating turn={t} />
             <.to :if={t.run && @base} path={@base <> "/runs/#{t.run}"} inside={@inside}>Run</.to>
           </footer>
@@ -212,14 +223,21 @@ defmodule CascodeWeb.ChatLive do
 
   attr :call, :map, required: true
 
-  @doc "A call that waits for a person's word."
+  @doc "A call, or an action, that waits for a person's word."
   def asking(assigns) do
     ~H"""
-    <p>It wants to use <strong>{@call.tool}</strong>:</p>
+    <p>It wants to {if @call[:decision], do: "do", else: "use"} <strong>{@call.tool}</strong>:</p>
     <pre>{@call.arguments}</pre>
     <button type="button" class="yes" phx-click="answer" phx-value-asked={@call.id} phx-value-yes="true">Allow</button>
     <button type="button" phx-click="answer" phx-value-asked={@call.id} phx-value-yes="false">Refuse</button>
     """
+  end
+
+  # how long it took, who answered, and what was done when that was more than the reply
+  defp by(t) do
+    level = if t.tier not in [nil, "system2"], do: t.tier
+    did = if t.did, do: "#{t.action}: #{t.did.state}"
+    [seconds(t.took["ms"]), t.took["model"], level, did] |> Enum.reject(&(&1 in [nil, ""])) |> Enum.join(" · ")
   end
 
   defp working?(turns), do: Enum.any?(turns, &(&1.state in [:working, :waiting]))

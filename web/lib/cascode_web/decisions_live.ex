@@ -5,9 +5,9 @@ defmodule CascodeWeb.DecisionsLive do
   alias CascodeWeb.Feed
 
   @impl true
-  def mount(_params, session, socket) do
-    case Feed.join(socket, session) do
-      :none -> {:ok, redirect(socket, to: "/")}
+  def mount(params, session, socket) do
+    case Feed.join(socket, params, session) do
+      {:none, path} -> {:ok, redirect(socket, to: path)}
       socket -> {:ok, assign(socket, page_title: socket.assigns.title)}
     end
   end
@@ -22,7 +22,15 @@ defmodule CascodeWeb.DecisionsLive do
   def render(assigns) do
     ~H"""
     <div class="cascode">
-      <.header base={@base} current={:decisions} up={@up} title={@title} />
+      <.header
+        base={@base}
+        chat={@chat}
+        environment={@environment}
+        environments={@environments}
+        current={:decisions}
+        up={@up}
+        title={@title}
+      />
       <div class="page">
         <p :if={@turns == []} class="hint">Nothing has been said yet.</p>
         <div :if={@turns != []} class="scroll">

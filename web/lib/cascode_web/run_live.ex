@@ -6,10 +6,10 @@ defmodule CascodeWeb.RunLive do
   alias Cascode.Session
 
   @impl true
-  def mount(%{"run" => run}, session, socket) do
-    case Feed.join(socket, session) do
-      :none ->
-        {:ok, redirect(socket, to: "/")}
+  def mount(%{"run" => run} = params, session, socket) do
+    case Feed.join(socket, params, session) do
+      {:none, path} ->
+        {:ok, redirect(socket, to: path)}
 
       socket ->
         run = with {n, ""} <- Integer.parse(run), do: n
@@ -45,17 +45,25 @@ defmodule CascodeWeb.RunLive do
 
     ~H"""
     <div class="cascode">
-      <.header base={@base} current={:none} up={@up} title={@title} />
+      <.header
+        base={@base}
+        chat={@chat}
+        environment={@environment}
+        environments={@environments}
+        current={:none}
+        up={@up}
+        title={@title}
+      />
       <div class="page">
         <p :if={is_nil(@turn)}>
           There is no run {if is_integer(@run), do: @run, else: "like that"} in this conversation.
-          <.link navigate={@base <> "/"}>Back to the chat</.link>
+          <.link navigate={@chat || @environment}>Back to the {if @chat, do: "chat", else: "environment"}</.link>
         </p>
         <div :if={@turn}>
           <h2>{@turn.text}</h2>
           <p class="note">
             {@turn.state} · {seconds(@turn.took["ms"])} · {@turn.took["tokens"]} tokens
-            <.link navigate={@base <> "/"}>Chat</.link>
+            <.link navigate={@chat || @environment}>{if @chat, do: "Chat", else: "Environment"}</.link>
           </p>
           <p :if={@turn.steps == []} class="hint">No steps yet.</p>
           <.steps steps={@turn.steps} detail results total={max(total(@turn), 1)} entries={@entries} />

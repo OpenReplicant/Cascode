@@ -38,7 +38,7 @@ defmodule Cascode.Source.Graph do
   Options, beside `:session`, `:url`, `:wants` and `:name`:
 
   - `:key`, a function that returns the bearer key, so that no report of a crash holds it;
-  - `:after` and `:on_cursor`, as above;
+  - `:after` and `:on_cursor`, as above; `:source`, the events' source, in place of the graph's url;
   - `:text` (default 0: none) and `:actions` (default false), as above;
   - `:attributes`, a map that each event has too, before the session's `:input`: `"class"` picks a recipe for these events alone;
   - `:quiet` (default 2,000 ms: longer than the gap between the writes of an import, short for a person; 0: each answer
@@ -84,7 +84,7 @@ defmodule Cascode.Source.Graph do
 
   @impl true
   def init(opts) do
-    opts = Keyword.validate!(opts, [:session, :url, :wants, :key, :after, :on_cursor] ++ @defaults)
+    opts = Keyword.validate!(opts, [:session, :url, :wants, :key, :after, :on_cursor, :source] ++ @defaults)
     session = Keyword.fetch!(opts, :session)
     url = opts |> Keyword.fetch!(:url) |> to_string() |> String.trim_trailing("/")
     uri = URI.parse(url)
@@ -112,7 +112,7 @@ defmodule Cascode.Source.Graph do
     s = %{
       opts: Map.new(opts),
       session: session,
-      source: URI.to_string(%{uri | userinfo: nil, authority: nil, query: nil, fragment: nil}),
+      source: opts[:source] || URI.to_string(%{uri | userinfo: nil, authority: nil, query: nil, fragment: nil}),
       url: url,
       # where to read next, and what the host was last told
       cursor: after_,
@@ -367,7 +367,7 @@ defmodule Cascode.Source.Graph do
   defp offer(session, event) do
     case Session.event(session, event) do
       {:ok, _} -> :ok
-      {:error, {:too_many, why}} -> {:error, why}
+      {:error, {_, why}} -> {:error, why}
       error -> error
     end
   catch

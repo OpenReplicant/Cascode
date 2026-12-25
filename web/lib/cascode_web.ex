@@ -4,10 +4,16 @@ defmodule CascodeWeb do
 
       {CascodeWeb, session: MySession, password: fn -> System.fetch_env!("PAGE_PASSWORD") end}
 
+  or the pages of several environments (`Cascode.Environment`), each with its sources, its levels and its events:
+
+      {CascodeWeb, environments: ["assistant", "watch"], password: fn -> System.fetch_env!("PAGE_PASSWORD") end}
+
   Options:
 
-  - `:session` (required), the session's name, as `GenServer.start_link/3` takes it. The session may start later, and
-    be restarted; the pages say "not answering" meanwhile;
+  - `:session`, the session's name, as `GenServer.start_link/3` takes it. The session may start later, and
+    be restarted; the pages say "not answering" meanwhile. Its chat is the first page;
+  - `:environments`, the names of environments, or `{name, session}` for one whose session has another name. They are at
+    `/environments`, which is the first page when there is no `:session`. One of the two is required, and both may be given;
   - `:password` (required), at least 12 bytes, or a function of no arguments that returns it, which is called here, so
     that no child specification or supervisor report holds it. Any name signs in with it;
   - `:port` (8110), `:bind` (`{127, 0, 0, 1}`) and `:title` ("Assistant").
@@ -32,15 +38,23 @@ defmodule CascodeWeb do
 
   @impl true
   def init(opts) do
-    session = Keyword.fetch!(opts, :session)
+    environments = CascodeWeb.Router.environments(opts[:environments] || [])
+    session = opts[:session]
+    session || environments != [] || raise ArgumentError, "CascodeWeb needs a :session or :environments"
     password = secret(opts[:password])
     Application.put_env(:cascode_web, :session, session)
+    Application.put_env(:cascode_web, :environments, environments)
     Application.put_env(:cascode_web, :title, opts[:title] || "Assistant")
     # a host that has set these keeps its own
     if Application.get_env(:phoenix, :json_library) == nil, do: Application.put_env(:phoenix, :json_library, JSON)
 
     if Application.get_env(:phoenix, :filter_parameters) == nil,
-      do: Application.put_env(:phoenix, :filter_parameters, Phoenix.Logger.compile_filter(["text", "note", "password"]))
+      do:
+        Application.put_env(
+          :phoenix,
+          :filter_parameters,
+          Phoenix.Logger.compile_filter(["text", "note", "password", "field"])
+        )
 
     Application.put_env(:cascode_web, :password, password)
     # the endpoint's own settings are its start options; Phoenix wants the key to exist

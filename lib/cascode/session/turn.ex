@@ -9,6 +9,9 @@ defmodule Cascode.Session.Turn do
   - `reply`, or `why` there is none; `said`, the reply as far as it is written, and `doing`, what it is at, while it works;
   - `decision`, its number in the ledger, with the `tier` that answered and its `confidence`; `run`, System 2's run, if any;
     and `took`, what the decision's `by` says of the model, steps, tokens, cost and time;
+  - `at`, when its event came; `action`, the decision's, and `tried`, what each level asked said of it (`Cascode`);
+  - `did`, what came of the action, in an environment that does more than reply (`Cascode.Environment.Actions`):
+    `%{state, result}`, with the state `:working`, `:done` or `:failed`; else `nil`;
   - `rating`, a person's word on it: `"good"`, `"bad"` or `nil`; what anything else says of it is in the ledger only;
   - `steps`, oldest first: `%{id, kind, run, name, with, out, state, ms, tokens, child}`. `id` is the step's number in the
     ledger, which has it whole; `kind` is `:model`, `:tool`, `:agent`, `:changes`, `:gap` or `:blocked`; `run` is the run
@@ -20,9 +23,11 @@ defmodule Cascode.Session.Turn do
 
   @doc "A turn that waits; `about` has the event's `source`, `type` and `subject` (a person's message without them)."
   def new(id, text, about \\ %{}) do
-    none = Map.from_keys(~w(reply said why doing decision tier confidence run rating mark event subject)a, nil)
+    none =
+      Map.from_keys(~w(reply said why doing decision tier confidence run rating mark event subject at action did)a, nil)
+
     kind = %{source: about["source"] || "person", type: about["type"] || "message", subject: about["subject"]}
-    Map.merge(none, Map.merge(kind, %{id: id, text: text, state: :waiting, steps: [], took: %{}}))
+    Map.merge(none, Map.merge(kind, %{id: id, text: text, state: :waiting, steps: [], took: %{}, tried: []}))
   end
 
   @doc "Whether it is a person's message."
@@ -38,9 +43,12 @@ defmodule Cascode.Session.Turn do
       )
 
   @doc "The same turn, as it was before anything was done about it."
-  def again(turn), do: %{new(turn.id, turn.text, about(turn)) | event: turn.event}
+  def again(turn), do: %{new(turn.id, turn.text, about(turn)) | event: turn.event, at: turn.at}
 
   def ended?(turn), do: turn.state not in @working
+
+  @doc "The turn of an event that was dropped, since it came or waited too long."
+  def old(turn), do: %{turn | state: :interrupted, why: "too old", doing: nil}
 
   @doc "The turn without an answer, for good."
   def fail(turn, why), do: %{turn | state: :failed, why: why, doing: nil}
@@ -61,6 +69,15 @@ defmodule Cascode.Session.Turn do
     end
   end
 
+  # what came of a decision's action; it may be an event of its own too
+  defp again(%{"entry" => %{"kind" => kind, "after" => seq} = entry} = line, acc) when kind in ~w(event action) do
+    acc = %{acc | turns: Enum.map(acc.turns, &if(&1.decision == seq, do: see(&1, line), else: &1))}
+
+    if kind == "action" or entry["noted"],
+      do: acc,
+      else: again(%{line | "entry" => Map.delete(entry, "after")}, acc)
+  end
+
   defp again(%{"entry" => entry} = line, acc) do
     case entry do
       %{"kind" => "conversation"} ->
@@ -68,10 +85,14 @@ defmodule Cascode.Session.Turn do
         %{acc | turns: turns, open: Enum.find_value(turns, &(&1.id == acc.open && acc.open))}
 
       %{"kind" => "event", "event" => %{"source" => "person", "type" => "message", "data" => %{"text" => text}}} ->
-        add_turn(acc, %{new(next_id(acc), text) | event: line["seq"]}, line["seq"])
+        add_turn(acc, %{new(next_id(acc), text) | event: line["seq"], at: line["at"]}, line["seq"])
 
       %{"kind" => "event", "event" => %{"type" => _, "source" => _} = event} ->
-        add_turn(acc, %{new(next_id(acc), Cascode.Event.label(event), event) | event: line["seq"]}, line["seq"])
+        turn = %{new(next_id(acc), Cascode.Event.label(event), event) | event: line["seq"], at: line["at"]}
+        add_turn(acc, turn, line["seq"])
+
+      %{"kind" => "dropped", "event" => seq, "why" => "too old"} ->
+        on(acc, acc.events[seq], &old/1)
 
       %{"kind" => "dropped", "event" => seq} ->
         id = acc.events[seq]
@@ -215,6 +236,7 @@ defmodule Cascode.Session.Turn do
     by = e["by"] || %{}
     took = Map.take(by, ~w(model class profile steps tokens cost ms))
     t = %{t | decision: seq, tier: e["tier"], confidence: e["confidence"], took: took, doing: nil}
+    t = %{t | action: e["action"], tried: e["tried"] || []}
     t = if is_integer(e["event"]), do: %{t | event: e["event"]}, else: t
 
     cond do
@@ -227,6 +249,11 @@ defmodule Cascode.Session.Turn do
   # one that names no source is from before they had to
   defp entry(t, "outcome", %{"outcome" => %{"result" => rating} = o}, _seq, _ms) when rating in ~w(good bad),
     do: if(o["source"] in [nil, "person"], do: %{t | rating: rating}, else: t)
+
+  defp entry(t, "action", _e, _seq, _ms), do: %{t | did: %{state: :working, result: nil}}
+
+  defp entry(t, "event", %{"after" => _, "event" => %{"type" => type} = event}, _seq, _ms),
+    do: %{t | did: %{state: state(type == "action.done"), result: event["data"]["result"]}}
 
   defp entry(t, _kind, _e, _seq, _ms), do: t
 
