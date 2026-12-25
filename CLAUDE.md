@@ -10,9 +10,8 @@ proxies are Morphogen's. `README.md` says what the library does. `web/` is a sec
 `Cascode.Session` (Phoenix LiveView). It calls only the session's functions, and the loop never needs Phoenix.
 
 The earlier Python version is not in this tree: it is at the tag `archive/python-1` (`archive/python-2` adds the replay
-recorders). Do not quote its defaults, commands or test counts as current. `s1-specs/` is its design and mostly describes
-it; `s1-specs/skill-standard.md` is current. `results/` and `REPRODUCE.md` are its results. The Python-era notes this file
-used to hold are in `docs/earlier/claude-md-history-2026-12-19.md`, and the older ones in `docs/earlier/claude-md-history-2026-12-10.md`.
+recorders), with its design (`s1-specs/`), results and `REPRODUCE.md`. Do not quote its defaults, commands or test counts as current. The Python-era
+notes this file used to hold are in `docs/earlier/claude-md-history-2026-12-19.md`, and the older ones in `docs/earlier/claude-md-history-2026-12-10.md`.
 
 ## Rules
 
