@@ -188,16 +188,10 @@ defmodule Cascode.Environment.Design do
           uniq: true,
           do: "#{at}: nothing fills the operator #{name}; the program that starts the environment gives that"
 
-    if replies?(design),
-      do: empty,
-      else:
-        empty ++
-          for(
-            a <- answers(s["fast_path"]),
-            not is_map_key(design["environment"]["actions"], a),
-            uniq: true,
-            do: "#{at}: there is no action #{inspect(a)}"
-          )
+    actions = design["environment"]["actions"] || %{"reply" => %{"do" => "reply"}}
+
+    empty ++
+      for a <- answers(s["fast_path"]), why = Environment.misnamed(actions, a), uniq: true, do: "#{at}: #{why}"
   end
 
   @doc "Whether what is not the name of an action is the words of a reply."

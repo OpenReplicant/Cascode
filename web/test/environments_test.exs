@@ -410,7 +410,7 @@ defmodule CascodeWeb.EnvironmentsTest do
       choose(view, rule(1))
       form = "#part form[phx-submit=set]"
       html = view |> form(form, %{"rows" => %{"0" => %{"value" => "0.7"}}, "sure" => "80"}) |> render_submit()
-      assert html =~ "Of the last 1 events 1 would go otherwise"
+      assert html =~ "The last event would go otherwise"
       assert html =~ "New: the rule data.used is below 0.7 → leave it"
       assert %{"mark" => "warn"} = Enum.find(boxes(view)["parts"], &(&1["id"] == rule(1)))
       # nothing runs with it yet
