@@ -25,8 +25,8 @@ defmodule Cascode.Source.Files do
   ledger (`:ledger`, the path). Without that it begins again. While the session does not take an event it is told again later,
   and nothing after it is read.
 
-  Options, beside `:session`, `:path` and `:name`: `:source` (default the path), `:every` (2,000 ms), `:text` (0), `:matches`
-  and `:ledger`.
+  Options, beside `:session`, `:path` and `:name`: `:source` (default the path), `:every` (2,000 ms), `:text` (0), `:matches`,
+  `:ledger`, and `:untrusted` (`false`): say `true` when strangers write what is in the files (`Cascode.System2.Guard`).
   """
   use GenServer
   alias Cascode.{Ledger, Source}
@@ -50,6 +50,7 @@ defmodule Cascode.Source.Files do
       path: path,
       every: opts[:every] || 2_000,
       text: opts[:text] || 0,
+      untrusted: opts[:untrusted] == true,
       matches: opts[:matches] && Regex.compile!(opts[:matches], "u"),
       # of a folder: what was told of each file, and what was seen of it once
       known: %{},
@@ -155,7 +156,7 @@ defmodule Cascode.Source.Files do
   defp file({name, type, id, file}, s) do
     data = if file, do: Map.merge(%{"bytes" => file.size}, read(s, name, file)), else: %{}
     event = %{"type" => type, "source" => s.source, "subject" => name, "id" => id, "data" => data}
-    if Source.tell(s.session, event) == :ok, do: {:cont, told(event, s)}, else: {:halt, s}
+    if Source.tell(s.session, event, untrusted: s.untrusted) == :ok, do: {:cont, told(event, s)}, else: {:halt, s}
   end
 
   # the file that was looked at and no other: a link put in its place meanwhile could lead out of the folder
@@ -230,7 +231,7 @@ defmodule Cascode.Source.Files do
         "data" => %{"line" => line}
       }
 
-      if Source.tell(s.session, event) == :ok, do: {:cont, %{s | at: next}}, else: {:halt, s}
+      if Source.tell(s.session, event, untrusted: s.untrusted) == :ok, do: {:cont, %{s | at: next}}, else: {:halt, s}
     end
   end
 end

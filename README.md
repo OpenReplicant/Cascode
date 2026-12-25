@@ -133,6 +133,8 @@ levels answer, and the agent in it: its model, prompt, tools, files, memory and 
 
 - This is a first release. Names and the ledger's entries may change between versions.
 - Tested on Linux with Elixir 1.18.4 and OTP 27.3.4 only. Not on Hex.
+- Text from strangers (a web page, a mail) can steer a model. Mark what brings it, and what acts after it waits for a person's yes
+  ([the guide](docs/guide.md#text-from-strangers)). What is not marked is not guarded.
 - Nothing here grades answers. Teaching the cheap levels is a call you make.
 - The pages serve plain HTTP with one password, on 127.0.0.1. Put a proxy with TLS in front for anything else.
 - Privacy rests on what you configure: which providers are local, and which sources are open.
@@ -141,7 +143,7 @@ levels answer, and the agent in it: its model, prompt, tools, files, memory and 
 ## Read on
 
 - [docs/environments.md](docs/environments.md): describing an environment in a file.
-- [docs/guide.md](docs/guide.md): skills, System 2, privacy, hooks, sessions, events, the graph.
+- [docs/guide.md](docs/guide.md): skills, System 2, privacy, text from strangers, hooks, sessions, events, the graph.
 - [web/README.md](web/README.md): the pages and their JSON API.
 - [s1-specs/skill-standard.md](s1-specs/skill-standard.md): the skill format.
 - [CHANGELOG.md](CHANGELOG.md).

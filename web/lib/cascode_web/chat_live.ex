@@ -321,6 +321,9 @@ defmodule CascodeWeb.ChatLive do
     ~H"""
     <p>It wants to {if @call[:decision], do: "do", else: "use"} <strong>{@call.tool}</strong>:</p>
     <pre>{@call.arguments}</pre>
+    <p :if={@call[:untrusted]} class="why">
+      It is asked because the assistant has read text that strangers can write ({Enum.join(@call.untrusted, ", ")}), and such text may hold orders. Say yes only to what you want done.
+    </p>
     <button type="button" class="yes" phx-click="answer" phx-value-asked={@call.id} phx-value-yes="true">Allow</button>
     <button type="button" phx-click="answer" phx-value-asked={@call.id} phx-value-yes="false">Refuse</button>
     """

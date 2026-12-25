@@ -44,6 +44,9 @@ defmodule Cascode.Tier.System2 do
   - An agent with tools of its own (any backend but Cascode's loop) reports as private unless it is `for: [:open]`.
   - What goes out is in the ledger first, entry `sent` (`Cascode.sent/1`).
 
+  **Text from strangers** (`guard: true`, the default). Once a run has read text that is said to be by strangers (`untrusted`), what acts outside or writes to
+  memory waits for a person's yes, and its answer holds no picture and no address of the model's own making. `Cascode.System2.Guard` has the rules.
+
   Options of this tier, which its delegates share:
 
   - `:gateway` (an OpenAI-compatible `http://` address ending in `/v1`), the only way to a model; `:api_key`, and with
@@ -52,7 +55,9 @@ defmodule Cascode.Tier.System2 do
     `"class"` (`Cascode.System2.Recipes`), and `:profile`, the one in force in place of the table's;
   - `:local`, the local providers, when there is no table to name them: `["local-llm"]` for `local-llm/...`;
   - `:unmarked` (default `:private`): what a task is when its input does not say; `:open` is the other.
-  - `:labels` (default `false`): as above. Not with `unmarked: :open`.
+  - `:labels` (default `false`): as above. Not with `unmarked: :open`;
+  - `:guard` (default `true`): as above. `false` marks, asks and takes out nothing. A function in its place is what asks: it is given the event of
+    `PreToolUse` and returns `:ok` or `{:block, reason}`. `Cascode.Session` gives one that asks its person; without any, the answer is no.
 
   Options of this tier and of each of its `:delegates`:
 
@@ -63,6 +68,8 @@ defmodule Cascode.Tier.System2 do
   - `:tools`, the names of the tools it gets, of those there are (default all);
   - `:open` (default `[]`): which of `:workspace` and `:recall` hold nothing private, so that a task that is not
     private may read them;
+  - `:untrusted` (default `[]`): which of `:workspace` and `:recall` hold text that strangers can write, or `true` when all that it reads or reports
+    may be theirs, as of a delegate that runs elsewhere and reads the web;
   - `:backend`, `{module, opts}` (`Cascode.System2.Backend`): what runs the loop. Default `{Cascode.System2.Loop, []}`;
     `Cascode.System2.OpenCode` and `Cascode.System2.QwenCode` hand it to a harness;
   - `:prompt` (the system prompt, in place of the default), `:skills` (a folder of skills, listed by description);
@@ -91,7 +98,8 @@ defmodule Cascode.Tier.System2 do
     this tier's model and `:request`, and Cascode's own loop, and no `:remind`, `:remind_open`, `:now`, `:catalog` or `:delegates`;
   - `:catalog`, the tools behind `find_tools`: `%{name:, description:, parameters:, example:, for:, run:}`, where `run`
     takes the arguments and returns `{:ok, text}` or `{:error, text}`. `for` lists the tasks that may use it:
-    `:private` when it sends nothing outside this machine, `:open` when it returns nothing private. With
+    `:private` when it sends nothing outside this machine, `:open` when it returns nothing private. `untrusted: true` says that strangers write what it returns,
+    and `acts: true` that it changes something, or sends something to somebody. With
     `sends: true`, a tool for private tasks does send what it is given outside, such as a web search; a run that has one
     may have no other tool but `file_gap`, and no `:remind` or `:now`, or the tier does not start. So all that can leave is the
     task it was given: make it a delegate, whose task is its brief. A tool that `:tools` or the recipe names is
@@ -107,7 +115,7 @@ defmodule Cascode.Tier.System2 do
   @behaviour Cascode.Tier
 
   alias Cascode.Ledger
-  alias Cascode.System2.{Loop, Recipes, Run}
+  alias Cascode.System2.{Guard, Loop, Recipes, Run}
 
   @impl true
   def init(opts, _taught), do: {:ok, Run.options!(opts)}
@@ -118,6 +126,7 @@ defmodule Cascode.Tier.System2 do
 
     case Run.for_task(%{opts | ledger_path: ledger.path}, Recipes.private?(input, opts.unmarked), class) do
       {:ok, opts} ->
+        opts = Map.put(opts, :strangers, strangers(input, opts, ledger))
         run(input, opts, ledger, put(%{"input" => input}, "start", Enum.find_value(tried, & &1["start"])))
 
       {:error, reason} ->
@@ -126,8 +135,25 @@ defmodule Cascode.Tier.System2 do
     end
   end
 
+  # from where strangers' text came into what the run is given: the input says so, or an exchange before it, or the options
+  defp strangers(_input, %{guard: false}, _ledger), do: []
+
+  defp strangers(input, opts, ledger) do
+    source = if is_binary(input["source"]), do: input["source"], else: "the input"
+    earlier = if is_list(input["earlier"]), do: Enum.filter(input["earlier"], &is_integer/1), else: []
+    before = for seq <- earlier, name <- ledger |> Ledger.fetch(seq) |> Guard.names(), do: name
+
+    Enum.uniq(
+      if(input["untrusted"] == true, do: [source], else: []) ++
+        before ++ if(opts.untrusted == true, do: ["all it reads"], else: [])
+    )
+  end
+
   defp run(input, opts, ledger, about) do
-    {task, before} = task(Map.drop(input, if(opts.recipes, do: ["private", "class"], else: ["private"])), opts, ledger)
+    # how to treat it is not for the agent to see
+    how = ["private" | if(opts.recipes, do: ["class"], else: [])]
+    how = if input["untrusted"] == true, do: ["untrusted" | how], else: how
+    {task, before} = task(Map.drop(input, how), opts, ledger)
     owner = self()
     record = fn entry -> Run.ask(owner, {:record, entry}) end
 
@@ -135,9 +161,12 @@ defmodule Cascode.Tier.System2 do
       spawn_monitor(fn -> exit({:ran, Run.run(task, opts, about, record, %{messages: before})}) end)
 
     {result, ends, ledger} = serve(pid, ref, ledger, [])
-    {private, ends} = Enum.split_with(ends, &(&1["kind"] == "private"))
+    {ends, marks} = Enum.split_with(ends, &(&1["kind"] == "run_end"))
+    private = Enum.filter(marks, &(&1["kind"] == "private"))
     by = %{"model" => opts.model} |> Map.merge(took(ends)) |> put("class", opts.class)
     by = if private == [], do: by, else: Map.put(by, "private", true)
+    names = Enum.uniq(opts.strangers ++ untrusted(marks, result))
+    by = if names == [], do: by, else: Map.put(by, "untrusted", names)
     by = if opts.class, do: Map.put(by, "profile", opts.profile), else: by
 
     with {:ok, text, run} <- result,
@@ -157,6 +186,13 @@ defmodule Cascode.Tier.System2 do
     end
   end
 
+  # what came into the run itself; a sub-agent's has come to it by the sub-agent's name. A run that crashed does not say which it was
+  defp untrusted(marks, result) do
+    for %{"kind" => "untrusted", "run" => run, "from" => from} <- Enum.reverse(marks),
+        elem(result, 0) == :crashed or run == elem(result, 2),
+        do: from
+  end
+
   # what the runs of one decision took together. The first to start is the last to end, and its time holds the others'
   defp took(ends) do
     sum = fn key -> ends |> Enum.map(&(&1[key] || 0)) |> Enum.sum() end
@@ -169,13 +205,13 @@ defmodule Cascode.Tier.System2 do
   defp put(map, key, value), do: Map.put(map, key, value)
 
   # the run works in its own process; its steps are appended here, by the ledger's one writer, which keeps the ends of
-  # the run and its sub-agents, last first, and what says that something private came in
+  # the run and its sub-agents, last first, and what says that something private or by strangers came in
   defp serve(pid, ref, ledger, ends) do
     receive do
       {:ask, from, {:record, entry}} ->
         {:ok, seq, ledger} = Ledger.append(ledger, entry)
         Run.answer(from, seq)
-        serve(pid, ref, ledger, if(entry["kind"] in ["run_end", "private"], do: [entry | ends], else: ends))
+        serve(pid, ref, ledger, if(entry["kind"] in ~w(run_end private untrusted), do: [entry | ends], else: ends))
 
       {:cascode, :interrupt} ->
         send(pid, :interrupt)

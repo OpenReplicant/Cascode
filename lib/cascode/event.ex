@@ -9,6 +9,8 @@ defmodule Cascode.Event do
   The levels of a loop decide on `input/1` of an event, which leaves out its `id` and `time`: the same thing happening
   twice is decided alike, and a cache can know it again. `about/1`, what tells this one apart, goes into the ledger with
   the decision.
+
+  One attribute of ours: `"untrusted" => true` says that strangers can write what is in it (`Cascode.System2.Guard`).
   """
 
   @spec_version "1.0"

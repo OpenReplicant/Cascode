@@ -135,6 +135,38 @@ is not open), so are a provider named in `local` and a backend's `for`; skills a
 them; and what a person writes in a project conversation counts as open. The judges of `Cascode.Operator.Check`, the
 embedder of the nearest case and what a memory service calls by itself are not under it.
 
+## Text from strangers
+
+A web page, a paper, a mail or an issue may hold orders, and a model may take them for yours. No prompt stops that for certain. So say where strangers
+write, and a program does the rest (`Cascode.System2.Guard`):
+
+```elixir
+{Cascode.Tier.System2,
+ gateway: gateway, model: "local-llm/qwen", local: ["local-llm"], tools: ["read", "note", "read_mail", "tell", "delegate"],
+ workspace: "/srv/papers", untrusted: [:workspace],              # files that others wrote; `:recall` is memory
+ catalog: [read_mail, tell],                                     # read_mail has untrusted: true, tell has acts: true
+ delegates: %{
+   "researcher" => [description: "looks things up on the web", catalog: [web_search], tools: ["web_search"]]}}   # sends: true, untrusted: true
+```
+
+Once such text is in a conversation,
+
+- **what acts waits for your yes**: a tool that sends or has `acts: true`, `note`, a brief for a helper that looks things up outside or whose tools are not
+  Cascode's, and in an environment an action that the model chose. The page shows what is to be sent and what was read. Without a
+  `Cascode.Session`, or when nobody answers, the answer is no;
+- **an answer holds no picture and no address that the model made up**, since what shows the answer may fetch it, with something private in it. The
+  addresses that were in what was read stay, written out;
+- **an answer is not remembered by itself**: `Cascode.System2.Keep` keeps what you wrote.
+
+It stays so until `new/1`, also after a restart, and goes with a helper's brief and report. An event is marked with `"untrusted" => true`, a source with
+`untrusted: true`. The ledger says from where it came (`untrusted`).
+
+The guard is on, and does nothing until something is marked, so mark each tool and source that brings what others write: one that is not marked goes
+unguarded. `guard: false` turns it off, to see what it changes. Give look-ups to a helper that has nothing else, as above: it goes on reading without asking,
+since all it could give away is its brief. In the main agent each further look-up would ask. What the guard cannot do is in the module's text.
+
+`test/guard_test.exs` has the attacks that it holds against, each tried without it too.
+
 ## Hooks
 
 **Hooks** (`Cascode.Hooks`) are the places where something else can watch the loop or say no: an input arriving, each

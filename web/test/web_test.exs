@@ -301,6 +301,10 @@ defmodule CascodeWeb.WebTest do
     shows(view, "Ask something")
     refute render(view) =~ "It wants to use"
     html = render_component(&CascodeWeb.ChatLive.asking/1, call: call)
+    refute html =~ "strangers"
+    # one that is asked about because of what was read says so
+    told = render_component(&CascodeWeb.ChatLive.asking/1, call: Map.put(call, :untrusted, ["web_fetch", "<b>"]))
+    assert told =~ "strangers can write (web_fetch, &lt;b&gt;)"
     assert html =~ "Allow" and html =~ "Refuse" and html =~ ~s(phx-value-asked="5")
   end
 

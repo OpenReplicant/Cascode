@@ -6,7 +6,7 @@ defmodule Cascode.System2.MCP do
       search = MCP.tool(web, name: "web_search", as: "searxng_web_search",
         description: "Search the web.", example: %{"query" => "erlang supervisors"},
         parameters: %{"type" => "object", "properties" => %{"query" => %{"type" => "string"}}, "required" => ["query"]},
-        for: [:private, :open], sends: true)
+        for: [:private, :open], sends: true, untrusted: true)
       {Cascode.Tier.System2, catalog: [search], tools: ["web_search"], ...}
 
   Only the tools written down this way can be called. Their descriptions are whoever runs the loop's own words and not the
@@ -25,12 +25,14 @@ defmodule Cascode.System2.MCP do
   `server`: `:url` (`http://`), and optionally `:headers` (or a function that returns them, so that no report of a crash holds a key
   among them) and `:timeout` (ms without a byte, default 60,000).
 
-  `tool`: the fields of a catalog entry but `:run` (`Cascode.Tier.System2`), and optionally `:as`, the server's name for
+  `tool`: the fields of a catalog entry but `:run` (`Cascode.Tier.System2`), `:untrusted` when strangers write what it returns among them, and optionally `:as`, the server's name for
   it, and `:always`, arguments of every call, which the model can neither see nor change.
   """
   def tool(server, tool) do
     tool =
-      tool |> Keyword.validate!([:name, :description, :parameters, :example, :for, :as, :always, :sends]) |> Map.new()
+      tool
+      |> Keyword.validate!([:name, :description, :parameters, :example, :for, :as, :always, :sends, :untrusted, :acts])
+      |> Map.new()
 
     as = tool[:as] || tool.name
     as =~ ~r/\A[!-~]+\z/ || raise ArgumentError, "an MCP tool's name must be plain ASCII: #{inspect(as)}"

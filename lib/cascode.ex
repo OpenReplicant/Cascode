@@ -41,6 +41,7 @@ defmodule Cascode do
   - `conversation` and `permission`: a conversation begins, and a person's word on a call (`Cascode.Session`);
   - with System 2's `:labels`: `label` (a person marked the conversation), `private` (something private came into a run
     that was not) and `sent` (what left this machine, `sent/1`);
+  - `untrusted`: text by strangers came into a run (`run`, `from`); a decision's `by` then names from where, under `untrusted` (`Cascode.System2.Guard`);
   - `outcome`: `decision` (its seq) and `outcome`, what came of a decision, with the `source` that says so (a session writes
     one of its own for each: `Cascode.Session.Outcome`). No tier reads outcomes: reward, labels
     and expectations never reach a decision.

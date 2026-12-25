@@ -23,7 +23,7 @@ defmodule Cascode.System2.Tools do
   """
 
   alias Cascode.{Hooks, JSON, Ledger}
-  alias Cascode.System2.{Find, Recipes}
+  alias Cascode.System2.{Find, Guard, Recipes}
 
   @shown ~w(decision run step candidate gap)
 
@@ -41,7 +41,9 @@ defmodule Cascode.System2.Tools do
     end
   end
 
-  defp specs(cfg) do
+  @doc false
+  # the advertised tools, each `{name, description, properties, required}`
+  def specs(cfg) do
     agents = Enum.map_join(cfg.delegates, "; ", fn {name, o} -> "#{name}: #{o[:description]}" end)
     in_place? = Enum.any?(cfg.delegates, fn {_, o} -> o[:in_place] end)
 
@@ -150,7 +152,7 @@ defmodule Cascode.System2.Tools do
       try do
         if there?,
           do: allowed(name, args, cfg, ask, as || name),
-          else: {:error, guard(name, cfg)}
+          else: {:refused, guard(name, cfg)}
       rescue
         e -> {:error, "#{name} failed: #{Exception.message(e)}"}
       end
@@ -159,6 +161,9 @@ defmodule Cascode.System2.Tools do
     # before the text goes anywhere: an error of a private source may hold as much as its answer
     if cfg[:labels] && there? && text != "" && private_source?(name, args, cfg, as),
       do: ask.({:private, as || name})
+
+    if cfg[:guard] && status != :refused && text != "" && Guard.stranger?(name, args, cfg),
+      do: ask.({:untrusted, as || Guard.called(name, args)})
 
     ok? = status == :ok
 
@@ -169,9 +174,6 @@ defmodule Cascode.System2.Tools do
     Hooks.tell(cfg.hooks, if(ok?, do: "PostToolUse", else: "PostToolUseFailure"), about)
     {ok?, cut(text, 0, cfg.result_chars) <> "\n[ledger #{seq}]"}
   end
-
-  @doc "Whether a tool of the catalog sends what it is given outside this machine, or may not be given what is private."
-  def outward?(tool), do: tool[:sends] == true or :private not in tool.for
 
   # Whether what a call returns is private: it is, unless its source is said to be open (`:open`, or a tool's `for`).
   # `now` is asked for open things only in an open run. A sub-agent's report has the label of its run, which says so itself
@@ -191,7 +193,7 @@ defmodule Cascode.System2.Tools do
   # with `:labels`, what goes out is in the ledger before it goes, and nothing goes from a private run
   defp send_to(tool, args, cfg, ask) do
     cond do
-      !cfg[:labels] or not outward?(tool) ->
+      !cfg[:labels] or not Guard.outward?(tool) ->
         tool.run.(args)
 
       cfg.private ->
@@ -206,13 +208,18 @@ defmodule Cascode.System2.Tools do
   end
 
   defp allowed(name, args, cfg, ask, as) do
-    case Hooks.guard(cfg.hooks, "PreToolUse", %{"run" => cfg.run, "tool" => as, "arguments" => args}) do
+    # from where it has read strangers' text, if any
+    names = if cfg[:guard], do: ask.({:untrusted}), else: []
+    about = %{"run" => cfg.run, "tool" => as, "arguments" => args}
+    about = if names == [], do: about, else: Map.put(about, "untrusted", names)
+
+    case Hooks.guard(cfg.hooks ++ Guard.hooks(name, args, cfg, names), "PreToolUse", about) do
       :ok ->
         run(name, args, cfg, ask)
 
       {:block, reason} ->
         ask.({:record, Map.put(Hooks.blocked("PreToolUse", reason), "tool", as)})
-        {:error, "#{as} was refused: #{reason}"}
+        {:refused, "#{as} was refused: #{reason}"}
     end
   end
 
@@ -240,15 +247,18 @@ defmodule Cascode.System2.Tools do
     end
   end
 
-  defp run("ledger", %{"seq" => seq} = args, cfg, _ask) when is_integer(seq) do
-    case Enum.find(visible(cfg), &(&1["seq"] == seq)) do
+  defp run("ledger", %{"seq" => seq} = args, cfg, ask) when is_integer(seq) do
+    found = Enum.find(visible(cfg), &(&1["seq"] == seq))
+    told([seq], cfg, ask)
+
+    case found do
       nil -> {:error, "No entry #{seq} to show."}
       %{"entry" => %{"result" => text}} -> {:ok, cut(text, max(args["from"] || 0, 0), cfg.result_chars)}
       %{"entry" => entry} -> {:ok, cut(JSON.encode!(entry), max(args["from"] || 0, 0), cfg.result_chars)}
     end
   end
 
-  defp run("ledger", args, cfg, _ask) do
+  defp run("ledger", args, cfg, ask) do
     words = words(args["words"] || "")
     entries = visible(cfg)
 
@@ -264,10 +274,12 @@ defmodule Cascode.System2.Tools do
           text = JSON.encode!(Map.delete(e, "lit")),
           words == [] or Enum.any?(words, &String.contains?(String.downcase(text), &1)) do
         came = if outcomes[seq], do: " outcome: #{outcomes[seq] |> JSON.encode!() |> String.slice(0, 200)}", else: ""
-        "#{seq} #{at} #{String.slice(text, 0, 300)}#{came}"
+        {seq, "#{seq} #{at} #{String.slice(text, 0, 300)}#{came}"}
       end
+      |> Enum.take(-10)
 
-    {:ok, if(lines == [], do: "No decision matches.", else: lines |> Enum.take(-10) |> Enum.join("\n"))}
+    told(for({seq, _} <- lines, do: seq), cfg, ask)
+    {:ok, if(lines == [], do: "No decision matches.", else: Enum.map_join(lines, "\n", &elem(&1, 1)))}
   end
 
   defp run("file_gap", %{"gap" => gap}, _cfg, ask) when is_binary(gap) do
@@ -358,6 +370,11 @@ defmodule Cascode.System2.Tools do
     |> Enum.reject(&(&1 in @filler))
     |> Enum.map(&if(String.length(&1) > 3, do: String.trim_trailing(&1, "s"), else: &1))
     |> Enum.uniq()
+  end
+
+  # entries of a run that had read strangers' text, or on such an event, bring it with them
+  defp told(seqs, cfg, ask) do
+    if cfg[:guard] && cfg.ledger_path |> Ledger.read() |> Guard.marked?(seqs), do: ask.({:untrusted, "ledger"})
   end
 
   defp visible(cfg) do

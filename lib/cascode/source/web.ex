@@ -19,7 +19,8 @@ defmodule Cascode.Source.Web do
   as down. The first look after a start is always told of.
 
   Options, beside `:session` and `:name`: `:url` (`http://` or `https://`), `:source` (default the url), `:every` (30,000
-  ms), `:text` (0) and `:timeout` (10,000 ms, for the whole answer).
+  ms), `:text` (0), `:timeout` (10,000 ms, for the whole answer) and `:untrusted` (`false`): say `true` when the text is by strangers
+  (`Cascode.System2.Guard`).
   """
   use GenServer
   alias Cascode.{HTTP, Source}
@@ -45,6 +46,7 @@ defmodule Cascode.Source.Web do
       every: opts[:every] || 30_000,
       text: opts[:text] || 0,
       timeout: opts[:timeout] || 10_000,
+      untrusted: opts[:untrusted] == true,
       was: "unknown",
       read: nil
     }
@@ -78,7 +80,10 @@ defmodule Cascode.Source.Web do
     data = if type == "web.changed", do: data, else: Map.put(data, "was", s.was)
 
     if type == nil or
-         Source.tell(s.session, %{"type" => type, "source" => s.source, "data" => data}, replace: true) == :ok,
+         Source.tell(s.session, %{"type" => type, "source" => s.source, "data" => data},
+           replace: true,
+           untrusted: s.untrusted
+         ) == :ok,
        do: %{s | was: now, read: read},
        else: s
   end

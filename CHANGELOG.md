@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Text from strangers** (`Cascode.System2.Guard`, [docs/guide.md](docs/guide.md#text-from-strangers)): a tool, a folder, a memory, a helper or a source
+  is marked with `untrusted`. Once such text is in a conversation, what acts waits for a person's yes, answers hold no picture and no address of the model's own
+  making, and an answer is not remembered by itself. On by default (`guard`), and without effect until something is marked. New on a tool: `acts`.
 - **Environments** (`Cascode.Environment`, [docs/environments.md](docs/environments.md)): what a loop senses, does and forgets
   and which levels answer, described in one JSON file and checked at the start. Several run in one program.
 - **The agent in the environment's file** (`Cascode.Environment.Agent`): the level `model` takes a prompt or its file, thinking, tools, files,

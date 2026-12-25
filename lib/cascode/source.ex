@@ -15,9 +15,12 @@ defmodule Cascode.Source do
 
   @doc """
   Sends an event. `:ok` when it was taken, or never will be (it does not fit, which is logged); `:later` when the session
-  is not there, the source is off or past its limit, so that the same is to be told again.
+  is not there, the source is off or past its limit, so that the same is to be told again. With `untrusted: true` the event says that what is in it
+  is by strangers (`Cascode.System2.Guard`).
   """
   def tell(session, event, opts \\ []) do
+    event = if opts[:untrusted], do: Map.put(event, "untrusted", true), else: event
+
     case Session.event(session, event, opts) do
       {:ok, _} ->
         :ok

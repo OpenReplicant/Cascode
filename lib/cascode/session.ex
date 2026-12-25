@@ -51,7 +51,8 @@ defmodule Cascode.Session do
   - `:loop` (required), the options of `Cascode.new/1`, or a function of no arguments that returns them. Give a function
     when they hold a key, or hooks that start a process: it runs in the session, and a supervisor's reports do not show it;
   - `:input`, a map that goes with every event, such as `%{"class" => "quick answer"}` or `%{"private" => false}`;
-  - `:ask`, names of tools whose calls wait for a person's yes (`answer/4`), in the ledger as `permission`, and `:wait`, how
+  - `:ask`, names of tools whose calls always wait for a person's yes (`answer/4`), in the ledger as `permission`; others wait for one
+    when the agent has read text from strangers and the call acts (`Cascode.System2.Guard`). `:wait`, how
     long (ms, default five minutes) until no answer is a no. The time counts in the run's own;
   - `:settings`, as `configure/2` takes them;
   - `:now`, the options of `Cascode.Now`: the session then keeps a picture of now. Every event and every answer of System 2
@@ -73,7 +74,8 @@ defmodule Cascode.Session do
   A subscriber gets `{Cascode.Session, session, change}`:
 
   - `{:turn, turn}`: a turn is new or has changed (`Cascode.Session.Turn` says what one holds);
-  - `{:asking, calls}`: the calls that wait for a yes, each `%{id, run, tool, arguments}`;
+  - `{:asking, calls}`: the calls that wait for a yes, each `%{id, run, tool, arguments}`, and `untrusted`, from where strangers' text was
+    read, when there is any;
   - `{:now, things}`: what is active has changed, the most active first (`Cascode.Now`);
   - `:new`: another conversation has begun.
 
@@ -88,7 +90,7 @@ defmodule Cascode.Session do
   alias Cascode.{Environment, Event, Ledger, Now}
   alias Cascode.Event.Filter
   alias Cascode.Session.{OffRecord, Outcome, Stats, Turn}
-  alias Cascode.System2.{Models, Recipes}
+  alias Cascode.System2.{Guard, Models, Recipes}
 
   require Logger
 
@@ -366,7 +368,8 @@ defmodule Cascode.Session do
     watcher = {:all, self()}
     hooks = [watcher | guard(self(), opts[:ask] || [], opts[:wait] || @wait)] ++ Keyword.get(loop, :hooks, [])
 
-    tiers = Keyword.get(loop, :tiers, [])
+    tiers = loop |> Keyword.get(:tiers, []) |> ask_person(self(), opts[:ask] || [], opts[:wait] || @wait)
+    loop = Keyword.put(loop, :tiers, tiers)
     loop = if opts[:now], do: Keyword.put(loop, :tiers, tell_now(tiers, self())), else: loop
 
     env = opts[:environment] && Environment.open(opts[:environment], Keyword.fetch!(loop, :ledger_path))
@@ -544,10 +547,23 @@ defmodule Cascode.Session do
     [
       {"PreToolUse",
        fn event ->
-         name = if event["tool"] == "use_tool", do: event["arguments"]["name"], else: event["tool"]
+         name = Guard.called(event["tool"], event["arguments"])
          if name in ask, do: GenServer.call(session, {:ask, event, name, wait}, :infinity), else: :ok
        end}
     ]
+  end
+
+  # what acts after strangers' text was read (`Cascode.System2.Guard`) waits for the same person, once: a tool in `ask` was asked about just now.
+  # It is no hook of the loop, so it is there off the record too
+  defp ask_person(tiers, session, ask, wait) do
+    person = fn event ->
+      name = Guard.called(event["tool"], event["arguments"])
+      if name in ask, do: :ok, else: GenServer.call(session, {:ask, event, name, wait}, :infinity)
+    end
+
+    for {m, o} <- tiers do
+      {m, if(m == Cascode.Tier.System2 and o[:guard] in [nil, true], do: Keyword.put(o, :guard, person), else: o)}
+    end
   end
 
   @impl true
@@ -727,6 +743,8 @@ defmodule Cascode.Session do
     call = %{id: id, run: event["run"], tool: tool, arguments: Turn.cut(event["arguments"])}
     # one that is no step of a run is the action of a decision
     call = if event["run"], do: call, else: Map.put(call, :decision, event["decision"])
+    # why it is asked, when it is because of what was read
+    call = if event["untrusted"], do: Map.put(call, :untrusted, event["untrusted"]), else: call
     timer = Process.send_after(self(), {:unanswered, id, div(wait, 1000)}, wait)
 
     {:noreply,
@@ -1098,9 +1116,13 @@ defmodule Cascode.Session do
 
   # with labels, an event cannot mark itself: its source may be a model, or what one wrote
   defp event_input(%{labels: true} = s, event),
-    do: Map.merge(s.input, Map.delete(Event.input(event), "private"))
+    do: marked(s, Map.merge(s.input, Map.delete(Event.input(event), "private")))
 
-  defp event_input(s, event), do: Map.merge(s.input, Event.input(event))
+  defp event_input(s, event), do: marked(s, Map.merge(s.input, Event.input(event)))
+
+  # nor can one say that it is not by strangers
+  defp marked(%{input: %{"untrusted" => true}}, input), do: Map.put(input, "untrusted", true)
+  defp marked(_s, input), do: input
 
   defp work(s, id, loop, input, opts) do
     now = {s.now, s.unmarked}
