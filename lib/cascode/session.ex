@@ -258,7 +258,8 @@ defmodule Cascode.Session do
   defp check_outcome(_), do: {:error, ~s(an outcome is an object that names its "source")}
 
   @doc """
-  The models that its gateway has, as `[%{"id", "local", "may"}]`: whether it is of this machine, and whether what is said now may go to it.
+  The models that its gateway has, as `[%{"id", "local", "may", "does", "free"}]`: whether it is of this machine, whether what is said now may go to it,
+  whether it chats or only decides (`"chat"`, `"decide"`), and whether it is known to cost nothing.
   The gateway is asked in the calling process. `{:error, why}` when it does not answer, or there is no System 2.
   """
   @spec models(GenServer.server()) :: {:ok, [map]} | {:error, String.t()}

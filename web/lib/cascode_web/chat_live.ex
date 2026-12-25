@@ -341,8 +341,10 @@ defmodule CascodeWeb.ChatLive do
   defp chosen_alone?(model, models), do: not is_list(models) or not Enum.any?(models, &(&1["id"] == model))
 
   defp grouped(models) when is_list(models) do
-    {here, away} = Enum.split_with(models, & &1["local"])
-    Enum.reject([{"On this machine", here}, {"Outside", away}], &(elem(&1, 1) == []))
+    # one that only decides cannot talk: it is for the levels of an environment
+    {here, away} = models |> Enum.filter(&(&1["does"] == "chat")) |> Enum.split_with(& &1["local"])
+    {free, others} = Enum.split_with(away, & &1["free"])
+    Enum.reject([{"On this machine", here}, {"Outside, free", free}, {"Outside", others}], &(elem(&1, 1) == []))
   end
 
   defp grouped(_), do: []
