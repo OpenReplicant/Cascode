@@ -21,6 +21,8 @@ order-desk/
 
 `test/fixtures/skills/order-desk` is a complete example.
 
+Where the words of version 0.2 are to come from is in [terms.md](terms.md), a draft.
+
 ## SKILL.md
 
 It must pass `skills-ref validate` (PyPI `skills-ref` 0.1.1, command `agentskills validate`): its frontmatter has only
