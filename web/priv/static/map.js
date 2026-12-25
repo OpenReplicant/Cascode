@@ -141,7 +141,7 @@ window.cascodeMap = (() => {
       return { nodes, edges };
     }
 
-    // where a part was put, by its middle; the drawing is in the middle of a wider place
+    // where a part was put, by its middle
     function given(p) {
       const [x, y, w, h] = p.at;
       return { x: x + w / 2, y: y + h / 2, size: [w, h] };
