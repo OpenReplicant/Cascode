@@ -1,7 +1,7 @@
 defmodule Cascode.System2.Keep do
   @moduledoc """
   What a loop was asked and what System 2 answered, given to a memory once the loop has been idle for a while, so that taking it in does not
-  slow the next answer. Which memory is a function: `Cascode.System2.Cognee.keep/1` and `Cascode.System2.Graphboard.keep/1` have theirs.
+  slow the next answer. Which memory is a function: `Cascode.System2.Graphboard.keep/1` has one.
 
   An answer whose outcome has the `"result"` `"bad"` by then is left out; one that is called bad later is taken back, where the memory can. That
   is all an outcome does here, and the text does not hold it.

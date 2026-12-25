@@ -1,13 +1,13 @@
 defmodule Cascode.System2.Graphboard do
   @moduledoc """
-  Graphboard as System 2's memory, over its HTTP API: the same four as `Cascode.System2.Cognee` has, so that one can stand in for the other.
+  Graphboard as System 2's memory, over its HTTP API: as tools the model calls, and as steps that happen without its asking.
 
       memory = [url: "http://127.0.0.1:8120", key: fn -> File.read!(path) end, board: "conversations", name: "assistant"]
       system2 = {Cascode.Tier.System2, recall: Graphboard.recall(memory), note: Graphboard.note(memory),
                  remind: Graphboard.remind(memory), ...}
       {:ok, loop} = Cascode.new(ledger_path: path, tiers: [system2], hooks: Graphboard.keep(memory))
 
-  And one that Cognee has not: `act/1`, a tool by which the model does or proposes what may be done about a thing in the graph.
+  And `act/1`, a tool by which the model does or proposes what may be done about a thing in the graph.
 
   Options of all: `:url`, `:key` (or a function that returns it, so that no report of a crash holds it) and `:board`, where what was said is
   kept; `:boards`, where to look (default: only there); `:name`, whose memory it is, which begins the

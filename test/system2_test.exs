@@ -4,7 +4,7 @@ defmodule Cascode.System2Test do
   use ExUnit.Case, async: true, parameterize: [%{backend: Cascode.System2.Loop}, %{backend: Cascode.StubBackend}]
 
   alias Cascode.{HTTP, JSON, Ledger, StubBackend, StubGateway}
-  alias Cascode.System2.{Cognee, Graphboard, Loop, OpenCode}
+  alias Cascode.System2.{Graphboard, Keep, Loop, OpenCode}
   alias Cascode.Tier.{ExactCache, System2}
 
   setup do
@@ -502,25 +502,6 @@ defmodule Cascode.System2Test do
     assert result(second) =~ "# Brief"
   end
 
-  test "memory goes to Cognee's recall and remember", ctx do
-    test = self()
-
-    {_, port} =
-      HTTP.serve(fn request, socket ->
-        send(test, {request.path, request.headers["x-api-key"], request.body})
-        HTTP.respond(socket, 200, [], ~s([{"text": "the owner likes tea"}]))
-      end)
-
-    memory = [url: "http://127.0.0.1:#{port}", dataset: "main", api_key: "k"]
-    replies = [{"cascode_recall", %{"query" => "owner drink"}}, {"cascode_note", %{"text" => "no milk"}}, "Done."]
-    {_, _, requests} = decide(ctx, replies, recall: Cognee.recall(memory), note: Cognee.note(memory))
-    assert result(Enum.at(requests, 1)) =~ "the owner likes tea"
-    assert_received {"/api/v1/recall", "k", body}
-    assert %{"query" => "owner drink", "datasets" => ["main"], "only_context" => true} = JSON.decode!(body)
-    assert_received {"/api/v1/remember", "k", form}
-    assert form =~ ~s(name="raw_data"\r\n\r\nno milk\r\n)
-  end
-
   test "what memory holds on a message goes with it, as a step of the run, and nothing does when it holds nothing",
        ctx do
     test = self()
@@ -555,36 +536,17 @@ defmodule Cascode.System2Test do
     end
   end
 
-  test "a memory that was never written to holds nothing; another failure is one" do
-    test = self()
-
-    {_, port} =
-      HTTP.serve(fn request, socket ->
-        send(test, JSON.decode!(request.body))
-        why = if request.body =~ "gone", do: "no such user", else: "Dataset(s) not found [DatasetNotFoundError]"
-        HTTP.respond(socket, 404, [], why)
-      end)
-
-    memory = [url: "http://127.0.0.1:#{port}", dataset: "main"]
-    assert Cognee.recall(memory).("tea") == {:ok, "Nothing in memory about that."}
-    assert_received %{"top_k" => 8}
-    assert Cognee.remind(memory).("tea") == {:ok, ""}
-    assert_received %{"search_type" => "CHUNKS", "top_k" => 3}
-    assert {:error, "Memory answered 404: no such user"} = Cognee.remind(memory).("gone")
-  end
-
   test "answers are remembered once the loop is idle, less those said to be bad, and again when that failed", ctx do
     test = self()
     {:ok, down} = Agent.start_link(fn -> 1 end)
 
-    {_, port} =
-      HTTP.serve(fn request, socket ->
-        failing = Agent.get_and_update(down, &{&1 > 0, &1 - 1})
-        send(test, {:sent, failing, request.body})
-        HTTP.respond(socket, if(failing, do: 503, else: 200), [], "{}")
-      end)
+    take = fn turns ->
+      failing = Agent.get_and_update(down, &{&1 > 0, &1 - 1})
+      send(test, {:sent, failing, Enum.map_join(turns, "\n\n", & &1.text)})
+      if failing, do: {:error, "down"}, else: {:ok, turns}
+    end
 
-    hooks = Cognee.keep(url: "http://127.0.0.1:#{port}", dataset: "main", idle: 100, person: "Pat")
+    hooks = Keep.hooks([idle: 100, person: "Pat"], take)
     {:ok, loop} = Cascode.new(ledger_path: ctx.path, hooks: hooks)
     [{_, pid} | _] = hooks
 
