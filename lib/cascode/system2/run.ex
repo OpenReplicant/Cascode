@@ -1139,11 +1139,11 @@ defmodule Cascode.System2.Run do
     {%{messages: st.context.sent ++ [said], prompt: st.prompt, tools: st.tools, call: "call"}, st}
   end
 
-  # a tool's own entry (a gap, a sub-agent's run) says its kind; any other is a step
   # what a sub-agent read that is private comes to this run with its report
   defp answer_ask({:record, %{"kind" => "private"} = entry}, st),
     do: {{:ok, st.record.(entry)}, put_in(st.opts.private, true)}
 
+  # a tool's own entry (a gap, a sub-agent's run) says its kind; any other is a step
   defp answer_ask({:record, entry}, st), do: {{:ok, st.record.(entry)}, stray(st, entry)}
 
   # loaded during turn n, for the calls that turn n + 1 makes

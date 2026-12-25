@@ -212,6 +212,18 @@ defmodule Cascode.LabelsTest do
     assert said(List.last(outside(requests))) =~ "Nothing in . holds it"
   end
 
+  test "a path that begins with the skills folder does not lead to the workspace, nor out of it by a symlink", ctx do
+    skills = Path.join(ctx.mine, "skills")
+    File.mkdir_p!(skills)
+    File.ln_s!(Path.join(ctx.mine, "diary.txt"), Path.join(skills, "link.txt"))
+
+    for path <- ["skills/../diary.txt", "skills/link.txt", "./skills/../diary.txt"] do
+      File.rm(ctx.path)
+      {_, entries, requests} = decide(ctx, [read(path), to("cloud", "x"), "No."], @open, skills: skills)
+      assert kind(entries, "private") != [] or not (Enum.map_join(requests, &said/1) =~ "SECRET"), path
+    end
+  end
+
   test "a tool of the catalog is private unless open, and one that sends is called only while nothing is", ctx do
     me = self()
 
