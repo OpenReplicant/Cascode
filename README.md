@@ -123,5 +123,5 @@ one rule (ask about "opening hours"); with the settings above it asks your model
 Cascode also works with [Graphboard](https://github.com/OpenReplicant/Graphboard) as its memory;
 [Substrate](https://github.com/OpenReplicant/Substrate) runs them together with the rest of the suite.
 
-The earlier Python version is at the tag `archive/python-1`; its design notes (`s1-specs/`, `docs/earlier/`) and results
-(`results/`, `REPRODUCE.md`) are still here. MIT licence ([LICENSE](LICENSE)).
+The earlier Python version, with its design notes and results, is at the tag
+[`archive/python-1`](https://github.com/OpenReplicant/Cascode/tree/archive/python-1). MIT licence ([LICENSE](LICENSE)).

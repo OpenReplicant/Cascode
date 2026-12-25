@@ -11,7 +11,7 @@ you. `calibration.json` and `ledger.jsonl` are only left out of the hashes. Ther
 a skill against its eval cases.
 
 This replaces the draft in
-[skill-spec.md](skill-spec.md), which the Python line was built from; what changed is at the end. The code is
+[skill-spec.md](https://github.com/OpenReplicant/Cascode/blob/archive/python-1/s1-specs/skill-spec.md), which the Python line was built from; what changed is at the end. The code is
 `lib/cascode/skill.ex`, `triggers.ex`, `fast_path.ex`, `operator.ex`, `operator/linear.ex`, `operator/check.ex`, `condition.ex` and `tier/skills.ex`.
 
 ```

@@ -49,7 +49,7 @@ fourth is Morphogen's question flow (`morphogen/constrained.py`), by which a sma
 | `Dataset`, `Model` | ML Schema | the labelled examples, and what was made from them | `data/`, a filler |
 | `ModelEvaluation`, `EvaluationMeasure` | ML Schema | what was measured, and in what | the calibration |
 | `type`, `enum`, `required` | JSON Schema | the shape of what goes in and out | field names only |
-| abstain, defer, policy distillation | reinforcement learning ([glossary.md](glossary.md)) | not answering; passing it up; a cheaper answer learned from a dearer one | the same |
+| abstain, defer, policy distillation | reinforcement learning ([glossary.md](https://github.com/OpenReplicant/Cascode/blob/archive/python-1/s1-specs/glossary.md)) | not answering; passing it up; a cheaper answer learned from a dearer one | the same |
 
 ## Ours
 
