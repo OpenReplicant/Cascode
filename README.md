@@ -108,13 +108,15 @@ environments run, without a model or a key:
 - **Services watched**, which is no chat. Two made-up services are looked at. One stops every minute and a rule has it started again; for the other a
   person is asked first. With "Try an event" you see which level would answer an event, and what would be done, before anything is.
 
-![One environment: a call that waits for a yes, its events as they come, and an event that is tried](docs/environments.png)
+![One environment as a map: what it senses, who decides, what the model has and what it does. A question is being answered, so the parts it went through are lit; beside the map, the model's settings](docs/environments.png)
+
+The map shows all parts of an environment. What an event goes through lights up; a part you pick is set beside it.
 
 ## Your own environment
 
 An environment is one JSON file: what the loop senses (a person, a web address, a file or folder, a timer, events that another program
-posts), how old an event may be, what is never written down, what may be done and what of that needs a person's yes, and which
-levels answer.
+posts), how old an event may be, what is never written down, what may be done and what of that needs a person's yes, which
+levels answer, and the agent in it: its model, prompt, tools, files, memory and helpers.
 
 ```elixir
 {Cascode.Environment, from: "environments/watch.json"}
@@ -144,4 +146,5 @@ Cascode also works with [Graphboard](https://github.com/OpenReplicant/Graphboard
 [Substrate](https://github.com/OpenReplicant/Substrate) runs them together with the rest of the suite.
 
 The earlier Python version, with its design notes and results, is at the tag
-[`archive/python-1`](https://github.com/OpenReplicant/Cascode/tree/archive/python-1). MIT licence ([LICENSE](LICENSE)).
+[`archive/python-1`](https://github.com/OpenReplicant/Cascode/tree/archive/python-1). MIT licence ([LICENSE](LICENSE)). The maps
+on the pages are drawn by [G6](https://github.com/antvis/G6), which is in this repository under its own [MIT licence](web/priv/static/g6/LICENSE).

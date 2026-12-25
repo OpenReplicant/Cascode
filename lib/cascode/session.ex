@@ -59,7 +59,7 @@ defmodule Cascode.Session do
     out six at a time);
   - `:limit`, `{count, ms}`: how many events one source may send in that time (default `{60, 60_000}`); more are refused;
   - `:environment`, a `Cascode.Environment`, which starts a session with it: the session then takes only the events that are
-    described there, without what is to be forgotten, and drops those that are too old. `"senses"` and `"rules"` are then
+    described there, without what is to be forgotten, and drops those that are too old. `"senses"`, `"rules"` and `"agent"` are then
     settings too, `reset/2` takes back what was set, and `preview/2` says what would be decided;
   - `:name`, as `GenServer.start_link/3` takes it.
 
@@ -244,8 +244,8 @@ defmodule Cascode.Session do
   def settings(session), do: GenServer.call(session, :settings)
 
   @doc """
-  Changes how it cuts in (`\"interrupt\"`, `\"messages\"`), and in an environment also `\"senses\"` and `\"rules\"`
-  (`Cascode.Environment.check_settings/2`); what is left out stays, of one source too. Returns all of it.
+  Changes how it cuts in (`\"interrupt\"`, `\"messages\"`), and in an environment also `\"senses\"`, `\"rules\"` and `\"agent\"`
+  (`Cascode.Environment.check_settings/2`); what is left out stays, of one source or helper too. Returns all of it.
   """
   def configure(session, settings), do: GenServer.call(session, {:configure, settings})
 
@@ -318,6 +318,8 @@ defmodule Cascode.Session do
       s = %{
         environment: env,
         loop: loop,
+        # System 2 as the description has it
+        agent: env && Enum.find_value(loop.tiers, fn {m, state} -> m == Cascode.Tier.System2 && state end),
         lanes: lanes(loop, watcher),
         input: opts[:input] || %{},
         now: now,
@@ -347,7 +349,7 @@ defmodule Cascode.Session do
         waiting: []
       }
 
-      s = put_rules(s)
+      s = put_settings(s)
 
       # what was not decided before the restart waits again
       # an event of a ledger from before events were in it is not there to go again
@@ -382,7 +384,7 @@ defmodule Cascode.Session do
   end
 
   defp checked(env, given) do
-    {own, more} = if(is_map(given), do: Map.split(given, ~w(senses rules)), else: {%{}, given})
+    {own, more} = if(is_map(given), do: Map.split(given, ~w(senses rules agent)), else: {%{}, given})
 
     with {:ok, _} <- check_settings(more),
          :ok <-
@@ -394,24 +396,27 @@ defmodule Cascode.Session do
   defp together(base, set) do
     Map.merge(base, set, fn
       "senses", a, b -> Map.merge(a, b, fn _, a, b -> Map.merge(a, b) end)
+      "agent", a, b -> Environment.Agent.together(a, b)
       _, _, b -> b
     end)
   end
 
-  # the rules are a setting too, and are used from the next event on
-  defp put_rules(%{settings: %{"rules" => rules}} = s) do
+  # the rules and how the model goes about its work are settings too, and are used from the next event on
+  defp put_settings(s) do
     put = fn
-      %{tiers: tiers} = loop ->
-        %{loop | tiers: for({m, state} <- tiers, do: {m, if(m == Cascode.Tier.RuleMatch, do: rules, else: state)})}
-
-      nil ->
-        nil
+      nil -> nil
+      loop -> %{loop | tiers: for({m, state} <- loop.tiers, do: {m, set(m, state, s)})}
     end
 
     %{s | loop: put.(s.loop), lanes: s.lanes |> Map.update!(:quick, put) |> Map.update!(:slow, put)}
   end
 
-  defp put_rules(s), do: s
+  defp set(Cascode.Tier.RuleMatch, _, %{settings: %{"rules" => rules}}), do: rules
+  # from what it was at the start, so that what is taken back is gone
+  defp set(Cascode.Tier.System2, _, %{agent: agent, chosen: chosen}) when agent != nil,
+    do: Environment.Agent.put(agent, chosen["agent"])
+
+  defp set(_, state, _), do: state
 
   defp came_at(nil), do: System.os_time(:millisecond)
 
@@ -677,7 +682,7 @@ defmodule Cascode.Session do
   # the ledger has only what was set, so that the rest goes on following what the session is started with
   defp choose(s, chosen) do
     {:ok, _, _} = Ledger.append(s.loop.ledger, %{"kind" => "settings", "settings" => chosen})
-    put_rules(%{s | chosen: chosen, settings: together(s.base, chosen)})
+    put_settings(%{s | chosen: chosen, settings: together(s.base, chosen)})
   end
 
   @impl true

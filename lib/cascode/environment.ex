@@ -20,19 +20,33 @@ defmodule Cascode.Environment do
   What cannot be data is given here, under the name that the description uses:
 
   - `:tools`, a list of `%{name:, run:}`, as System 2's `:catalog` has them: `run` takes the arguments and returns
-    `{:ok, text}` or `{:error, text}`. An action's `"tool"` names one;
-  - `:models`, `%{name => options}` of `Cascode.Tier.System2`, or a function that returns them, for a level's `"options"`;
+    `{:ok, text}` or `{:error, text}`. An action's `"tool"` names one, and so may `"tools"` of the level `model`, when it has
+    all that an entry of the catalog has;
+  - `:models`, `%{name => options}` of `Cascode.Tier.System2`, or a function that returns them, for `"options"` of the level
+    `model` or of one of its helpers. What the description says goes over them;
   - `:embed`, `%{name => {module, function, args}}`, for the `"embed"` of the level `nearest`;
   - `:operators`, what fills the operators of the level `skills` (`Cascode.Tier.Skills`);
   - `:hooks`, the loop's hooks, and `:session`, more options of `Cascode.Session`, such as `:now`.
   """
   use Supervisor
   alias Cascode.{Event, FastPath, Session, Skill, Source, Tier}
-  alias Cascode.Environment.{Actions, Fields}
+  alias Cascode.Environment.{Actions, Agent, Fields}
 
   @enforce_keys [:name]
   @derive {Inspect, except: [:salt]}
-  defstruct [:name, :title, :about, :version, :salt, senses: %{}, actions: %{}, levels: [], settings: %{}, chain: 3]
+  defstruct [
+    :name,
+    :title,
+    :about,
+    :version,
+    :salt,
+    :dir,
+    senses: %{},
+    actions: %{},
+    levels: [],
+    settings: %{},
+    chain: 3
+  ]
 
   @type t :: %__MODULE__{}
 
@@ -59,7 +73,7 @@ defmodule Cascode.Environment do
     "rules" => ~w(rules),
     "nearest" => ~w(embed k agree min_similarity),
     "skills" => ~w(dirs),
-    "model" => ~w(options gateway model key private_key local private prompt steps tokens time_ms)
+    "model" => Agent.keys()
   }
   @methods ~w(GET POST PUT PATCH DELETE)
   @limit %{"count" => 60, "ms" => 60_000}
@@ -100,13 +114,24 @@ defmodule Cascode.Environment do
         {:error,
          "environment #{env.name}: senses.#{own}.path: it holds the environment's own ledger, which would feed itself"}
       else
-        loop = fn -> [ledger_path: ledger, version: env.version, tiers: tiers(env, opts), hooks: opts[:hooks] || []] end
+        agent = level(env, "model")
+
+        loop = fn ->
+          hooks = Agent.hooks(agent || %{}) ++ (opts[:hooks] || [])
+          [ledger_path: ledger, version: env.version, tiers: tiers(env, opts), hooks: hooks]
+        end
+
         actions = [session: server, env: env, tools: opts[:tools] || []]
 
         own = [name: server, loop: loop, environment: env, input: input(env)]
         # one child specification for each, so that what is given as functions stays functions
         {:ok,
-         [Supervisor.child_spec({Session, Keyword.merge(opts[:session] || [], own)}, id: :session), {Actions, actions}] ++
+         [
+           Supervisor.child_spec({Session, Keyword.merge(Agent.session(agent) ++ (opts[:session] || []), own)},
+             id: :session
+           ),
+           {Actions, actions}
+         ] ++
            Enum.flat_map(env.senses, &source(&1, server, ledger))}
       end
     end
@@ -185,25 +210,10 @@ defmodule Cascode.Environment do
   end
 
   defp model(env, l, opts) do
-    given = opts[:models][l["options"]] || []
-    given = if is_function(given, 0), do: given.(), else: given
-
-    named = [
-      gateway: "gateway",
-      model: "model",
-      local: "local",
-      prompt: "prompt",
-      steps: "steps",
-      tokens: "tokens",
-      time: "time_ms"
-    ]
-
-    own = for {k, name} <- named, is_map_key(l, name), do: {k, l[name]}
-    keys = for {k, name} <- [api_key: "key", private_key: "private_key"], var = l[name], do: {k, System.fetch_env!(var)}
     # when there is nothing to do but reply, what it says is the reply; else it must name what is to be done
     names = for {name, %{"do" => what}} <- env.actions, what != "reply", do: name
     choice = if names == [], do: [], else: [actions: Map.keys(env.actions)]
-    given |> Keyword.merge(own) |> Keyword.merge(keys) |> Keyword.merge(choice)
+    l |> Agent.options(env.dir, opts) |> Keyword.merge(choice)
   end
 
   ## Reading a description
@@ -246,12 +256,22 @@ defmodule Cascode.Environment do
 
   defp build(map, dir) do
     senses = Map.new(map["senses"], fn {name, s} -> {name, sense(s, dir)} end)
-    levels = for l <- map["levels"] || [], do: if(l["dirs"], do: %{l | "dirs" => expand(l["dirs"], dir)}, else: l)
+
+    map =
+      Map.put(
+        map,
+        "levels",
+        for(l <- map["levels"] || [], do: if(l["level"] == "model", do: Agent.filled(l, dir), else: l))
+      )
+
+    levels = for l <- map["levels"], do: if(l["dirs"], do: %{l | "dirs" => expand(l["dirs"], dir)}, else: l)
     actions = Map.new(map["actions"] || %{"reply" => %{"do" => "reply"}}, fn {name, a} -> {name, action(a)} end)
     hash = :crypto.hash(:sha256, Cascode.JSON.encode!(map)) |> Base.encode16(case: :lower) |> String.slice(0, 12)
     own = for {name, s} <- senses, s["from"] != "person", into: %{}, do: {name, Map.take(s, ~w(on age_ms limit))}
     settings = Map.merge(%{"senses" => own}, Map.take(map, ~w(interrupt messages)))
     rules = Enum.find_value(levels, &(&1["level"] == "rules" && &1["rules"]))
+    agent = Enum.find(levels, &(&1["level"] == "model"))
+    settings = if rules, do: Map.put(settings, "rules", rules), else: settings
 
     %__MODULE__{
       name: map["name"],
@@ -261,7 +281,8 @@ defmodule Cascode.Environment do
       actions: actions,
       levels: levels,
       chain: map["chain"] || 3,
-      settings: if(rules, do: Map.put(settings, "rules", rules), else: settings),
+      dir: dir,
+      settings: if(agent, do: Map.put(settings, "agent", Agent.settings(agent)), else: settings),
       version: "#{map["name"]}-#{hash}"
     }
   end
@@ -552,21 +573,7 @@ defmodule Cascode.Environment do
     end
   end
 
-  defp variable(nil, _), do: []
-
-  defp variable(name, at) do
-    cond do
-      # what stands there may be the key itself, so it is not shown
-      not (is_binary(name) and name =~ ~r/\A[A-Z_][A-Z0-9_]*\z/) ->
-        ["#{at}: the name of an environment variable, never the key itself"]
-
-      System.get_env(name, "") == "" ->
-        ["#{at}: the environment variable #{name} is not set"]
-
-      true ->
-        []
-    end
-  end
+  defp variable(name, at), do: Agent.variable(name, at)
 
   defp wrong_levels(levels, map, opts, dir) when is_list(levels) do
     sorts = for l <- levels, is_map(l), do: l["level"]
@@ -612,32 +619,7 @@ defmodule Cascode.Environment do
     end
   end
 
-  defp level("model", l, at, _, opts, _) do
-    [
-      need(
-        l["options"] == nil or is_map_key(opts[:models] || %{}, l["options"]),
-        "#{at}options: nothing was given at the start under this name"
-      ),
-      need(
-        l["options"] != nil or (is_binary(l["gateway"]) and is_binary(l["model"])),
-        "#{at}gateway: it needs a gateway and a model, or options"
-      ),
-      need(
-        l["gateway"] == nil or match?("http://" <> _, l["gateway"]),
-        "#{at}gateway: an http:// address that ends in /v1"
-      ),
-      need(l["private"] in [nil, true, false], "#{at}private: true or false"),
-      need(l["key"] == nil or l["private_key"] != nil, "#{at}private_key: beside a key, the one for private tasks"),
-      for(
-        k <- ~w(steps tokens time_ms),
-        l[k] != nil,
-        not (is_integer(l[k]) and l[k] > 0),
-        do: "#{at}#{k}: a whole number above 0"
-      ),
-      variable(l["key"], at <> "key"),
-      variable(l["private_key"], at <> "private_key")
-    ]
-  end
+  defp level("model", l, at, _, opts, dir), do: Agent.wrong(l, at, opts, dir)
 
   defp wrong_rules(rules, actions, at) when is_list(rules) and length(rules) <= 200 do
     replies? = Enum.any?(actions, fn {_, a} -> a["do"] == "reply" end)
@@ -803,8 +785,8 @@ defmodule Cascode.Environment do
 
   @doc """
   Settings that a person changes while it runs, beside the session's own: `"senses"`, for each source whether it is `"on"`,
-  its `"limit"` and its `"age_ms"`; and `"rules"`. Or why they are not right. What an environment may do, where to, what it
-  forgets and what waits for a yes are not among them.
+  its `"limit"` and its `"age_ms"`; `"rules"`; and `"agent"`, how the model goes about its work (`Cascode.Environment.Agent`).
+  Or why they are not right. What an environment may do, where to, what it forgets and what waits for a yes are not among them.
   """
   def check_settings(%__MODULE__{} = env, given) do
     senses = Map.get(given, "senses", %{})
@@ -825,7 +807,9 @@ defmodule Cascode.Environment do
         true -> wrong_rules(given["rules"], env.actions, "rules")
       end
 
-    case why ++ rules do
+    agent = if is_map_key(given, "agent"), do: Agent.wrong_change(level(env, "model"), given["agent"]), else: []
+
+    case why ++ rules ++ agent do
       [] -> :ok
       all -> {:error, Enum.join(all, "; ")}
     end

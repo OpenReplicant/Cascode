@@ -4,6 +4,11 @@
 
 - **Environments** (`Cascode.Environment`, [docs/environments.md](docs/environments.md)): what a loop senses, does and forgets
   and which levels answer, described in one JSON file and checked at the start. Several run in one program.
+- **The agent in the environment's file** (`Cascode.Environment.Agent`): the level `model` takes a prompt or its file, thinking, tools, files,
+  memory on a Graphboard, tools of MCP servers, helpers, recipes and what waits for a yes. How it goes about its work is a setting that
+  changes while it runs.
+- **A map of an environment** on its page: pick a part to see what it is and to set it; events light up what they go through.
+  `CascodeWeb.Map` draws any parts and links, and `map.js` works without LiveView. It brings G6 5.1.1 (MIT), fetched only by a page with a map.
 - **Two sources**: `Cascode.Source.Web` looks at an address now and then, `Cascode.Source.Files` follows a file or a folder.
 - **Actions**: a decision can call an address or a tool named in the description, at most once, after a person's yes when it says so;
   what it did is an event in the ledger (`Cascode.Environment.Actions`).

@@ -212,12 +212,27 @@ defmodule CascodeWeb.EnvironmentsTest do
     assert has_element?(view, ~s(textarea[name="field[data]"]))
   end
 
-  test "settings change on the page, and what the loop may do is only shown", ctx do
-    view = open("/environments/watch")
-    assert has_element?(view, "#unchanged")
-    set = %{"source" => "monitor", "count" => "5", "seconds" => "1.5", "age" => "20"}
+  defp pick(view, part), do: view |> element(~s(.parts button[phx-value-part="#{part}"])) |> render_click()
+  defp back(view), do: view |> element("#part .back") |> render_click()
 
-    assert has_element?(view, "#senses form.row input[name=on][checked]")
+  test "the parts are on a map, and one that is picked says what it is and is set there", ctx do
+    view = open("/environments/watch")
+    refute has_element?(view, "#changed")
+    [data] = view |> element("#map") |> render() |> LazyHTML.from_fragment() |> LazyHTML.attribute("data-map")
+    map = JSON.decode!(data)
+    assert "sense:monitor" in Enum.map(map["parts"], & &1["id"])
+    assert %{"from" => "level:rules", "to" => "action:clean"} in map["links"]
+    assert %{"from" => "level:cache", "to" => "level:rules", "loose" => true} in map["links"]
+    # what may happen without leaving the page: a click on the map is the same event as a button's
+    render_hook(view, "part", %{"part" => "sense:monitor"})
+    assert has_element?(view, "#part h2", "monitor")
+    render_hook(view, "part", %{"part" => "no such part"})
+    assert has_element?(view, ".parts button", "clean")
+
+    pick(view, "sense:monitor")
+    assert has_element?(view, "#part code", "data.user")
+    set = %{"source" => "monitor", "count" => "5", "seconds" => "1.5", "age" => "20"}
+    assert has_element?(view, "#part input[name=on][checked]")
     # unticked, a box is not sent
     render_submit(view, "sense", set)
 
@@ -225,29 +240,101 @@ defmodule CascodeWeb.EnvironmentsTest do
              Session.settings(ctx.watch)["senses"]["monitor"]
 
     shows(view, "Saved")
+    assert view |> element("#map") |> render() =~ "&quot;off&quot;:true"
     render_submit(view, "sense", %{set | "count" => "many"})
-    assert has_element?(view, "#senses .bad", "are numbers")
+    assert has_element?(view, "#part .bad", "are numbers")
     render_submit(view, "sense", %{set | "count" => "0"})
-    assert has_element?(view, "#senses .bad", "senses.monitor.limit")
+    assert has_element?(view, "#part .bad", "senses.monitor.limit")
 
+    back(view)
+    pick(view, "level:rules")
     rules = &(view |> element("#rules form") |> render_submit(%{"value" => &1}))
     rules.("{")
     assert has_element?(view, "#rules .bad", "not JSON")
     rules.(~s([{"when": {"field": "data.used", "gt": 0}, "action": "erase"}]))
     assert has_element?(view, "#rules .bad", "there is no action")
     rules.(~s([{"when": {"field": "data.used", "gt": 0}, "action": "leave it"}]))
-    assert has_element?(view, "#levels li li", "data.used is above 0")
+    assert has_element?(view, "#part li", "data.used is above 0")
     assert has_element?(view, "#changed", "rules")
 
     view |> element("#changed button[phx-value-name=rules]") |> render_click()
     assert Session.settings(ctx.watch)["rules"] == hd(tl(@watch["levels"]))["rules"]
     view |> element("#changed button[phx-value-name=senses]") |> render_click()
-    assert has_element?(view, "#unchanged")
+    refute has_element?(view, "#changed")
 
-    # the actions are a table, with nothing in it to press or fill in
-    assert has_element?(view, "#actions td", "the tool tell")
-    refute has_element?(view, "#actions :is(input, button, select, textarea, form)")
+    # an action has nothing in it to press or fill in
+    back(view)
+    pick(view, "action:clean")
+    assert has_element?(view, "#part dd", "the tool tell") and has_element?(view, "#part dd", "waits for it")
+    refute has_element?(view, "#part :is(input, select, textarea, form)")
     assert {:error, _} = Session.configure(ctx.watch, %{"actions" => %{}})
+  end
+
+  test "what an event went through lights up", ctx do
+    view = open("/environments/watch")
+    {:ok, _} = Session.event(ctx.watch, %{"type" => "disk", "source" => "monitor", "data" => %{"used" => 0.1}})
+
+    assert_push_event(
+      view,
+      "cascode-map",
+      %{map: "map", live: ["sense:monitor", "level:cache", "level:rules", "action:leave it"]},
+      2_000
+    )
+  end
+
+  test "the agent and its helpers are parts too, and how they work is set there", ctx do
+    model = %{
+      "level" => "model",
+      "gateway" => "http://127.0.0.1:1/v1",
+      "model" => "local/m",
+      "local" => ["local"],
+      "prompt" => "You are <one>.",
+      "tools" => ["read", "delegate"],
+      "files" => %{"path" => ctx.tmp_dir},
+      "memory" => %{"from" => "graph", "url" => "http://127.0.0.1:2", "board" => "talk", "remind" => 0},
+      "agents" => %{
+        "reader" => %{
+          "about" => "reads much",
+          "in_place" => true,
+          "tools" => ["read"],
+          "files" => %{"path" => ctx.tmp_dir}
+        }
+      }
+    }
+
+    map = %{@desk | "name" => "agent", "levels" => [model]}
+    start_supervised!({Environment, from: map, ledger: Path.join(ctx.tmp_dir, "agent.jsonl")}, id: :agent)
+    session = Environment.session("agent")
+    :ok = stop_supervised(CascodeWeb)
+    start_supervised!({CascodeWeb, environments: ["agent"], password: @password, port: 0})
+    view = open("/environments/agent")
+
+    for part <- ["memory", "files", "agent:reader"],
+        do: assert(has_element?(view, ~s(.parts button[phx-value-part="#{part}"])))
+
+    pick(view, "memory")
+    assert has_element?(view, "#part dd", "talk")
+    back(view)
+    pick(view, "level:model")
+    form = element(view, "#agent-form-")
+    assert render(form) =~ "You are &lt;one&gt;."
+    render_submit(form, %{"steps" => "7", "time_ms" => "1.5"})
+    assert %{"steps" => 7, "time_ms" => 1500, "prompt" => "You are <one>."} = Session.settings(session)["agent"]
+    # only what was changed is set
+    assert Session.chosen(session) == %{"agent" => %{"steps" => 7, "time_ms" => 1500}}
+    render_submit(form, %{"steps" => "x"})
+    assert has_element?(view, "#part .bad", "numbers")
+    back(view)
+    pick(view, "agent:reader")
+    refute has_element?(view, "#part input[name=thinking]")
+    render_submit(view, "agent", %{"name" => "reader", "prompt" => "Read.\r\nWell."})
+    assert %{"on" => false, "prompt" => "Read.\nWell."} = Session.settings(session)["agent"]["agents"]["reader"]
+    assert has_element?(view, "#changed", "agent")
+  end
+
+  test "what draws the map is served where the other files are" do
+    for file <- ["map.js", "g6/g6-5.1.1.min.js", "g6/LICENSE"],
+        do: assert(get(auth(), "/environments/assets/" <> file).status == 200)
   end
 
   test "the API is there for each environment, and takes only what another program may send", ctx do
