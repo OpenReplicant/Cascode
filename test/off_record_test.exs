@@ -121,6 +121,48 @@ defmodule Cascode.OffRecordTest do
     assert [%{"tools" => [%{"function" => %{"name" => "read"}}]}] = requests.()
   end
 
+  test "a gateway's models are those that chat or decide, with what is known to be free" do
+    text = &%{"output_modalities" => [&1]}
+
+    list = [
+      %{"id" => "a/chat", "architecture" => text.("text"), "pricing" => %{"prompt" => "0", "completion" => "0.0"}},
+      %{
+        "id" => "a/paid-decision-maker",
+        "architecture" => text.("text"),
+        "pricing" => %{"prompt" => "0", "completion" => "0.000001"}
+      },
+      %{"id" => "a/picks", "architecture" => text.("decisions"), "pricing" => %{"prompt" => 0, "completion" => 0}},
+      %{"id" => "a/vectors", "architecture" => text.("embeddings")},
+      %{"id" => "b/some-Decider-v1"},
+      %{"id" => "b/unknown"}
+    ]
+
+    {_, port} =
+      Cascode.HTTP.serve(fn _, socket ->
+        Cascode.HTTP.respond(socket, 200, [], Cascode.JSON.encode!(%{"data" => list}))
+      end)
+
+    opts = %{
+      gateway: "http://127.0.0.1:#{port}/v1",
+      private: false,
+      api_key: nil,
+      private_key: nil,
+      local: ["a"],
+      recipes: nil,
+      profile: nil
+    }
+
+    {:ok, models} = Cascode.System2.Models.list(opts, false)
+
+    assert for(m <- models, do: {m["id"], m["does"], m["free"]}) == [
+             {"a/chat", "chat", true},
+             {"a/paid-decision-maker", "chat", false},
+             {"a/picks", "decide", true},
+             {"b/some-Decider-v1", "decide", false},
+             {"b/unknown", "chat", false}
+           ]
+  end
+
   test "a chosen model answers what may go to it", ctx do
     {session, requests} = session(ctx, ["Yes."])
     assert {:error, _} = Session.configure(session, %{"model" => "two words"})
@@ -128,9 +170,9 @@ defmodule Cascode.OffRecordTest do
     assert Session.models(session) ==
              {:ok,
               [
-                %{"id" => "local/q", "local" => true, "may" => true},
-                %{"id" => "local/small", "local" => true, "may" => true},
-                %{"id" => "cloud/haiku", "local" => false, "may" => false}
+                %{"id" => "local/q", "local" => true, "may" => true, "does" => "chat", "free" => false},
+                %{"id" => "local/small", "local" => true, "may" => true, "does" => "chat", "free" => false},
+                %{"id" => "cloud/haiku", "local" => false, "may" => false, "does" => "chat", "free" => false}
               ]}
 
     {:ok, _} = Session.configure(session, %{"model" => "local/small"})

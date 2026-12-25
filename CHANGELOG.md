@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The choice of models has only those that can talk**, with those that are free by themselves. `Session.models/1` also says which only decide.
 - **Environments** (`Cascode.Environment`, [docs/environments.md](docs/environments.md)): what a loop senses, does and forgets
   and which levels answer, described in one JSON file and checked at the start. Several run in one program.
 - **The agent in the environment's file** (`Cascode.Environment.Agent`): the level `model` takes a prompt or its file, thinking, tools, files,

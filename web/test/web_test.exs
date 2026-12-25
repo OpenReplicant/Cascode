@@ -197,7 +197,14 @@ defmodule CascodeWeb.WebTest do
     {_, port} =
       Cascode.HTTP.serve(fn
         %{method: "GET"}, socket ->
-          Cascode.HTTP.respond(socket, 200, [], ~s({"data":[{"id":"cloud/big"},{"id":"local/small"}]}))
+          Cascode.HTTP.respond(
+            socket,
+            200,
+            [],
+            ~s({"data":[{"id":"cloud/big"},{"id":"local/small"},{"id":"cloud/decider-1"},) <>
+              ~s({"id":"cloud/gift","pricing":{"prompt":"0","completion":"0"},"architecture":{"output_modalities":["text"]}},) <>
+              ~s({"id":"cloud/embed","architecture":{"output_modalities":["embeddings"]}}]})
+          )
 
         request, socket ->
           text = "from " <> JSON.decode!(request.body)["model"]
@@ -218,6 +225,9 @@ defmodule CascodeWeb.WebTest do
     view |> element("#settings summary") |> render_click()
     shows(view, "local/small")
     assert chosen(view) =~ ~r/value="cloud\/big"[^>]*disabled/
+    # what costs nothing stands by itself; what only decides, or writes no text, cannot be talked to
+    assert chosen(view) =~ ~r/label="Outside, free">\s*<option[^>]*value="cloud\/gift"/
+    refute chosen(view) =~ ~r/decider-1|embed/
     view |> element("#model") |> render_change(%{"model" => "local/small"})
     say(view, "hello")
     shows(view, "from local/small")
