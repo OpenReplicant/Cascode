@@ -5,7 +5,7 @@ defmodule Cascode.System2.Tools do
   | Tool | What it does |
   | --- | --- |
   | `read` | a file or folder of the workspace, or the lines that hold a text, read-only; `skills/...` is the skills folder |
-  | `recall`, `note` | memory, when the loop is given functions for them (`Cascode.System2.Cognee`) |
+  | `recall`, `note` | memory, when the loop is given functions for them (`Cascode.System2.Graphboard`) |
   | `delegate` | one sub-agent with a brief, in a run of its own; its report comes back |
   | `ledger` | past decisions, and the full text of any step |
   | `file_gap` | files a missing capability |
