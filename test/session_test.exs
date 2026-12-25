@@ -618,8 +618,11 @@ defmodule Cascode.SessionTest do
   end
 
   defp stopped?(pid) do
-    {:messages, waiting} = Process.info(pid, :messages)
-    Enum.any?(waiting, &(&1 in [:interrupt, {:cascode, :interrupt}]))
+    case Process.info(pid, :messages) do
+      {:messages, waiting} -> Enum.any?(waiting, &(&1 in [:interrupt, {:cascode, :interrupt}]))
+      # the stop has ended it
+      nil -> true
+    end
   end
 
   test "wherever a stop finds the work before the model has it, it is interrupted and goes again", ctx do
