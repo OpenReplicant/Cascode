@@ -441,7 +441,7 @@ defmodule CascodeWeb.DesignLive do
       <div :if={@draft} class="page wide design">
         <p class="start">
           Each event goes down until something answers. From a question, yes goes to the right and no goes down.
-          <span :if={@past != []}>The numbers say how many of the last {length(@past)} events went through each part.</span>
+          <span :if={@past != []}>The numbers say how many of the last {many(length(@past))} went through each part.</span>
         </p>
         <div class="mapped">
           <div>
@@ -573,7 +573,13 @@ defmodule CascodeWeb.DesignLive do
     """
   end
 
+  defp many(1), do: "event"
+  defp many(n), do: "#{n} events"
+
+  defp effect(%{other: [], of: 1}), do: "The last event would go as it does now."
   defp effect(%{other: [], of: n}), do: "The last #{n} events would all go as they do now."
+
+  defp effect(%{of: 1}), do: "The last event would go otherwise."
 
   defp effect(%{other: other, of: n}),
     do: "Of the last #{n} events #{length(other)} would go otherwise. They are listed first below."

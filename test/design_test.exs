@@ -421,9 +421,35 @@ defmodule Cascode.Environment.DesignTest do
       end
     end
 
+    test "answers with the words of a reply, not with its name", ctx do
+      {:ok, _} =
+        start_supervised(%{id: :over, start: {Supervisor, :start_link, [[ctx.spec], [strategy: :one_for_one]]}})
+
+      {:ok, design} = Design.open(ctx.session)
+      assert [why] = Design.wrong(ctx.session, patch!(design, "replace", @rules <> "/0/action", "say"))
+      assert why =~ ~s(levels.0.rules.0: the action "say" is a reply)
+
+      tree = %{
+        "if" => %{"field" => "text", "eq" => "ho"},
+        "then" => %{"action" => "say"},
+        "else" => %{"action" => "nothing"}
+      }
+
+      skill = %{
+        "about" => "x",
+        "triggers" => %{"on" => %{"field" => "text", "in" => ["ho"]}},
+        "fast_path" => %{"tree" => tree}
+      }
+
+      assert [why] = Design.wrong(ctx.session, patch!(design, "add", "/skills/hum", skill))
+      assert why =~ ~s(skills.hum: the action "say" is a reply)
+    end
+
     test "has a person's messages and a reply, and nothing that needs a process of its own", ctx do
       more = @talk |> JSON.decode!() |> put_in(["senses", "clock"], %{"from" => "timer", "every_ms" => 1000})
       more = put_in(more, ["actions", "call"], %{"do" => "tool", "tool" => "x"})
+      assert {:error, why} = Environment.load(from: put_in(more, ["senses", "person", "class"], "chat"))
+      assert why =~ "senses.person.class: a message has none of its own"
       assert {:error, why} = Environment.conversation(Keyword.put(ctx.opts, :from, more))
       assert why =~ "senses.clock: this one is run as a conversation"
       assert why =~ "actions.call: this one is run as a conversation"

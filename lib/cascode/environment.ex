@@ -487,6 +487,10 @@ defmodule Cascode.Environment do
       need(s["limit"] == nil or limit?(s["limit"]), at <> "limit: " <> limit_form()),
       need(s["class"] == nil or is_binary(s["class"]), at <> "class: a text"),
       need(
+        s["from"] != "person" or s["class"] == nil,
+        at <> "class: a message has none of its own; say it at the level model"
+      ),
+      need(
         s["every_ms"] == nil or (span?(s["every_ms"]) and s["every_ms"] >= 100),
         at <> "every_ms: a number of ms, from 100"
       ),
@@ -703,15 +707,12 @@ defmodule Cascode.Environment do
   defp level("model", l, at, _, opts, dir), do: Agent.wrong(l, at, opts, dir)
 
   defp wrong_rules(rules, actions, at) when is_list(rules) and length(rules) <= 200 do
-    replies? = Enum.any?(actions, fn {_, a} -> a["do"] == "reply" end)
-
     for {rule, i} <- Enum.with_index(rules) do
       at = "#{at}.#{i}"
 
       try do
         FastPath.check_rule!(rule)
-        # where a reply can be given, what is not the name of an action is the words of one
-        need(replies? or is_map_key(actions, rule["action"]), "#{at}: there is no action #{inspect(rule["action"])}")
+        if why = misnamed(actions, rule["action"]), do: ["#{at}: #{why}"], else: []
       rescue
         e in ArgumentError -> ["#{at}: #{e.message}"]
         # a value of the wrong sort, where the checks of a rule expect another
@@ -722,6 +723,21 @@ defmodule Cascode.Environment do
   end
 
   defp wrong_rules(_, _, at), do: ["#{at}: a list of at most 200 rules"]
+
+  @doc false
+  # what is wrong with what a rule or a skill answers. Where a reply can be given, what is not the name of an action is the words of one
+  def misnamed(actions, answer) do
+    cond do
+      match?(%{"do" => "reply"}, actions[answer]) ->
+        "the action #{inspect(answer)} is a reply, so its name alone says nothing: write the words of the reply as the action"
+
+      is_map_key(actions, answer) or Enum.any?(actions, &match?({_, %{"do" => "reply"}}, &1)) ->
+        nil
+
+      true ->
+        "there is no action #{inspect(answer)}"
+    end
+  end
 
   defp span?(ms), do: is_integer(ms) and ms in 1..@day
 

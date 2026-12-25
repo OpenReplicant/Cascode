@@ -33,13 +33,14 @@ defmodule Cascode.Environment.Designer do
   (what its own actions did: action.done, action.failed). Any but "person" may have "limit" {"count", "ms"}, "age_ms", "forget": ["data.FIELD"].
   - "actions": what may be done, by name. "do" is one of: "reply" (the answer goes back), "nothing", "http" ("url", "method", "body"), "tool" ("tool", one \
   that the program gave). With "ask": true an http or tool action waits for a person's yes. In "body", {"field": "data.used"} is the event's value. Without \
-  "actions" there is only a reply, and an "action" that names none is the words of the reply.
+  "actions" there is only a reply.
+  - Where a reply can be given, the "action" of a rule or of a skill is the very words that the person gets, such as "We open at nine.". It needs no action of its own.
   - "levels": who decides, asked in order; the first that knows answers: {"level": "cache"}, {"level": "rules", "rules": [...]}, \
   {"level": "skills", "dirs": [...]} (kept for you from "skills"), and last {"level": "model", ...}.
 
   The cheapest reliable level should decide: a rule before a skill, a skill before the model. The model is for what cannot be written down.
 
-  A rule is {"when": CONDITION, "action": NAME, "confidence": 0 to 1}. The first whose condition holds answers, so a narrow rule goes before a wide one.
+  A rule is {"when": CONDITION, "action": NAME or the words of a reply, "confidence": 0 to 1}. The first whose condition holds answers, so a narrow rule goes before a wide one.
   A condition is {"field": "data.used", OP: value} with exactly one OP of eq, ne, in (a list), gt, lt (numbers), exists (true or false), matches (a \
   regular expression; begin it with (?i) to ignore case); or {"all": [...]}, {"any": [...]}, {"not": CONDITION}. The fields of an event are "type", "source", \
   "subject" and "data.NAME"; of a person's message, "text".

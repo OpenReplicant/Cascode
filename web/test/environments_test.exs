@@ -96,6 +96,17 @@ defmodule CascodeWeb.EnvironmentsTest do
     end
   end
 
+  test "the first page is the chat of the session's own environment, which leads to its other pages", ctx do
+    :ok = stop_supervised(CascodeWeb)
+    desk = Environment.session("desk")
+    start_supervised!({CascodeWeb, session: desk, environments: ["watch", "desk"], password: @password, port: 0})
+    assert redirected_to(get(auth(), "/")) == "/environments/desk/chat"
+    assert has_element?(open("/environments/desk/chat"), "nav a[href='/environments/desk/design']")
+    # those of the session alone are still there
+    assert html_response(get(auth(), "/decisions"), 200)
+    assert ctx.watch
+  end
+
   test "the first page is the list of environments, and none is shown without the password", ctx do
     for path <- ["/", "/environments", "/environments/watch", "/environments/desk/chat"],
         do: assert(get(build_conn(), path).status == 401)
@@ -399,7 +410,7 @@ defmodule CascodeWeb.EnvironmentsTest do
       choose(view, rule(1))
       form = "#part form[phx-submit=set]"
       html = view |> form(form, %{"rows" => %{"0" => %{"value" => "0.7"}}, "sure" => "80"}) |> render_submit()
-      assert html =~ "Of the last 1 events 1 would go otherwise"
+      assert html =~ "The last event would go otherwise"
       assert html =~ "New: the rule data.used is below 0.7 → leave it"
       assert %{"mark" => "warn"} = Enum.find(boxes(view)["parts"], &(&1["id"] == rule(1)))
       # nothing runs with it yet

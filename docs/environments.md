@@ -88,7 +88,7 @@ Every source but `person` may also have:
   latest from when it came in, so one that waited through a restart or behind slow work is dropped too. Without it nothing is
   too old.
 - `forget` and `digest`: see below.
-- `class`: the class that System 2's recipes know these events by.
+- `class`: the class that System 2's recipes know these events by. A person's messages have the class of the level `model`.
 - `on`: `false` to begin with the source off.
 
 An event is a [CloudEvent](https://github.com/cloudevents/spec) with `type`, `source` and `data`. The `data` of a type is
