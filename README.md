@@ -14,19 +14,21 @@ reviewed, and answers that your code or a person taught. Nothing is learned by i
 
 ## Try it
 
-You need Elixir 1.18 and Erlang/OTP 27. In a new project:
+You need git, Elixir 1.18 and Erlang/OTP 27 ([how to install them](https://elixir-lang.org/install.html)). In a new project:
 
 ```sh
 mix new try_cascode && cd try_cascode
 ```
 
-In `mix.exs` (the library itself has no dependencies):
+In `mix.exs`, in place of the `deps` that are there (the library itself has no dependencies):
 
 ```elixir
 defp deps do
-  [{:cascode, git: "https://github.com/OpenReplicant/Cascode", tag: "v0.1.0"}]
+  [{:cascode, git: "https://github.com/OpenReplicant/Cascode", branch: "main"}]
 end
 ```
+
+There is no release yet. `mix.lock` keeps the commit that you got, until you run `mix deps.update cascode`.
 
 ```sh
 mix deps.get
@@ -90,7 +92,7 @@ events and decisions as they happen, and a chat for one with a person in it. Use
 
 ```elixir
 defp deps do
-  [{:cascode_web, git: "https://github.com/OpenReplicant/Cascode", tag: "v0.1.0", subdir: "web"}]
+  [{:cascode_web, git: "https://github.com/OpenReplicant/Cascode", branch: "main", subdir: "web"}]
 end
 ```
 
@@ -131,7 +133,7 @@ levels answer, and the agent in it: its model, prompt, tools, files, memory and 
 
 ## What is young
 
-- This is a first release. Names and the ledger's entries may change between versions.
+- This is before the first release. Names and the ledger's entries may change between versions.
 - Tested on Linux with Elixir 1.18.4 and OTP 27.3.4 only. Not on Hex.
 - Text from strangers (a web page, a mail) can steer a model. Mark what brings it, and what acts after it waits for a person's yes
   ([the guide](docs/guide.md#text-from-strangers)). What is not marked is not guarded.
@@ -147,7 +149,7 @@ levels answer, and the agent in it: its model, prompt, tools, files, memory and 
 - [web/README.md](web/README.md): the pages and their JSON API.
 - [s1-specs/skill-standard.md](s1-specs/skill-standard.md): the skill format.
 - [CHANGELOG.md](CHANGELOG.md).
-- To work on it: `mix test`, here and in `web/`. The tests are offline.
+- To work on it: `mix test` here, and `mix deps.get`, then `mix test`, in `web/`. The tests are offline.
 
 Cascode also works with [Graphboard](https://github.com/OpenReplicant/Graphboard) as its memory;
 [Substrate](https://github.com/OpenReplicant/Substrate) runs them together with the rest of the suite.
