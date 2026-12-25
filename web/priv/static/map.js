@@ -95,10 +95,11 @@ window.cascodeMap = (() => {
     return { at, boxes, narrow, height: high };
   }
 
+  const SMALL = { web: [140, 46], rings: [140, 46] };
   const LAYOUTS = {
     layers: { type: "antv-dagre", rankdir: "LR", nodesep: 14, ranksep: 80, nodeSize: [W, H] },
-    web: { type: "d3-force", link: { distance: 190 }, manyBody: { strength: -900 }, collide: { radius: 112 }, x: { strength: 0.06 }, y: { strength: 0.12 } },
-    rings: { type: "concentric", preventOverlap: true, nodeSize: W, minNodeSpacing: 16 },
+    web: { type: "d3-force", link: { distance: 110 }, manyBody: { strength: -520 }, collide: { radius: 74 }, x: { strength: 0.07 }, y: { strength: 0.2 } },
+    rings: { type: "concentric", preventOverlap: true, nodeSize: 118, minNodeSpacing: 4 },
   };
 
   return function (el, first, { pick = () => {} } = {}) {
@@ -114,7 +115,7 @@ window.cascodeMap = (() => {
       const nodes = data.parts.map((p) => ({
         id: p.id, type: "cascode-part",
         style: {
-          size: [W, H], ...(placed() ? given(p) : spot ? spot.at[p.id] : {}), zIndex: p.holds ? 1 : 3, radius: 8, cursor: "pointer", stroke: c.line, lineWidth: 1,
+          size: SMALL[data.layout] ?? [W, H], ...(placed() ? given(p) : spot ? spot.at[p.id] : {}), zIndex: p.holds ? 1 : 3, radius: 8, cursor: "pointer", stroke: c.line, lineWidth: 1,
           tone: p.strong ? c.on : c.line, ink: c.ink, dim: c.dim, ...changing(p, c),
         },
       }));
