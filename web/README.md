@@ -44,6 +44,11 @@ a form to try one, what it senses and does, its settings), `/environments/NAME/c
 write `{name, session}` for one that has another. Whoever may open these pages may send events, say yes to an action and change the settings.
 [docs/environments.md](../docs/environments.md) says how an environment is described.
 
+## A map in your own page
+
+`CascodeWeb.Map` draws parts in groups with the links between them, in a LiveView page with `hooks.js`. A page without LiveView loads
+`g6/g6-5.1.1.min.js` and `map.js` from `CascodeWeb.Assets` and calls `cascodeMap(element, data, {pick})`. The data is the same; the module says what it is.
+
 ## Inside another page
 
 The chat can be a panel in a LiveView page of another program, beside what it is about:

@@ -1,7 +1,7 @@
 # Environments
 
-An environment is what a loop senses, what it may do, what it forgets and which levels answer. It is described in one
-JSON file. A chat is one environment; a set of services that is watched is another; both can run in one program, each with a
+An environment is what a loop senses, what it may do, what it forgets, which levels answer, and the agent that runs in it. It
+is described in one JSON file. A chat is one environment; a set of services that is watched is another; both can run in one program, each with a
 session and a ledger of its own.
 
 To see two, run the example (the [README](../README.md#with-a-web-page) says how): `assistant`, a chat, and `watch`, which
@@ -142,14 +142,77 @@ actions led to, one after the other, is only written down. A way back through th
 | `rules` | `rules`: `{"when": condition, "action", "confidence"}`, with the conditions of `Cascode.Condition` |
 | `nearest` | `embed`, a name given at the start; `k`, `agree`, `min_similarity` |
 | `skills` | `dirs`, folders of [skills](../s1-specs/skill-standard.md) |
-| `model` | `gateway` and `model`, or `options`, a name given at the start; `key` and `private_key` (names of environment variables), `local`, `private`, `prompt`, `steps`, `tokens`, `time_ms` |
+| `model` | the agent: see below |
 
 A task is private unless `"private": false`, as everywhere in Cascode, and an event cannot say otherwise.
+
+### The agent
+
+The level `model` is a language model with what it needs to work: words to go by, tools, files, a memory, helpers.
+
+```json
+{
+  "level": "model",
+  "gateway": "http://127.0.0.1:4000/v1",
+  "model": "local-llm/small",
+  "local": ["local-llm"],
+  "prompt_file": "prompt.md",
+  "thinking": "low",
+  "steps": 20,
+  "tools": ["read", "recall", "search", "delegate"],
+  "ask": ["search"],
+  "files": {"path": "/work", "denied": ["private"]},
+  "memory": {"from": "graph", "url": "http://127.0.0.1:8120", "key": "GRAPH_KEY", "board": "conversations", "keep": true},
+  "servers": {
+    "web": {
+      "url": "http://127.0.0.1:8200/mcp",
+      "tools": {
+        "search": {
+          "about": "Search the web.",
+          "input": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
+          "for": ["open"]
+        }
+      }
+    }
+  },
+  "agents": {
+    "reader": {"about": "reads long files and reports", "in_place": true, "tools": ["read"], "files": {"path": "/work"}}
+  }
+}
+```
+
+| Key | What it is |
+|---|---|
+| `gateway`, `model` | the address of an OpenAI-compatible server, ending in `/v1`, and the model there |
+| `key`, `private_key` | the **names** of environment variables: the gateway's key, and the one for private tasks |
+| `local` | the providers on this machine, a provider being a model's name up to its first `/` |
+| `private` | a task is private, so it only goes to a `local` model, unless this is `false` |
+| `prompt` or `prompt_file` | what it goes by, here or in a file |
+| `thinking` | how much it thinks (`reasoning_effort`), as the model's server takes it |
+| `steps`, `tokens`, `time_ms` | the most it may use for one task: 20, 200000, 900000 |
+| `result_chars`, `remind_chars`, `exchange_chars`, `context_chars` | how much of a tool's result, of what memory brings, of an earlier exchange and of all together it sees |
+| `tools` | which tools it has, by name: `read`, `recall`, `note`, `delegate`, `ledger`, `file_gap`, `find_tools`, `use_tool`, those of `servers`, and those that the program gave. Without it, those of Cascode that have something behind them |
+| `ask` | the tools whose calls wait for a person's yes |
+| `files` | the folder that `read` sees, as `path`; `denied`, names it may not read, besides `.env`, `.git` and `.ssh`; `open`, `true` when nothing in it is private; `places` and `each`, how much a search in it shows |
+| `skills` | a folder of skills that it may read |
+| `memory` | a [Graphboard](https://github.com/OpenReplicant/Graphboard): `url`, `key`, `board`, `boards` to look in, `name`; `recall` (10) and `remind` (4), how many passages come when it asks and with each message, 0 for none; `note`, whether it may write; `keep`, whether what was said is kept, or `{"idle_ms", "said_chars", "person"}` |
+| `servers` | MCP servers and the tools taken from each. A tool has `about` and `input` (its JSON Schema), and `for`: `"private"` when it sends nothing outside this machine, `"open"` when it returns nothing private. Also `as` (the server's name for it), `always` (arguments it always gets), `example`, `sends` |
+| `agents` | its helpers, by name: see below |
+| `exchanges` | how many earlier exchanges go with a message, at the least (6) |
+| `recipes`, `class`, `profile` | a table of models and caps by kind of task (`Cascode.System2.Recipes`), or its file |
+| `options` | a name that the program gave options of `Cascode.Tier.System2` under; what is written here goes over them |
+
+A **helper** has `about`, by which the agent knows when to use it, and its own `model`, `prompt`, `tools`, `files`, `memory` and caps. The gateway,
+its keys and what is private are the agent's. `in_place` makes it go on in the same conversation, with the same model. `remote`
+(`{"socket", "cwd", "for"}`) hands the task to an agent that something else runs, such as a coding harness in a container.
+
+All of it is checked at the start with the rest. What a `prompt_file` and `recipes` say counts as part of the description, so changing one
+is another version.
 
 ### What stays in Elixir
 
 Functions cannot be in a file, so the program gives them and the file names them: `:tools`, `:models`, `:embed`, `:operators`
-and `:hooks` of `Cascode.Environment`.
+and `:hooks` of `Cascode.Environment`. A tool that the agent is to have also needs `description`, `parameters` and `for`.
 
 ```elixir
 {Cascode.Environment, from: "environments/disks.json",
@@ -159,14 +222,17 @@ and `:hooks` of `Cascode.Environment`.
 ## The pages
 
 - **The list** shows how each environment is doing: its events, what waits, which level answered how much.
-- **One environment** shows its events as they come with what each level said, and all of its description.
+- **One environment** is a map: what it senses, who decides, what the model has, what it does. An event lights up the parts it goes
+  through. Pick a part, on the map or from the buttons beside it, to see what it is and to set it. Below are the events as they come, with
+  what each level said.
 - **Try an event** is a form made from the fields of a type. "What would happen?" says which level would answer and what
   would be done; it writes nothing and does nothing. It does not ask the model. It does ask a skill's operators and an embedder, if there are any.
-- **Settings** that change while it runs: each source on or off, its limit and age, the rules, and what cuts in on the model. They
+- **Settings** that change while it runs: each source on or off, its limit and age; the rules; the agent's prompt, thinking and caps, and
+  those of each helper, which can be turned off; and what cuts in on the model. They
   are in the ledger and hold after a restart. "Back to the description" takes them back.
 
-The actions, their addresses, what is forgotten and what waits for a yes are shown there and changed only in the file, since they
-widen what the loop may do.
+The actions, their addresses, the agent's tools, files and memory, what is forgotten and what waits for a yes are shown there and
+changed only in the file, since they widen what the loop may do.
 
 The same from a script: `GET .../stats`, `POST .../preview`, `/settings`, `/reset`, and the rest of the
 [JSON API](../web/README.md#json-api), under `/api/environments/NAME`. A program can post only events of a source from `post`.
