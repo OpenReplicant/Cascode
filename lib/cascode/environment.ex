@@ -30,6 +30,7 @@ defmodule Cascode.Environment do
     included. Only for a file, which must be writable;
   - `:designer`, options of `Cascode.Tier.System2` for the model that helps with that (`Cascode.Environment.Designer`), or a function that returns
     them; the environment's own model unless given;
+  - `:version`, a text that goes before the description's own version, for what else shapes the answers;
   - `:hooks`, the loop's hooks, and `:session`, more options of `Cascode.Session`, such as `:now`.
   """
   use Supervisor
@@ -96,7 +97,7 @@ defmodule Cascode.Environment do
   def start_link(opts) do
     with {:ok, env} <- load(opts),
          # all of it is under one supervisor, so all of it can be started again
-         env = put_in(env.design.whole, true),
+         env = put_in(env.design.whole, :all),
          {:ok, children} <- children([{:env, env} | opts]),
          do: Supervisor.start_link(__MODULE__, children)
   end
@@ -122,26 +123,43 @@ defmodule Cascode.Environment do
         {:error,
          "environment #{env.name}: senses.#{own}.path: it holds the environment's own ledger, which would feed itself"}
       else
-        agent = level(env, "model")
-
-        loop = fn ->
-          hooks = Agent.hooks(agent || %{}) ++ (opts[:hooks] || [])
-          [ledger_path: ledger, version: env.version, tiers: tiers(env, opts), hooks: hooks]
-        end
-
-        actions = [session: server, env: env, tools: opts[:tools] || []]
-
-        own = [name: server, loop: loop, environment: env, input: input(env)]
         # one child specification for each, so that what is given as functions stays functions
         {:ok,
          [
-           Supervisor.child_spec({Session, Keyword.merge(Agent.session(agent) ++ (opts[:session] || []), own)},
-             id: :session
-           ),
-           {Actions, actions}
+           Supervisor.child_spec({Session, [name: server] ++ session(env, ledger, opts)}, id: :session),
+           {Actions, [session: server, env: env, tools: opts[:tools] || []]}
          ] ++
            Enum.flat_map(env.senses, &source(&1, server, ledger))}
       end
+    end
+  end
+
+  defp session(env, ledger, opts) do
+    agent = level(env, "model")
+
+    loop = fn ->
+      hooks = Agent.hooks(agent || %{}) ++ (opts[:hooks] || [])
+      [ledger_path: ledger, version: version(env, opts), tiers: tiers(env, opts), hooks: hooks]
+    end
+
+    Keyword.merge(Agent.session(agent) ++ (opts[:session] || []), loop: loop, environment: env, input: input(env))
+  end
+
+  defp version(env, opts), do: if(opts[:version], do: "#{opts[:version]}-#{env.version}", else: env.version)
+
+  @doc """
+  The options of `Cascode.Session` for an environment that is only a conversation, for a session that something else starts and watches. It takes the options
+  of an environment. Call it each time the session is started, so that one that is started again has what its file says then
+  (`Cascode.Environment.Design.save/2` relies on that). There is no process for a source or an action here, so a
+  description with any but a person's messages and a reply is refused.
+  """
+  @spec conversation(keyword) :: {:ok, keyword} | {:error, String.t()}
+  def conversation(opts) do
+    opts = Keyword.put(opts, :only, :conversation)
+
+    with {:ok, env} <- load(opts) do
+      env = put_in(env.design.whole, :session)
+      {:ok, session(env, opts[:ledger] || "var/#{env.name}.jsonl", opts)}
     end
   end
 
@@ -258,11 +276,22 @@ defmodule Cascode.Environment do
       file: text && Path.expand(opts[:from]),
       sum: text && __MODULE__.Design.sum(text),
       open: opts[:design] == true,
-      whole: false,
+      whole: nil,
       operators: Map.keys(opts[:operators] || %{}),
       check: fn map -> wrong(map, opts, dir) end,
+      try: fn -> try_out(opts) end,
       designer: fn -> if is_function(opts[:designer], 0), do: opts[:designer].(), else: opts[:designer] end
     }
+  end
+
+  # whether what is in the file now would start, without starting it: what fills an operator is only looked at then
+  defp try_out(opts) do
+    with {:ok, env} <- load(opts),
+         {:ok, loop} <- Cascode.new(ledger_path: :memory, tiers: tiers(env, opts)),
+         do: Cascode.Ledger.close(loop.ledger)
+  rescue
+    e in [ArgumentError, KeyError] -> {:error, Exception.message(e)}
+    e -> {:error, "it cannot be used (#{inspect(e.__struct__)})"}
   end
 
   defp read(%{} = map), do: {:ok, map, File.cwd!(), nil}
@@ -400,6 +429,7 @@ defmodule Cascode.Environment do
       named(map["senses"], "senses", &wrong_sense(&1, &2, &3, dir)),
       if(map["actions"] == nil, do: [], else: named(map["actions"], "actions", &wrong_action(&1, &2, &3, opts))),
       wrong_levels(map["levels"] || [], map, opts, dir),
+      if(opts[:only] == :conversation, do: more_than_talk(map), else: []),
       one_of(map, ~w(person actions)),
       with({:error, why} <- Session.check_settings(Map.take(map, ~w(interrupt messages))), do: [why], else: (_ -> []))
     ]
@@ -407,6 +437,21 @@ defmodule Cascode.Environment do
   end
 
   defp wrong(_, _, _), do: ["a description is a JSON object"]
+
+  defp more_than_talk(map) do
+    of = fn key -> if is_map(map[key]), do: for({name, %{} = one} <- map[key], do: {name, one}), else: [] end
+
+    for(
+      {name, s} <- of.("senses"),
+      s["from"] != "person",
+      do: "senses.#{name}: this one is run as a conversation, with a person's messages only"
+    ) ++
+      for(
+        {name, a} <- of.("actions"),
+        a["do"] not in ~w(reply nothing),
+        do: "actions.#{name}: this one is run as a conversation, which can only reply"
+      )
+  end
 
   defp need(ok?, why), do: if(ok?, do: [], else: [why])
 

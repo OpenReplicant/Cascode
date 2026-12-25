@@ -448,14 +448,22 @@ defmodule Cascode.Environment.Design do
            if(sum(old) == env.design.sum, do: :ok, else: {:error, "the file has changed since the environment started"}) do
       now = described(env, Session.settings(session))
       skills = for {name, s} <- design["skills"], s != now["skills"][name], do: {name, s}
-      pid = GenServer.whereis(session)
-      whole = supervisor(env, pid)
+      whole = supervisor(env, session)
 
       try do
         note(session, env, design["environment"], Map.new(skills))
         undo = [fn -> File.write!(env.design.file, old) end | Enum.map(skills, &write(env, design, &1))]
         File.write!(env.design.file, text(design["environment"], old))
-        start(whole, undo)
+
+        # what cannot start is found while what runs still does
+        case env.design.try.() do
+          :ok ->
+            start(whole, undo)
+
+          {:error, why} ->
+            Enum.each(undo, & &1.())
+            {:error, "it would not start, and all is as it was: #{why}"}
+        end
       rescue
         e in File.Error -> {:error, Exception.message(e)}
       end
@@ -524,7 +532,7 @@ defmodule Cascode.Environment.Design do
 
   defp start(nil, _), do: {:ok, :saved}
 
-  defp start({above, id}, undo) do
+  defp start({:child, above, id}, undo) do
     again = fn -> with(:ok <- Supervisor.terminate_child(above, id), do: Supervisor.restart_child(above, id)) end
 
     case again.() do
@@ -538,22 +546,49 @@ defmodule Cascode.Environment.Design do
     end
   end
 
+  # its supervisor starts it again by itself
+  defp start({:stop, own, session}, undo) do
+    was = GenServer.whereis(session)
+    Supervisor.stop(own, :shutdown)
+
+    if another?(session, was, 200) do
+      {:ok, :running}
+    else
+      Enum.each(undo, & &1.())
+      {:error, "it did not start in 10 s, and what was written is taken back"}
+    end
+  end
+
+  defp another?(_, _, 0), do: false
+
+  defp another?(session, was, tries) do
+    if GenServer.whereis(session) in [nil, was] do
+      Process.sleep(50)
+      another?(session, was, tries - 1)
+    else
+      true
+    end
+  end
+
   defp reason({:shutdown, {:failed_to_start_child, _, why}}), do: reason(why)
   defp reason(why) when is_binary(why), do: why
   # what is in a reason may hold what a program gave
   defp reason(_), do: "a part of it failed"
 
-  # the supervisor over the environment and the name it has there, when there is one that can start it again
-  defp supervisor(%{design: %{whole: false}}, _), do: nil
+  # how it is started again: by the supervisor over it, when there is one that has it as a child for good
+  defp supervisor(%{design: %{whole: nil}}, _), do: nil
 
-  defp supervisor(_, pid) do
-    with [own | _] <- ancestors(pid),
-         [above | _] <- ancestors(own),
+  defp supervisor(%{design: %{whole: whole}}, session) do
+    pid = GenServer.whereis(session)
+    {own, over} = if whole == :all, do: {hd(ancestors(pid)), tl(ancestors(pid))}, else: {pid, ancestors(pid)}
+
+    with [above | _] <- over,
          {:supervisor, _, _} <- :proc_lib.initial_call(above),
-         {id, _, _, _} <- Enum.find(Supervisor.which_children(above), &(elem(&1, 1) == own)),
-         true <- id != :undefined,
-         do: {above, id},
-         else: (_ -> nil)
+         {id, _, _, _} <- Enum.find(Supervisor.which_children(above), &(elem(&1, 1) == own)) do
+      if id == :undefined, do: {:stop, own, session}, else: {:child, above, id}
+    else
+      _ -> nil
+    end
   end
 
   defp ancestors(pid) do

@@ -255,7 +255,13 @@ Saving is off until the program says who may do it, since whoever opens the page
 ```
 
 Without `design: true`, or with a description that a program gave, the page gives the text to put in the file. The name of an environment is changed in
-the file only. The same without a page: `Cascode.Environment.Design`, where a change is a [JSON Patch](https://www.rfc-editor.org/rfc/rfc6902).
+the file only. To save, the environment needs a supervisor over it, which starts it again. The same without a page: `Cascode.Environment.Design`, where a change is a [JSON Patch](https://www.rfc-editor.org/rfc/rfc6902).
+
+## Under a supervisor of your own
+
+`Cascode.Environment.children/1` gives the parts of an environment. One that is only a conversation, with a person's messages and replies, is one process:
+`Cascode.Environment.conversation/1` gives the options of its `Cascode.Session`, for a program that starts and watches its sessions itself. Call it each
+time the session is started, so that a design that was saved is what runs.
 
 ## The pages
 

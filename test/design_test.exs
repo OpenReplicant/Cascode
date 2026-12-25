@@ -339,7 +339,7 @@ defmodule Cascode.Environment.DesignTest do
     assert Design.wrong(ctx.session, draft) == []
 
     ExUnit.CaptureLog.capture_log(fn ->
-      assert {:error, "it did not start, and all is as it was: " <> _} = Design.save(ctx.session, draft)
+      assert {:error, "it would not start, and all is as it was: " <> _} = Design.save(ctx.session, draft)
     end)
 
     assert File.read!(ctx.path) == text
@@ -347,6 +347,69 @@ defmodule Cascode.Environment.DesignTest do
     assert {:ok, %{stale: []}} = Skill.load(Path.join(ctx.tmp_dir, "skills/tapes"))
     assert {:ok, ^design} = Design.open(ctx.session)
     assert send!(ctx.session, %{"used" => 0.95}).action == "clean"
+  end
+
+  describe "one that is only a conversation" do
+    @talk """
+    {
+      "name": "talk",
+      "senses": {"person": {"from": "person"}},
+      "actions": {"say": {"do": "reply"}, "nothing": {"do": "nothing"}},
+      "levels": [{"level": "rules", "rules": [{"when": {"field": "text", "eq": "hi"}, "action": "Hello."}]}]
+    }
+    """
+
+    # as a program that watches its sessions itself does: started again by its supervisor, with what the file says then
+    defmodule Watched do
+      def start_link(name, opts) do
+        with {:ok, session} <- Environment.conversation(opts), do: Session.start_link([name: name] ++ session)
+      end
+    end
+
+    setup ctx do
+      path = Path.join(ctx.tmp_dir, "talk.json")
+      File.write!(path, @talk)
+      name = :"talk#{System.unique_integer([:positive])}"
+      opts = [from: path, ledger: Path.join(ctx.tmp_dir, "talk.jsonl"), design: true, version: "mine"]
+      spec = %{id: name, start: {Watched, :start_link, [name, opts]}, restart: :permanent}
+      %{talk: path, session: name, spec: spec, opts: opts}
+    end
+
+    defp says(session, text) do
+      {:ok, id} = Session.say(session, text)
+      Session.await(session, id)
+    end
+
+    for kind <- [Supervisor, DynamicSupervisor] do
+      test "is saved and started again by the #{inspect(kind)} over it", ctx do
+        case unquote(kind) do
+          Supervisor ->
+            start_supervised!(%{id: :over, start: {Supervisor, :start_link, [[ctx.spec], [strategy: :one_for_one]]}})
+
+          _ ->
+            {:ok, _} =
+              DynamicSupervisor.start_child(start_supervised!({DynamicSupervisor, strategy: :one_for_one}), ctx.spec)
+        end
+
+        assert says(ctx.session, "hi").action == "Hello."
+        assert "mine-" <> _ = Session.loop(ctx.session).version
+        {:ok, design} = Design.open(ctx.session)
+        was = GenServer.whereis(ctx.session)
+        draft = patch!(design, "replace", @rules <> "/0/action", "Good day.")
+        assert {:ok, :running} = Design.save(ctx.session, draft)
+        assert GenServer.whereis(ctx.session) != was
+        assert says(ctx.session, "hi").action == "Good day."
+        assert File.read!(ctx.talk) =~ "Good day."
+      end
+    end
+
+    test "has a person's messages and a reply, and nothing that needs a process of its own", ctx do
+      more = @talk |> JSON.decode!() |> put_in(["senses", "clock"], %{"from" => "timer", "every_ms" => 1000})
+      more = put_in(more, ["actions", "call"], %{"do" => "tool", "tool" => "x"})
+      assert {:error, why} = Environment.conversation(Keyword.put(ctx.opts, :from, more))
+      assert why =~ "senses.clock: this one is run as a conversation"
+      assert why =~ "actions.call: this one is run as a conversation"
+    end
   end
 
   test "a model changes a draft, hears what is wrong, and changes nothing that runs", ctx do
