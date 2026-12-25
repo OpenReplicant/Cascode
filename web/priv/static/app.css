@@ -3,16 +3,16 @@
    around it that sets them gives it its own. */
 :root {
   color-scheme: light dark;
-  --color-background-primary: light-dark(#ffffff, #16191d);
-  --color-background-secondary: light-dark(#f5f6f7, #1e2227);
-  --color-background-info: light-dark(#e3f1ef, #12312f);
+  --color-background-primary: light-dark(#ffffff, #14181f);
+  --color-background-secondary: light-dark(#f4f6fb, #1b212b);
+  --color-background-info: light-dark(#e6edfd, #1b2a50);
   --color-background-warning: light-dark(#fbf1d9, #3a2e12);
-  --color-text-primary: light-dark(#1f2328, #e6e9ec);
-  --color-text-secondary: light-dark(#4a525c, #a9b2bc);
+  --color-text-primary: light-dark(#11151d, #e8ecf2);
+  --color-text-secondary: light-dark(#4a5261, #a7b0c0);
   --color-text-danger: light-dark(#b42318, #ff9c92);
-  --color-border-primary: light-dark(#c9cfd6, #3d444d);
-  --color-ring-info: light-dark(#0c6b66, #5cc4bd);
-  --color-active: light-dark(#0c6b66, #5cc4bd); /* what the assistant has in mind; not of the standard */
+  --color-border-primary: light-dark(#c5ccd9, #3b4556);
+  --color-ring-info: light-dark(#1746c7, #9ab6ff);
+  --color-active: light-dark(#1746c7, #9ab6ff); /* what the assistant has in mind; not of the standard */
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 }
