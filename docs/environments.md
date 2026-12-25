@@ -72,7 +72,7 @@ Each entry of `senses` is a source, by the name that its events have as `source`
 | `post` | events that another program sends to `POST /api/environments/NAME/event` | `types` | those you name |
 | `web` | a web address that is looked at now and then | `url`, `every_ms` (30000), `text`, `timeout_ms` (10000) | `web.up`, `web.down`, and with `text` `web.changed` |
 | `file` | a folder, or a file whose new lines are read | `path`, `every_ms` (2000), `text`, `matches` | `file.added`, `file.changed`, `file.removed`; `file.line` |
-| `timer` | the time | `every_ms`, `type`, `data` | `tick`, or `type` |
+| `timer` | the time: every so often, or once a day `at` a time such as `"08:30"` (this machine's time zone), on `days` such as `["mon", "fri"]` | `every_ms`, or `at` and `days`; `type`, `data` | `tick`, or `type` |
 | `graph` | the changes of a [Graphboard](https://github.com/OpenReplicant/Graphboard) | `url`, `key`, `wants`, `text`, `actions` | `graph.node.added` and so on |
 | `actions` | what this environment itself did | | `action.done`, `action.failed` |
 

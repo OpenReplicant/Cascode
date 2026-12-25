@@ -726,6 +726,10 @@ defmodule CascodeWeb.EnvironmentLive do
   defp from(%{"from" => "person"}), do: "a person's messages"
   defp from(%{"from" => "post"}), do: "events that another program sends"
   defp from(%{"from" => "actions"}), do: "what its own actions did"
+
+  defp from(%{"from" => "timer", "at" => at} = s),
+    do: "a timer, at #{at} #{if s["days"], do: "on " <> Enum.join(s["days"], ", "), else: "every day"}"
+
   defp from(%{"from" => "timer"} = s), do: "a timer, every #{sec(s["every_ms"])} s"
   defp from(%{"from" => "file"} = s), do: "#{s["path"]}, looked at every #{sec(s["every_ms"])} s"
   defp from(%{"from" => sort, "every_ms" => ms} = s) when sort == "web", do: "#{s["url"]}, looked at every #{sec(ms)} s"

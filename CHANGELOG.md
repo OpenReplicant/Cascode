@@ -13,6 +13,7 @@
   (`Cascode.Ledger.open(:memory)`), no hook hears of it, only local models answer, and it is gone with the page.
 - **The model is chosen on the page**, from those that the gateway lists (`Cascode.Session.models/1`, the setting `"model"`). One outside this machine
   answers only in a conversation marked as project work.
+- **A timer at a time of the day** (`at`, `days`), such as each morning.
 - **Two sources**: `Cascode.Source.Web` looks at an address now and then, `Cascode.Source.Files` follows a file or a folder.
 - **Actions**: a decision can call an address or a tool named in the description, at most once, after a person's yes when it says so;
   what it did is an event in the ledger (`Cascode.Environment.Actions`).

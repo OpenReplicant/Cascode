@@ -56,7 +56,7 @@ defmodule Cascode.Environment do
   @sorts %{
     "person" => [],
     "post" => ~w(types),
-    "timer" => ~w(every_ms type data),
+    "timer" => ~w(every_ms at days type data),
     "file" => ~w(path every_ms text matches),
     "web" => ~w(url every_ms text timeout_ms),
     "graph" => ~w(url key wants text actions),
@@ -160,7 +160,9 @@ defmodule Cascode.Environment do
       case sort do
         "timer" ->
           {Source.Timer,
-           opts ++ [every: s["every_ms"], type: s["type"]] ++ if(s["data"], do: [data: s["data"]], else: [])}
+           opts ++
+             [every: s["every_ms"], at: s["at"], days: s["days"], type: s["type"]] ++
+             if(s["data"], do: [data: s["data"]], else: [])}
 
         "file" ->
           {Source.Files,
@@ -445,7 +447,18 @@ defmodule Cascode.Environment do
 
   defp sort("timer", _, s, at, _) do
     event = if is_binary(s["type"] || "tick"), do: [], else: [at <> "type: a text"]
-    need(s["every_ms"], at <> "every_ms: it is missing") ++ event
+    days = Source.Timer.days()
+
+    [
+      need(s["every_ms"] || s["at"], at <> "every_ms: it is missing, and so is `at`"),
+      need(!(s["every_ms"] && s["at"]), at <> "at: either this or every_ms"),
+      need(s["at"] == nil or Source.Timer.time(s["at"]) != nil, at <> "at: a time of the day, such as 08:30"),
+      need(
+        s["days"] == nil or (s["at"] != nil and is_list(s["days"]) and s["days"] != [] and s["days"] -- days == []),
+        at <> "days: with `at`, some of #{Enum.join(days, ", ")}"
+      ),
+      event
+    ]
   end
 
   defp sort("file", _, s, at, dir) do

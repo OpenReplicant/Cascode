@@ -100,7 +100,8 @@ defmodule Cascode.EnvironmentTest do
           "site" => %{"from" => "web", "url" => "ftp://example.org"},
           "signed" => %{"from" => "web", "url" => "http://me:secret@example.org"},
           "inbox" => %{"from" => "file", "path" => "/no/such/folder/here"},
-          "clock" => %{"from" => "timer"}
+          "clock" => %{"from" => "timer"},
+          "dawn" => %{"from" => "timer", "at" => "25:00", "days" => ["someday"]}
         },
         "actions" => %{
           "call" => %{"do" => "http", "url" => "http://127.0.0.1:1/", "key" => key},
@@ -134,6 +135,8 @@ defmodule Cascode.EnvironmentTest do
             "senses.signed.url: no name or password",
             "senses.inbox.path: there is no folder",
             "senses.clock.every_ms: it is missing",
+            "senses.dawn.at: a time of the day",
+            "senses.dawn.days: with `at`, some of mon",
             "actions.call.key: the name of an environment variable",
             "actions.keyed.key: the environment variable NO_SUCH_VARIABLE_HERE is not set",
             "actions.use.tool: there is no tool \"hammer\"",
