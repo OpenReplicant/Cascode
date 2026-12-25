@@ -95,16 +95,18 @@ window.cascodeMap = (() => {
     return { at, boxes, narrow, height: high };
   }
 
-  const SMALL = { web: [140, 46], rings: [140, 46] };
+  const SMALL = { web: [162, 46], rings: [162, 46] };
   const LAYOUTS = {
     layers: { type: "antv-dagre", rankdir: "LR", nodesep: 14, ranksep: 80, nodeSize: [W, H] },
-    web: { type: "d3-force", link: { distance: 110 }, manyBody: { strength: -520 }, collide: { radius: 74 }, x: { strength: 0.07 }, y: { strength: 0.2 } },
-    rings: { type: "concentric", preventOverlap: true, nodeSize: 118, minNodeSpacing: 4 },
+    web: { type: "d3-force", link: { distance: 120 }, manyBody: { strength: -560 }, collide: { radius: 82 }, x: { strength: 0.07 }, y: { strength: 0.2 } },
+    rings: { type: "concentric", preventOverlap: true, nodeSize: 130, minNodeSpacing: 4 },
   };
 
   return function (el, first, { pick = () => {} } = {}) {
     register();
     let data = first, selected = null, graph = null, lit = new Set(), timer = null, wide = 0, drawing = Promise.resolve(), closed = false;
+    // the width inside its padding
+    const room = () => { const s = getComputedStyle(el); return el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight); };
     const placed = () => data.layout === "placed";
     const lanes = () => !placed() && !LAYOUTS[data.layout];
 
@@ -176,7 +178,7 @@ window.cascodeMap = (() => {
 
     async function draw() {
       const c = colours(el);
-      wide = el.clientWidth;
+      wide = room();
       if (!wide) return;
       const spot = lanes() ? place(data, wide) : null;
       // one that was placed keeps its size: where there is less room, it is scrolled
@@ -202,7 +204,7 @@ window.cascodeMap = (() => {
     }
 
     const mark = () => later(() => graph?.setElementState(states()));
-    const resized = new ResizeObserver(() => { if (Math.abs(el.clientWidth - wide) > 1) later(draw); });
+    const resized = new ResizeObserver(() => { if (Math.abs(room() - wide) > 1) later(draw); });
     const scheme = matchMedia("(prefers-color-scheme: dark)");
     const redraw = () => later(draw);
     scheme.addEventListener("change", redraw);
