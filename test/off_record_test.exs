@@ -142,6 +142,10 @@ defmodule Cascode.OffRecordTest do
     :ok = Session.mark(session)
     assert {:ok, [_, _, %{"id" => "cloud/haiku", "may" => true}]} = Session.models(session)
     said(session, "Three?")
+    # one outside is offered neither files nor memory
+    [local, _, outside] = requests.()
+    assert ["read", "recall"] -- tools(local) == []
+    assert tools(outside) -- ["read", "recall", "mail"] == tools(outside)
     # off the record it is private again
     {:ok, off} = Session.off_record(session)
     said(off, "Four?")
