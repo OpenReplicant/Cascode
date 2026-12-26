@@ -492,7 +492,11 @@ defmodule CascodeWeb.EnvironmentLive do
 
     [{"MCP server", s["url"]}, {"Its key", if(s["key"], do: "in #{s["key"]}", else: "none")}] ++
       for {tool, t} <- Enum.sort(s["tools"]),
-          do: {tool, t["about"] <> if(t["sends"], do: " (sends what it is given outside)", else: "")}
+          do:
+            {tool,
+             t["about"] <>
+               if(t["sends"], do: " (sends what it is given outside)", else: "") <>
+               if(t["untrusted"], do: " (what it returns is written by strangers)", else: "")}
   end
 
   defp facts_of("tools", l), do: [{"Given by the program", tools(l)}]

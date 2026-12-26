@@ -22,13 +22,14 @@ defmodule Cascode.System2.Run do
   - `gap`: what `file_gap` filed;
   - with `:labels`: `private`, that private content came into a run that was not private (`from`: by which tool or
     sub-agent), and `sent`, what left this machine (`to`, `brief`), see `Cascode.sent/1`;
+  - `untrusted`: that strangers' text came into a run (`from`: by which tool or sub-agent), see `Cascode.System2.Guard`;
   - `blocked`: what a hook refused, and why (`Cascode.Hooks`);
   - `run_end`: why it ended, with its steps, tokens, milliseconds and, when the model has a price, dollars; from the loop
     in Elixir also the `messages` of the exchange, as the model had them.
   """
 
   alias Cascode.{ACP, Hooks, HTTP, JSON, Skill}
-  alias Cascode.System2.{Context, Loop, Recipes, Reply, Tools}
+  alias Cascode.System2.{Context, Guard, Loop, Recipes, Reply, Tools}
 
   # ms between two looks at a reply that is still being written
   @show_every 150
@@ -68,6 +69,8 @@ defmodule Cascode.System2.Run do
     in_place: false,
     choice: nil,
     labels: false,
+    guard: true,
+    untrusted: [],
     result_chars: 8000,
     remind_chars: nil,
     exchange_chars: 3_000,
@@ -141,6 +144,8 @@ defmodule Cascode.System2.Run do
       raise ArgumentError, "tool #{t[:name]} must say which tasks it is for: [:private], [:open] or both"
     end
 
+    Guard.check!(opts)
+
     String.starts_with?(opts.gateway, "http://") || raise ArgumentError, "the gateway must be an http:// URL"
     delegates = Map.new(opts.delegates, fn {name, o} -> {to_string(name), o} end)
     local = if recipes, do: recipes["local"], else: opts.local
@@ -198,6 +203,7 @@ defmodule Cascode.System2.Run do
       :recipes,
       :profile,
       :labels,
+      :guard,
       :ledger_path,
       :folder,
       :hooks
@@ -213,7 +219,7 @@ defmodule Cascode.System2.Run do
 
     own = if own[:in_place], do: Keyword.put(own, :request, opts.request), else: own
 
-    opts |> Map.take([:model, :backend, :outcomes, :open | fixed]) |> Keyword.new() |> Keyword.merge(own)
+    opts |> Map.take([:model, :backend, :outcomes, :open, :untrusted | fixed]) |> Keyword.new() |> Keyword.merge(own)
   end
 
   @doc "The options for one task: its label, then the recipe for its class. `{:error, reason}` when there is none."
@@ -249,7 +255,9 @@ defmodule Cascode.System2.Run do
   ledger entry the steps name. `about` is merged into the `run` entry; its `"start"` (`%{"agent" => name}`, with
   `"answer" => true` when the report is to be the answer) is done before the backend begins. `before` is what a loop in
   Elixir goes on from: `:messages`, the conversation so far, and for a sub-agent that works in place `:prompt` and
-  `:tools`, the ones that the conversation began with, and `:call`, the call that its task answers.
+  `:tools`, the ones that the conversation began with, and `:call`, the call that its task answers. With `opts.strangers`, from where
+  strangers' text came into what it is given, the run is marked from its start (`Cascode.System2.Guard`); `opts.known` are the addresses
+  that whoever started it was given.
   """
   def run(task, opts, about, record, before \\ %{messages: []}) do
     {backend, _} = opts.backend
@@ -261,6 +269,8 @@ defmodule Cascode.System2.Run do
     entry = %{"kind" => "run", "task" => task, "backend" => inspect(backend), "model" => opts.model, "caps" => caps}
     entry = Map.put(entry, "private", opts.private)
     entry = if opts.class, do: Map.merge(entry, %{"class" => opts.class, "profile" => opts.profile}), else: entry
+    strangers = Map.get(opts, :strangers, [])
+    entry = if strangers == [], do: entry, else: Map.put(entry, "untrusted", strangers)
     entry = Map.merge(entry, about)
     id = record.(entry)
     started = now()
@@ -270,7 +280,7 @@ defmodule Cascode.System2.Run do
     name = "cascode-" <> Base.encode16(:crypto.strong_rand_bytes(8), case: :lower)
     folder = Path.join(opts.folder || System.tmp_dir!(), name)
 
-    tools = tools(%{opts | folder: folder}, id)
+    tools = %{opts | folder: folder} |> tools(id) |> Map.put(:agent, about["agent"])
     [home, cwd] = for name <- ["home", "work"], do: Path.join(folder, name)
     for d <- [home, cwd], do: File.mkdir_p!(d)
     File.chmod!(folder, 0o700)
@@ -282,7 +292,9 @@ defmodule Cascode.System2.Run do
       deadline: started + opts.time,
       query: asked(about["input"], task),
       start: about["start"],
-      agent: about["agent"]
+      agent: about["agent"],
+      strangers: strangers,
+      known: known(opts, task, before.messages)
     }
 
     {result, st} =
@@ -294,6 +306,7 @@ defmodule Cascode.System2.Run do
       end
 
     {status, said} = result
+    said = if status == :ok and st.strangers != [], do: Guard.clean(said, st.known), else: said
     reason = if status == :ok, do: "done", else: said
 
     ended = %{
@@ -330,6 +343,12 @@ defmodule Cascode.System2.Run do
 
   defp exchange(_st, _said), do: %{}
 
+  # the addresses that it was given so far. Those in a brief count here, and not for whoever wrote it, when they come back in the report
+  defp known(%{guard: false}, _task, _messages), do: MapSet.new()
+
+  defp known(opts, task, messages),
+    do: opts |> Map.get(:known, MapSet.new()) |> Guard.seen_in(messages) |> Guard.seen("#{opts.prompt}\n#{task}")
+
   defp start(refused, task, opts, tools, run, record) do
     prompt = run.before[:prompt] || prompt(opts)
 
@@ -337,6 +356,9 @@ defmodule Cascode.System2.Run do
       acp: nil,
       run: run.id,
       agent: run.agent,
+      # from where strangers' text came into it, and the addresses that it was given
+      strangers: run.strangers,
+      known: run.known,
       record: fn
         %{"kind" => "run"} = entry -> record.(entry)
         entry -> record.(Map.merge(%{"kind" => "step", "run" => run.id}, entry))
@@ -761,6 +783,9 @@ defmodule Cascode.System2.Run do
       :ledger_path,
       :hooks,
       :labels,
+      :guard,
+      :untrusted,
+      :backend,
       :open,
       :no_ledger
     ])
@@ -791,12 +816,18 @@ defmodule Cascode.System2.Run do
 
   # a sub-agent is a run of its own, recorded through the run that started it; it has no sub-agents unless given some
   defp delegate(opts, id, name, delegate_opts, brief, ask) do
-    record = fn entry -> elem(ask.({:record, entry}), 1) end
+    record = fn entry ->
+      # strangers' text that comes into it comes to this run with its report
+      if entry["kind"] == "untrusted", do: ask.({:untrusted, name})
+      elem(ask.({:record, entry}), 1)
+    end
+
     # with `:labels` a run may have become private since it began
     private = if opts.labels, do: ask.({:label}), else: opts.private
     own = opts |> for_delegate(delegate_opts) |> options!([delegate_opts[:class]])
 
     with {:ok, child} <- labelled(opts, own, private, name, delegate_opts) do
+      child = if opts.guard, do: child(child, name, ask), else: child
       before = if delegate_opts[:in_place], do: ask.({:conversation, name, brief}), else: %{messages: []}
       about = %{"agent" => name, "parent" => id}
       about = if delegate_opts[:in_place], do: Map.put(about, "in_place", true), else: about
@@ -814,6 +845,12 @@ defmodule Cascode.System2.Run do
     end
   end
 
+  # what this run has read goes with the brief; one whose text is all by strangers brings that with its report
+  defp child(child, name, ask) do
+    if child.untrusted == true, do: ask.({:untrusted, name})
+    Map.merge(child, %{strangers: ask.({:untrusted}), known: ask.({:known})})
+  end
+
   # The sub-agent's options with its label and recipe. With `:labels`, one that is outside this machine is for a run that
   # is not private, gets only its brief, and brings nothing private back to a run that is outside itself
   defp labelled(%{labels: false}, own, private, _name, _delegate_opts), do: for_task(own, private, nil)
@@ -827,7 +864,7 @@ defmodule Cascode.System2.Run do
         picked
 
       {:ok, child} ->
-        outside = outside?(child) or Enum.any?(child.catalog, &Tools.outward?/1)
+        outside = outside?(child) or Enum.any?(child.catalog, &Guard.outward?/1)
         brings = own_tools?(child)
 
         cond do
@@ -859,13 +896,13 @@ defmodule Cascode.System2.Run do
   defp complete(request, id, opts, ask) do
     collect = fn
       {:head, status, _}, _ -> {status, [], %{said: {"", ""}, told: "", at: now()}}
-      {:data, data}, {status, parts, live} -> {status, [parts, data], live(live, data, id, opts)}
+      {:data, data}, {status, parts, live} -> {status, [parts, data], live(live, data, id, opts, ask)}
     end
 
     with {:ok, body} <- ask.({:turn, request}) do
       result =
         with {:ok, {status, parts, live}} <- send_on(body, id, opts, collect) do
-          show(live, id, opts)
+          show(live, id, opts, ask)
           {:ok, {status, parts}}
         end
 
@@ -879,14 +916,20 @@ defmodule Cascode.System2.Run do
   end
 
   # whoever watches gets the text while it is written, not at every token
-  defp live(live, data, id, opts) do
+  defp live(live, data, id, opts, ask) do
     live = %{live | said: Reply.more(live.said, data)}
-    if now() - live.at >= @show_every, do: show(live, id, opts), else: live
+    if now() - live.at >= @show_every, do: show(live, id, opts, ask), else: live
   end
 
-  defp show(%{said: {content, _}} = live, id, opts) do
+  # a picture in it would be fetched before the answer has ended
+  defp show(%{said: {content, _}} = live, id, opts, ask) do
     text = Reply.answer(content)
-    if text != live.told, do: Hooks.tell(opts.hooks, "ModelText", %{"run" => id, "text" => text})
+
+    if text != live.told do
+      shown = if opts.guard, do: ask.({:clean, text}), else: text
+      Hooks.tell(opts.hooks, "ModelText", %{"run" => id, "text" => shown})
+    end
+
     %{live | told: text, at: now()}
   end
 
@@ -1158,6 +1201,20 @@ defmodule Cascode.System2.Run do
     {:ok, put_in(st.opts.private, true)}
   end
 
+  # the same for what is by strangers, once for each place it came from
+  defp answer_ask({:untrusted, from}, st) do
+    if from in st.strangers do
+      {:ok, st}
+    else
+      st.record.(%{"kind" => "untrusted", "run" => st.run, "from" => from})
+      {:ok, %{st | strangers: st.strangers ++ [from]}}
+    end
+  end
+
+  defp answer_ask({:untrusted}, st), do: {st.strangers, st}
+  defp answer_ask({:known}, st), do: {st.known, st}
+  defp answer_ask({:clean, text}, st), do: {if(st.strangers == [], do: text, else: Guard.clean(text, st.known)), st}
+
   defp answer_ask({:reply, reply}, st) do
     st.record.(Map.merge(%{"step" => "model", "turn" => st.steps}, reply))
     cost = st.cost && st.cost + cost(reply, st.opts)
@@ -1180,7 +1237,7 @@ defmodule Cascode.System2.Run do
     do: {{:ok, st.record.(entry)}, put_in(st.opts.private, true)}
 
   # a tool's own entry (a gap, a sub-agent's run) says its kind; any other is a step
-  defp answer_ask({:record, entry}, st), do: {{:ok, st.record.(entry)}, stray(st, entry)}
+  defp answer_ask({:record, entry}, st), do: {{:ok, st.record.(entry)}, st |> stray(entry) |> gave(entry)}
 
   # loaded during turn n, for the calls that turn n + 1 makes
   defp answer_ask({:load, names}, st),
@@ -1192,6 +1249,16 @@ defmodule Cascode.System2.Run do
     do: %{st | strays: if(ok? or tool in own, do: 0, else: st.strays + 1)}
 
   defp stray(st, _entry), do: st
+
+  # the addresses in what a tool of this run returned; the steps of a sub-agent name its own run
+  defp gave(%{opts: %{guard: guard}} = st, %{"step" => step, "tool" => name} = e)
+       when guard != false and step in ~w(tool backend_tool) and not is_map_key(e, "run") do
+    called = Guard.called(name, e["arguments"])
+    sent? = e["ok"] and Enum.any?(st.opts.catalog, &(&1.name == called and Guard.outward?(&1)))
+    %{st | known: Guard.seen(st.known, to_string(name), e["arguments"], e["result"], sent?)}
+  end
+
+  defp gave(st, _entry), do: st
 
   # a small model goes on with them until its turns are used
   defp turn(_request, %{strays: n, opts: %{strays: most}} = st) when n >= most,
@@ -1279,12 +1346,14 @@ defmodule Cascode.System2.Run do
       said = for %{"content" => %{"text" => text}} when is_binary(text) <- call["content"] || [], do: text
       result = said |> Enum.join("\n") |> String.slice(0, st.opts.result_chars)
       about = %{"tool" => call["title"], "arguments" => call["rawInput"], "result" => result}
-      seq = st.record.(Map.merge(about, %{"step" => "backend_tool", "ok" => ok?}))
+      entry = Map.merge(about, %{"step" => "backend_tool", "ok" => ok?})
+      seq = st.record.(entry)
       event = if ok?, do: "PostToolUse", else: "PostToolUseFailure"
       Hooks.tell(st.opts.hooks, event, Map.merge(about, %{"run" => st.run, "ledger" => seq}))
+      gave(%{st | seen: Map.delete(st.seen, call["toolCallId"])}, entry)
+    else
+      %{st | seen: Map.delete(st.seen, call["toolCallId"])}
     end
-
-    %{st | seen: Map.delete(st.seen, call["toolCallId"])}
   end
 
   defp finished(st, _), do: st

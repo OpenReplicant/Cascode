@@ -7,6 +7,8 @@
 window.cascodeMap = (() => {
   const W = 208, H = 54, GAP = 10, PAD = 10, HEAD = 28, BETWEEN = [40, 96];
   const font = "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
+  // links may carry `label`, and `title` for more: with up to FEW labels all are shown, else those of the chosen or pointed-at part
+  const FEW = 40;
   let ready = false;
 
   const line = (text, x, y, width, size, fill, weight = 400, lines = 1) => ({
@@ -78,8 +80,10 @@ window.cascodeMap = (() => {
     const narrow = width < 620, at = {}, boxes = {};
     const across = narrow ? 2 : 1;
     const columns = narrow ? [data.groups] : Object.values(Object.groupBy(data.groups, (g) => g.column));
+    // a label needs room between two columns
+    const apart = data.links.some((l) => l.label) ? 92 : BETWEEN[0];
     // it takes the width there is, so that nothing is scaled and the words keep their size
-    const n = columns.length, gw = narrow ? width : Math.min(W + 2 * PAD, (width - BETWEEN[0] * (n - 1)) / n);
+    const n = columns.length, gw = narrow ? width : Math.min(W + 2 * PAD, (width - apart * (n - 1)) / n);
     const w = (gw - 2 * PAD - (across - 1) * GAP) / across;
     const between = Math.min(BETWEEN[1], (width - n * gw) / Math.max(n - 1, 1));
     const start = (width - n * gw - (n - 1) * between) / 2;
@@ -105,16 +109,37 @@ window.cascodeMap = (() => {
   const LAYOUTS = {
     layers: { type: "antv-dagre", rankdir: "LR", nodesep: 14, ranksep: 80, nodeSize: [W, H] },
     web: { type: "d3-force", link: { distance: 120 }, manyBody: { strength: -560 }, collide: { radius: 82 }, x: { strength: 0.07 }, y: { strength: 0.2 } },
-    rings: { type: "concentric", preventOverlap: true, nodeSize: 130, minNodeSpacing: 4 },
+    rings: { type: "concentric", preventOverlap: true, nodeSize: 170, minNodeSpacing: 4 },
   };
 
   return function (el, first, { pick = () => {} } = {}) {
     register();
-    let data = first, selected = null, graph = null, lit = new Set(), timer = null, wide = 0, drawing = Promise.resolve(), closed = false;
+    let data = first, selected = null, over = null, note = null, graph = null, lit = new Set(), timer = null, wide = 0, drawing = Promise.resolve(), closed = false;
     // the width inside its padding
     const room = () => { const s = getComputedStyle(el); return el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight); };
     const placed = () => data.layout === "placed";
     const lanes = () => !placed() && !LAYOUTS[data.layout];
+
+    const labelled = () => data.links.some((l) => l.label);
+    const few = () => data.links.filter((l) => l.label).length <= FEW;
+
+    // the longer words of a link, by the pointer
+    function tell(e) {
+      const id = e.target.id, link = data.links.find((l) => `${l.from}|${l.to}` === id);
+      untell();
+      if (!link?.title) return;
+      const c = colours(el);
+      note = document.body.appendChild(document.createElement("div"));
+      note.textContent = link.title;
+      Object.assign(note.style, {
+        position: "fixed", zIndex: 1000, maxWidth: "300px", padding: "6px 10px", borderRadius: "8px", border: `1px solid ${c.line}`,
+        background: c.box, color: c.ink, font: `13px/1.4 ${font}`, whiteSpace: "pre-wrap", overflowWrap: "anywhere", pointerEvents: "none",
+      });
+      note.style.left = `${Math.max(8, Math.min(e.client.x + 12, innerWidth - note.offsetWidth - 8))}px`;
+      note.style.top = `${Math.max(8, Math.min(e.client.y + 12, innerHeight - note.offsetHeight - 8))}px`;
+    }
+    const untell = () => { note?.remove(); note = null; };
+    const point = (id) => { if (!few()) { over = id; mark(); } };
 
     function elements(c, spot) {
       const column = Object.fromEntries((data.groups ?? []).map((g) => [g.id, g.column]));
@@ -132,8 +157,13 @@ window.cascodeMap = (() => {
       if (spot) for (const g of data.groups ?? [])
         nodes.unshift({ id: g.id, type: "cascode-group", style: { ...spot.boxes[g.id], zIndex: 0, radius: 10, fill: c.group, lineWidth: 0, title: g.title, dim: c.dim } });
 
+      const shown = few() ? 1 : 0;
       const edges = (spot?.narrow ? between(group) : data.links).filter((l) => known(l.from) && known(l.to)).map((l) => {
         const from = { zIndex: 2, stroke: c.dim, strokeOpacity: 0.55, lineWidth: 1.3, endArrow: true, endArrowSize: 6, lineDash: l.loose ? [5, 4] : 0 };
+        if (l.label) Object.assign(from, {
+          labelText: l.label, labelFontSize: 11, labelFontFamily: font, labelFill: c.ink, labelAutoRotate: true, labelOpacity: shown,
+          labelBackground: true, labelBackgroundFill: c.box, labelBackgroundRadius: 4, labelBackgroundOpacity: shown, labelPadding: [1, 4],
+        });
         const id = `${l.from}|${l.to}`;
         if (placed()) return { id, source: l.from, target: l.to, type: "cascode-way", style: { ...from, way: l.path, said: l.text, saidAt: l.text_at, dim: c.dim } };
         const [a, b] = [l.from, l.to].map((id) => column[group[id] ?? id]);
@@ -142,9 +172,11 @@ window.cascodeMap = (() => {
         const style = down
           ? { sourcePort: "s", targetPort: "n" }
           : same ? { sourcePort: "e", targetPort: "e", curveOffset: 36 } : a > b ? { sourcePort: "w", targetPort: "e" } : { sourcePort: "e", targetPort: "w" };
-        const type = !spot ? (data.layout === "layers" ? "cubic-horizontal" : "line") : near ? "line" : spot.narrow ? "cubic-vertical" : same ? "quadratic" : "cubic-horizontal";
+        // a link each way between two parts: both bend, so that neither line nor label covers the other
+        const both = !spot && l.label && data.layout !== "layers" && data.links.some((o) => o.from === l.to && o.to === l.from);
+        const type = !spot ? (data.layout === "layers" ? "cubic-horizontal" : both ? "quadratic" : "line") : near ? "line" : spot.narrow ? "cubic-vertical" : same ? "quadratic" : "cubic-horizontal";
         return {
-          id, source: l.from, target: l.to, type, style: { ...(spot ? style : {}), ...from },
+          id, source: l.from, target: l.to, type, style: { ...(spot ? style : {}), ...(both ? { curveOffset: 30 } : {}), ...from },
         };
       });
       return { nodes, edges };
@@ -177,7 +209,21 @@ window.cascodeMap = (() => {
       const near = Object.fromEntries(data.links.map((l) => [`${l.from}|${l.to}`, l.of ?? [l.from, l.to]]));
       const on = new Set(data.links.filter((l) => l.lit).map((l) => `${l.from}|${l.to}`));
       for (const e of graph.getEdgeData()) all[e.id] = on.has(e.id) || (has(e.source) && has(e.target)) || (selected && near[e.id]?.includes(selected)) ? ["live"] : [];
+      const aim = over ?? selected;
+      if (!few()) for (const e of graph.getEdgeData()) if (e.id === aim || near[e.id]?.includes(aim)) all[e.id].push("named");
       return all;
+    }
+
+    // a drawing wider than its place says so above itself, and can be scrolled from the keyboard too
+    function wider(yes, c) {
+      if (yes) el.tabIndex = 0; else el.removeAttribute("tabindex");
+      if (!yes) return 0;
+      const more = document.createElement("p");
+      more.className = "more";
+      more.textContent = "There is more to the right: scroll sideways.";
+      Object.assign(more.style, { position: "sticky", top: "0", left: "0", zIndex: "1", width: `${wide}px`, height: "24px", margin: "0", font: `600 13px/24px ${font}`, textAlign: "right", color: c.ink, background: c.warn });
+      el.append(more);
+      return 24;
     }
 
     // one drawing at a time, and only the last that was asked for
@@ -192,20 +238,36 @@ window.cascodeMap = (() => {
       const width = placed() ? Math.max(wide, data.width) : wide;
       const height = placed() ? data.height : spot ? Math.ceil(spot.height) + 2 : Math.max(420, Math.min(720, wide * 0.6));
       const still = spot || placed();
-      el.style.height = `${height + (width > wide ? 16 : 0)}px`;
-      el.style.overflowX = width > wide ? "auto" : "hidden";
       graph?.destroy();
+      untell();
+      over = null;
+      // with labels on the links the parts stand further apart, and a few make one ring, not a column of rings of one
+      const spread = !labelled() ? {} : data.layout === "web" ? { link: { distance: 210 }, manyBody: { strength: -900 }, collide: { radius: 100 } }
+        : data.layout === "rings" ? { minNodeSpacing: 24, ...(data.parts.length <= 16 ? { maxLevelDiff: Infinity } : {}) } : {};
+      // the drawing has a place of its own, under the note
+      el.replaceChildren();
+      const above = wider(width > wide, c);
+      const stage = el.appendChild(document.createElement("div"));
+      Object.assign(stage.style, { position: "relative", width: `${width}px`, height: `${height}px` });
+      el.style.height = `${height + (width > wide ? 16 + above : 0)}px`;
+      el.style.overflowX = width > wide ? "auto" : "hidden";
       const ports = [["n", [0.5, 0]], ["s", [0.5, 1]], ["e", [1, 0.5]], ["w", [0, 0.5]]].map(([key, placement]) => ({ key, placement, r: 0 }));
       graph = new G6.Graph({
-        container: el, width, height, animation: false, data: elements(c, spot), ...(still ? {} : { layout: LAYOUTS[data.layout] }),
+        container: stage, width, height, animation: false, data: elements(c, spot), ...(still ? {} : { layout: { ...LAYOUTS[data.layout], ...spread } }),
         node: { style: { ports }, state: { selected: { stroke: c.on, lineWidth: 2 }, live: { stroke: c.on, lineWidth: 2, fill: c.info } } },
-        edge: { state: { live: { stroke: c.on, strokeOpacity: 1, lineWidth: 2.4 } } },
+        edge: { state: { live: { stroke: c.on, strokeOpacity: 1, lineWidth: 2.4 }, named: { labelOpacity: 1, labelBackgroundOpacity: 1 } } },
         // the wheel goes on scrolling the page, except with Ctrl
         behaviors: still ? [] : ["drag-canvas", { type: "zoom-canvas", trigger: ["Control"] }],
       });
-      graph.on("node:click", (e) => { if (data.parts.some((p) => p.id === e.target.id)) pick(e.target.id); });
-      graph.on("canvas:click", () => pick(null));
+      graph.on("node:click", (e) => { untell(); if (data.parts.some((p) => p.id === e.target.id)) pick(e.target.id); });
+      graph.on("canvas:click", () => { untell(); pick(null); });
+      graph.on("node:pointerenter", (e) => point(e.target.id));
+      graph.on("node:pointerleave", () => point(null));
+      for (const event of ["edge:pointerenter", "edge:click"]) graph.on(event, (e) => { point(e.target.id); tell(e); });
+      graph.on("edge:pointerleave", () => { untell(); point(null); });
       await graph.render();
+      // the canvases have nothing to work with a keyboard: Tab passes them by
+      for (const canvas of el.querySelectorAll("canvas")) canvas.tabIndex = -1;
       if (!still) { await graph.fitView(); if (graph.getZoom() > 1) { await graph.zoomTo(1); await graph.fitCenter(); } }
       await graph.setElementState(states());
     }
@@ -238,7 +300,7 @@ window.cascodeMap = (() => {
         clearTimeout(timer);
         timer = setTimeout(() => { lit = new Set(); mark(); }, 1600);
       },
-      close() { closed = true; clearTimeout(timer); resized.disconnect(); scheme.removeEventListener("change", redraw); graph?.destroy(); },
+      close() { closed = true; untell(); clearTimeout(timer); resized.disconnect(); scheme.removeEventListener("change", redraw); graph?.destroy(); },
     };
   };
 })();

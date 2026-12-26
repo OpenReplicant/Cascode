@@ -10,7 +10,18 @@ window.liveHooks = {
         if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); this.el.form.requestSubmit(); }
         if (e.key === "Escape") document.getElementById("stop")?.click();
       });
+      // Escape closes the Settings first, wherever in the chat it is pressed, and then does nothing else
+      const chat = this.el.closest(".cascode");
+      this.shut = (e) => {
+        const open = chat.querySelector("details.settings[open]");
+        if (e.key !== "Escape" || !open || !(e.target === document.body || chat.contains(e.target))) return;
+        e.stopPropagation();
+        open.open = false;
+        open.querySelector("summary").focus();
+      };
+      document.addEventListener("keydown", this.shut, true);
     },
+    destroyed() { document.removeEventListener("keydown", this.shut, true); },
   },
   // keeps to the newest, unless you have scrolled up
   CascodeFollow: {

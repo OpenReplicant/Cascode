@@ -59,7 +59,7 @@ defmodule Cascode.Environment do
 
   @top ~w(name title about senses actions levels interrupt messages chain)
   # the keys that every source may have, and those of each sort
-  @sense ~w(from about on age_ms limit forget digest class)
+  @sense ~w(from about on age_ms limit forget digest class untrusted)
   @sorts %{
     "person" => [],
     "post" => ~w(types),
@@ -87,7 +87,7 @@ defmodule Cascode.Environment do
   @day 86_400_000
 
   # what an event may have beside its data. CloudEvents lets it have more; one that a level or System 2 would heed
-  # ("private", "class", "text") must not come from outside
+  # ("private", "class", "untrusted", "text") must not come from outside
   @attributes ~w(specversion id source type time subject data datacontenttype dataschema)
   # an event is a few facts, not the thing itself
   @most 65_536
@@ -483,6 +483,7 @@ defmodule Cascode.Environment do
     [
       unknown(s, @sense ++ @sorts[sort], at),
       need(s["on"] in [nil, true, false], at <> "on: true or false"),
+      need(s["untrusted"] in [nil, true, false], at <> "untrusted: true when strangers write what is in its events"),
       need(s["age_ms"] == nil or span?(s["age_ms"]), at <> "age_ms: a number of ms, above 0 and at most a day"),
       need(s["limit"] == nil or limit?(s["limit"]), at <> "limit: " <> limit_form()),
       need(s["class"] == nil or is_binary(s["class"]), at <> "class: a text"),
@@ -503,7 +504,7 @@ defmodule Cascode.Environment do
 
   defp sort("person", name, s, at, _) do
     own =
-      for key <- ~w(on age_ms limit forget digest class),
+      for key <- ~w(on age_ms limit forget digest class untrusted),
           is_map_key(s, key),
           do: "#{at}#{key}: a person's messages are always taken, whole"
 
@@ -782,7 +783,7 @@ defmodule Cascode.Environment do
 
       true ->
         with nil <- misfit(event, sense["types"][event["type"]]["data"]),
-             do: {:ok, event |> forget(env, sense) |> class(sense)}
+             do: {:ok, event |> forget(env, sense) |> class(sense) |> untrusted(sense)}
     end
   end
 
@@ -832,6 +833,10 @@ defmodule Cascode.Environment do
 
   defp class(event, %{"class" => class}), do: Map.put(event, "class", class)
   defp class(event, _), do: event
+
+  # said by the description, as the class is, and never by the sender
+  defp untrusted(event, %{"untrusted" => true}), do: Map.put(event, "untrusted", true)
+  defp untrusted(event, _), do: event
 
   @doc "The environment with what its digests are keyed by, kept beside the ledger, so that a value is known again."
   def open(%__MODULE__{} = env, ledger) do

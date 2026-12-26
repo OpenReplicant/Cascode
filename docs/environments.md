@@ -89,6 +89,8 @@ Every source but `person` may also have:
   too old.
 - `forget` and `digest`: see below.
 - `class`: the class that System 2's recipes know these events by. A person's messages have the class of the level `model`.
+- `untrusted`: `true` when strangers can write what is in its events, such as a page, a mail or an issue. What the model does about one then waits for a
+  person's yes: its tools that act, and an action that it chose. See [text from strangers](guide.md#text-from-strangers).
 - `on`: `false` to begin with the source off.
 
 An event is a [CloudEvent](https://github.com/cloudevents/spec) with `type`, `source` and `data`. The `data` of a type is
@@ -123,7 +125,7 @@ A decision names an action. Each entry of `actions` says what one does:
 - In `body` and `arguments`, `{"field": "data.used"}` is the event's value. The address and the method are always the file's.
 - `key` is the **name** of an environment variable, which must be set at the start. Its value goes as a bearer token and is never
   written down.
-- `"ask": true` waits for a person's yes on the page. No answer in five minutes is a no; after a restart in between it is asked again. A yes counts even if the event has grown too old meanwhile.
+- `"ask": true` waits for a person's yes on the page. So does any action that the model chose after it had read text from strangers. No answer in five minutes is a no; after a restart in between it is asked again. A yes counts even if the event has grown too old meanwhile.
 - `limit` is `{"count": 30, "ms": 60000}` unless given. Past it the action is not done.
 - Without `actions` there is only `reply`. Where there is a `reply`, an action that is not in the list is the words of the reply.
 
@@ -172,7 +174,8 @@ The level `model` is a language model with what it needs to work: words to go by
         "search": {
           "about": "Search the web.",
           "input": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
-          "for": ["open"]
+          "for": ["open"],
+          "untrusted": true
         }
       }
     }
@@ -194,11 +197,12 @@ The level `model` is a language model with what it needs to work: words to go by
 | `steps`, `tokens`, `time_ms` | the most it may use for one task: 20, 200000, 900000 |
 | `result_chars`, `remind_chars`, `exchange_chars`, `context_chars` | how much of a tool's result, of what memory brings, of an earlier exchange and of all together it sees |
 | `tools` | which tools it has, by name: `read`, `recall`, `note`, `delegate`, `ledger`, `file_gap`, `find_tools`, `use_tool`, those of `servers`, and those that the program gave. Without it, those of Cascode that have something behind them |
-| `ask` | the tools whose calls wait for a person's yes |
-| `files` | the folder that `read` sees, as `path`; `denied`, names it may not read, besides `.env`, `.git` and `.ssh`; `open`, `true` when nothing in it is private; `places` and `each`, how much a search in it shows |
+| `ask` | the tools whose calls always wait for a person's yes |
+| `guard` | `false` so that nothing waits for a yes, and nothing is left out of an answer, because of text from strangers (`true`) |
+| `files` | the folder that `read` sees, as `path`; `denied`, names it may not read, besides `.env`, `.git` and `.ssh`; `open`, `true` when nothing in it is private; `untrusted`, `true` when strangers write some of it; `places` and `each`, how much a search in it shows |
 | `skills` | a folder of skills that it may read |
-| `memory` | a [Graphboard](https://github.com/OpenReplicant/Graphboard): `url`, `key`, `board`, `boards` to look in, `name`; `recall` (10) and `remind` (4), how many passages come when it asks and with each message, 0 for none; `note`, whether it may write; `keep`, whether what was said is kept, or `{"idle_ms", "said_chars", "person"}` |
-| `servers` | MCP servers and the tools taken from each. A tool has `about` and `input` (its JSON Schema), and `for`: `"private"` when it sends nothing outside this machine, `"open"` when it returns nothing private. Also `as` (the server's name for it), `always` (arguments it always gets), `example`, `sends` |
+| `memory` | a [Graphboard](https://github.com/OpenReplicant/Graphboard): `url`, `key`, `board`, `boards` to look in, `name`; `recall` (10) and `remind` (4), how many passages come when it asks and with each message, 0 for none; `note`, whether it may write; `keep`, whether what was said is kept, or `{"idle_ms", "said_chars", "person"}`; `untrusted`, `true` when strangers write some of it |
+| `servers` | MCP servers and the tools taken from each. A tool has `about` and `input` (its JSON Schema), and `for`: `"private"` when it sends nothing outside this machine, `"open"` when it returns nothing private. Also `as` (the server's name for it), `always` (arguments it always gets), `example`, `sends`; `untrusted`, `true` when strangers write what it returns, as of a web search; and `acts`, `true` when it changes or sends something |
 | `agents` | its helpers, by name: see below |
 | `today` | whether the day and the time are told with each message, by this machine's clock (`true`) |
 | `exchanges` | how many earlier exchanges go with a message, at the least (6) |
@@ -207,7 +211,8 @@ The level `model` is a language model with what it needs to work: words to go by
 
 A **helper** has `about`, by which the agent knows when to use it, and its own `model`, `prompt`, `tools`, `files`, `memory` and caps. The gateway,
 its keys and what is private are the agent's. `in_place` makes it go on in the same conversation, with the same model. `remote`
-(`{"socket", "cwd", "for"}`) hands the task to an agent that something else runs, such as a coding harness in a container.
+(`{"socket", "cwd", "for"}`) hands the task to an agent that something else runs, such as a coding harness in a container. `"untrusted": true` says that
+strangers write some of what it reads, where Cascode does not see it.
 
 All of it is checked at the start with the rest. What a `prompt_file` and `recipes` say counts as part of the description, so changing one
 is another version.

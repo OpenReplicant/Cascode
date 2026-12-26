@@ -30,7 +30,8 @@ defmodule Cascode.Environment.Designer do
   - "senses": sources by name. "from" is one of: "person" (messages; the name must be "person"; the text is the field "text"), "post" (events a program \
   sends; "types": {TYPE: {"about", "data": a JSON Schema of type object}}), "timer" ("every_ms", or "at": "08:30" with "days": ["mon", ...]; the type is \
   "tick" or "type"), "web" ("url", "every_ms"; types web.up, web.down), "file" ("path"; types file.added, file.changed, file.removed, file.line), "actions" \
-  (what its own actions did: action.done, action.failed). Any but "person" may have "limit" {"count", "ms"}, "age_ms", "forget": ["data.FIELD"].
+  (what its own actions did: action.done, action.failed). Any but "person" may have "limit" {"count", "ms"}, "age_ms", "forget": ["data.FIELD"], \
+  and "untrusted": true when strangers can write what is in its events: what the model does about one then waits for a person's yes.
   - "actions": what may be done, by name. "do" is one of: "reply" (the answer goes back), "nothing", "http" ("url", "method", "body"), "tool" ("tool", one \
   that the program gave). With "ask": true an http or tool action waits for a person's yes. In "body", {"field": "data.used"} is the event's value. Without \
   "actions" there is only a reply.

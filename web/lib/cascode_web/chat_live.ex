@@ -39,9 +39,14 @@ defmodule CascodeWeb.ChatLive do
         _ -> {"never", 3}
       end
 
-    assign(socket, settings: set, cut: cut, seconds: seconds)
+    assign(socket,
+      settings: set,
+      cut: cut,
+      seconds: seconds,
+      model?: elem(Session.system2(socket.assigns.session), 0) != nil
+    )
   catch
-    :exit, _ -> assign(socket, settings: nil, cut: "now", seconds: 3)
+    :exit, _ -> assign(socket, settings: nil, cut: "now", seconds: 3, model?: false)
   end
 
   # whether the conversation is project work (`Cascode.Session.mark/1`); nil without labels
@@ -218,7 +223,7 @@ defmodule CascodeWeb.ChatLive do
           </div>
         </details>
         <button
-          :if={@kept == nil}
+          :if={@kept == nil and @model?}
           type="button"
           phx-click="off the record"
           title="A conversation beside this one that is kept nowhere. It is gone when you go back or close the page."
@@ -266,7 +271,10 @@ defmodule CascodeWeb.ChatLive do
           <p :if={t.state == :interrupted} class="note">
             {if t.why == "too old", do: "Dropped: it was too old.", else: "Interrupted."}
           </p>
-          <p :if={t.state == :failed} class="note bad" role="alert">No answer: {t.why}</p>
+          <p :if={t.state == :failed and unknown?(t, @model?)} class="note">
+            Nothing here knows this yet, and there is no model to ask.
+          </p>
+          <p :if={t.state == :failed and not unknown?(t, @model?)} class="note bad" role="alert">No answer: {t.why}</p>
           <div :if={t.reply} class="reply"><.said text={t.reply} /></div>
           <footer :if={t.state == :answered}>
             <span>{by(t)}</span>
@@ -321,14 +329,20 @@ defmodule CascodeWeb.ChatLive do
     ~H"""
     <p>It wants to {if @call[:decision], do: "do", else: "use"} <strong>{@call.tool}</strong>:</p>
     <pre>{@call.arguments}</pre>
+    <p :if={@call[:untrusted]} class="why">
+      It is asked because the assistant has read text that strangers can write ({Enum.join(@call.untrusted, ", ")}), and such text may hold orders. Say yes only to what you want done.
+    </p>
     <button type="button" class="yes" phx-click="answer" phx-value-asked={@call.id} phx-value-yes="true">Allow</button>
     <button type="button" phx-click="answer" phx-value-asked={@call.id} phx-value-yes="false">Refuse</button>
     """
   end
 
+  # every level passed it on, and none of them is a model: nothing went wrong
+  defp unknown?(t, model?), do: not model? and t.why == "every tier abstained"
+
   # how long it took, who answered, and what was done when that was more than the reply
   defp by(t) do
-    level = if t.tier not in [nil, "system2"], do: t.tier
+    level = if t.tier not in [nil, "system2"], do: level(t.tier)
     did = if t.did, do: "#{t.action}: #{t.did.state}"
     [seconds(t.took["ms"]), t.took["model"], level, did] |> Enum.reject(&(&1 in [nil, ""])) |> Enum.join(" · ")
   end
@@ -338,8 +352,10 @@ defmodule CascodeWeb.ChatLive do
   defp chosen_alone?(model, models), do: not is_list(models) or not Enum.any?(models, &(&1["id"] == model))
 
   defp grouped(models) when is_list(models) do
-    {here, away} = Enum.split_with(models, & &1["local"])
-    Enum.reject([{"On this machine", here}, {"Outside", away}], &(elem(&1, 1) == []))
+    # one that only decides cannot talk: it is for the levels of an environment
+    {here, away} = models |> Enum.filter(&(&1["does"] == "chat")) |> Enum.split_with(& &1["local"])
+    {free, others} = Enum.split_with(away, & &1["free"])
+    Enum.reject([{"On this machine", here}, {"Outside, free", free}, {"Outside", others}], &(elem(&1, 1) == []))
   end
 
   defp grouped(_), do: []

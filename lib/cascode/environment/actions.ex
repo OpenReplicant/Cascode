@@ -15,7 +15,8 @@ defmodule Cascode.Environment.Actions do
   description's `"chain"` (3) it is only written down; and each action has a `"limit"` (30 a minute), past which it
   is not done. The second also holds where the way back leads through the world outside, which no count can follow.
 
-  **A person's yes.** With `"ask": true` it waits as a tool's call does (`Cascode.Session.answer/4`). No answer in time is a no.
+  **A person's yes.** With `"ask": true` it waits as a tool's call does (`Cascode.Session.answer/4`), and also without it when System 2 chose the action
+  after it had read text from strangers (`Cascode.System2.Guard`). No answer in time is a no.
 
   What an action sends is written in the description. A value `{"field": "data.host"}` in `"arguments"` or `"body"` is taken from the event,
   as it was kept. The address and the method cannot be, a key is read from its environment variable when it is used,
@@ -24,6 +25,7 @@ defmodule Cascode.Environment.Actions do
   use GenServer
   require Logger
   alias Cascode.{Condition, Environment, HTTP, Ledger, Session}
+  alias Cascode.System2.Guard
 
   @late 300_000
   @result 500
@@ -140,9 +142,16 @@ defmodule Cascode.Environment.Actions do
                 ),
               else: sends
 
+          # what a model chose after it had read strangers' text is for a person to say
+          names = Guard.names(decision)
           asked = %{"arguments" => about, "decision" => seq}
+          asked = if names == [], do: asked, else: Map.put(asked, "untrusted", names)
 
-          with :ok <- if(action["ask"], do: GenServer.call(session, {:ask, asked, name, wait}, :infinity), else: :ok) do
+          with :ok <-
+                 if(action["ask"] || names != [],
+                   do: GenServer.call(session, {:ask, asked, name, wait}, :infinity),
+                   else: :ok
+                 ) do
             {:ok, _, _} = Ledger.append(ledger, %{"kind" => "action", "action" => name, "after" => seq})
             act(action, sends, tools)
           else

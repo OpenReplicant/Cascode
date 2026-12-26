@@ -13,7 +13,7 @@ defmodule CascodeWeb.Layouts do
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="csrf-token" content={Plug.CSRFProtection.get_csrf_token()} />
         <meta name="cascode-socket" content={@c.socket} />
-        <title>{assigns[:page_title]}</title>
+        <.live_title suffix=" · Cascode">{assigns[:page_title]}</.live_title>
         <link rel="stylesheet" href={@c.base <> "/assets/app.css"} />
         <script defer src={@c.base <> "/assets/phoenix.min.js"}>
         </script>

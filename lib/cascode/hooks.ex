@@ -17,7 +17,7 @@ defmodule Cascode.Hooks do
   | `PreModelCall` * | a request is about to leave, as it will be sent | `run`, `request` |
   | `ModelText` | more of a reply has come in, a few times a second, to show while it is written (with `System2.Loop`) | `run`, `text`: all of it so far |
   | `PostModelCall` | the reply is in | `run`, the reply |
-  | `PreToolUse` * | one of Cascode's tools is about to run | `run`, `tool`, `arguments` |
+  | `PreToolUse` * | one of Cascode's tools is about to run | `run`, `tool`, `arguments`, and `untrusted`, from where the run has read text by strangers, if it has |
   | `PostToolUse`, `PostToolUseFailure` | it has run | `run`, `tool`, `arguments`, `result`, `ledger` (the step's number) |
   | `SessionEnd`, `SubagentStop` | the run has ended | the `run_end` entry |
 
@@ -33,6 +33,8 @@ defmodule Cascode.Hooks do
   What a block does: the input gets no answer (`UserPromptSubmit`); the tier is passed over (`PreTier`); the run or the
   sub-agent does not go on (`SessionStart`, `SubagentStart`, `PreModelCall`); the model is told its call was refused, and
   why (`PreToolUse`).
+
+  System 2 has one guard of its own at `PreToolUse`, after yours: `Cascode.System2.Guard`.
 
   A tool found with `find_tools` is called through `use_tool`, with its own name among the arguments. A run that crashes
   has no `SessionEnd`; the tier's `PostTier` says why it abstained.

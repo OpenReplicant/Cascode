@@ -22,6 +22,7 @@
         {"what": "node", "type": "Discrepancy", "op": ["added"]}
       ],
       "text": 3000,
+      "untrusted": true,
       "actions": true,
       "limit": {"count": 30, "ms": 3600000}
     }
@@ -61,7 +62,8 @@
                 "required": ["things"]
               },
               "example": {"things": ["Project/website"], "hops": 1},
-              "for": ["private"]
+              "for": ["private"],
+              "untrusted": true
             },
             "act": {
               "about": "Propose something about a thing: one of what you were told may be done about it. It waits for the person's yes.",

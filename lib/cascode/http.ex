@@ -10,13 +10,14 @@ defmodule Cascode.HTTP do
   @max_body 64 * 1024 * 1024
 
   @doc """
-  Serves `handler.(request, socket)` on a free port of 127.0.0.1, each connection in its own process linked to the
-  server's, which is linked to the caller. A request is `%{method:, path:, headers:, body:}` (header names in lower
+  Serves `handler.(request, socket)` on 127.0.0.1 and a free port, or on the `:ip` and `:port` given, each connection in
+  its own process linked to the server's, which is linked to the caller. A request is `%{method:, path:, headers:, body:}` (header names in lower
   case); the handler answers with `respond/4`, or `start/3` and then `chunk/2`. Returns `{pid, port}`.
   """
-  def serve(handler) do
-    opts = [:binary, ip: {127, 0, 0, 1}, active: false, packet: :http_bin, reuseaddr: true, backlog: 64]
-    {:ok, listener} = :gen_tcp.listen(0, opts)
+  def serve(handler, at \\ []) do
+    ip = at[:ip] || {127, 0, 0, 1}
+    opts = [:binary, ip: ip, active: false, packet: :http_bin, reuseaddr: true, backlog: 64]
+    {:ok, listener} = :gen_tcp.listen(at[:port] || 0, opts)
     {:ok, port} = :inet.port(listener)
     pid = spawn_link(fn -> receive(do: (:go -> accept(listener, handler))) end)
     :ok = :gen_tcp.controlling_process(listener, pid)

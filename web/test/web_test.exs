@@ -197,7 +197,14 @@ defmodule CascodeWeb.WebTest do
     {_, port} =
       Cascode.HTTP.serve(fn
         %{method: "GET"}, socket ->
-          Cascode.HTTP.respond(socket, 200, [], ~s({"data":[{"id":"cloud/big"},{"id":"local/small"}]}))
+          Cascode.HTTP.respond(
+            socket,
+            200,
+            [],
+            ~s({"data":[{"id":"cloud/big"},{"id":"local/small"},{"id":"cloud/decider-1"},) <>
+              ~s({"id":"cloud/gift","pricing":{"prompt":"0","completion":"0"},"architecture":{"output_modalities":["text"]}},) <>
+              ~s({"id":"cloud/embed","architecture":{"output_modalities":["embeddings"]}}]})
+          )
 
         request, socket ->
           text = "from " <> JSON.decode!(request.body)["model"]
@@ -218,6 +225,9 @@ defmodule CascodeWeb.WebTest do
     view |> element("#settings summary") |> render_click()
     shows(view, "local/small")
     assert chosen(view) =~ ~r/value="cloud\/big"[^>]*disabled/
+    # what costs nothing stands by itself; what only decides, or writes no text, cannot be talked to
+    assert chosen(view) =~ ~r/label="Outside, free">\s*<option[^>]*value="cloud\/gift"/
+    refute chosen(view) =~ ~r/decider-1|embed/
     view |> element("#model") |> render_change(%{"model" => "local/small"})
     say(view, "hello")
     shows(view, "from local/small")
@@ -258,7 +268,9 @@ defmodule CascodeWeb.WebTest do
   test "off the record needs a model", ctx do
     start_session(ctx, says(&answer/1))
     start_web(ctx)
-    assert ExUnit.CaptureLog.capture_log(fn -> assert render_click(open(), "off the record") =~ "no model" end)
+    view = open()
+    refute has_element?(view, "button", "Off the record")
+    assert ExUnit.CaptureLog.capture_log(fn -> assert render_click(view, "off the record") =~ "no model" end)
   end
 
   test "a message that has no answer, and a stop", ctx do
@@ -279,12 +291,24 @@ defmodule CascodeWeb.WebTest do
     start_web(ctx)
     view = open()
     say(view, "nothing")
-    shows(view, "No answer:")
+    shows(view, "Nothing here knows this yet, and there is no model to ask.")
+    refute render(view) =~ "every tier abstained"
+    decisions = render(open("/decisions"))
+    assert decisions =~ "<th>Level</th>" and not (decisions =~ "Tier")
     say(view, "wait")
     assert_receive {:waiting, _}
     shows(view, "Sending cuts in")
     view |> element("#stop") |> render_click()
     shows(view, "Interrupted.")
+  end
+
+  test "an unknown address has a way back, and a tab says whose page it is", ctx do
+    start_session(ctx, says(&answer/1))
+    start_web(ctx)
+
+    html = html_response(get(auth(), "/nope"), 404)
+    assert html =~ "There is no page at this address" and html =~ ~s(<a href="/">)
+    assert get(auth(), "/").resp_body =~ ~r/<title[^>]*suffix=" · Cascode"[^>]*>\s*Assistant · Cascode/
   end
 
   test "a call that waits is shown, and the person's word is sent", ctx do
@@ -301,6 +325,10 @@ defmodule CascodeWeb.WebTest do
     shows(view, "Ask something")
     refute render(view) =~ "It wants to use"
     html = render_component(&CascodeWeb.ChatLive.asking/1, call: call)
+    refute html =~ "strangers"
+    # one that is asked about because of what was read says so
+    told = render_component(&CascodeWeb.ChatLive.asking/1, call: Map.put(call, :untrusted, ["web_fetch", "<b>"]))
+    assert told =~ "strangers can write (web_fetch, &lt;b&gt;)"
     assert html =~ "Allow" and html =~ "Refuse" and html =~ ~s(phx-value-asked="5")
   end
 

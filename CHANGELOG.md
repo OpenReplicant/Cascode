@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Text from strangers** (`Cascode.System2.Guard`, [docs/guide.md](docs/guide.md#text-from-strangers)): a tool, a folder, a memory, a helper or a source
+  is marked with `untrusted`. Once such text is in a conversation, what acts waits for a person's yes, answers hold no picture and no address of the model's own
+  making, and an answer is not remembered by itself. On by default (`guard`), and without effect until something is marked. New on a tool: `acts`.
+- **The choice of models has only those that can talk**, with those that are free by themselves. `Session.models/1` also says which only decide.
 - **Environments** (`Cascode.Environment`, [docs/environments.md](docs/environments.md)): what a loop senses, does and forgets
   and which levels answer, described in one JSON file and checked at the start. Several run in one program.
 - **The agent in the environment's file** (`Cascode.Environment.Agent`): the level `model` takes a prompt or its file, thinking, tools, files,
@@ -9,6 +13,7 @@
   changes while it runs.
 - **A map of an environment** on its page: pick a part to see what it is and to set it; events light up what they go through.
   `CascodeWeb.Map` draws any parts and links, and `map.js` works without LiveView. It brings G6 5.1.1 (MIT), fetched only by a page with a map.
+  A link may have a `label`, written along it, and a `title`, shown by the pointer.
 - **A page to design an environment** (`Cascode.Environment.Design`, `NAME/design`): the whole cascade as a map, every rule and every step of a skill, with how
   many events went there. Parts are changed by hand or by a model that has the design before it (`Cascode.Environment.Designer`); a draft is tried on the last events
   and saved to the files by a person, with `design: true`. `Cascode.Patch` is JSON Patch (RFC 6902), `Cascode.Session.past/2` the last decisions.
@@ -31,6 +36,8 @@
 - **Pages**: the list of environments, one environment with its events, a form to try one and its settings; the JSON API for each
   environment under `/api/environments/NAME`. A page or an API of one session is as it was.
 - The page example starts two environments; its first page is their list.
+- **Claude through your own Claude Code** (`Cascode.ClaudeServer`, [docs/claude-server.md](docs/claude-server.md)): a small server with OpenAI's
+  chat API that starts `claude -p` for each request, for one person's own programs and own subscription. It is off unless you start it.
 - `Cascode.HTTP` also speaks `https://`, for the sources and actions; the library now needs Erlang's `ssl`.
 
 ## 0.1.0

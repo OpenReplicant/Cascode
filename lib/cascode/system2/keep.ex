@@ -6,9 +6,14 @@ defmodule Cascode.System2.Keep do
   An answer whose outcome has the `"result"` `"bad"` by then is left out; one that is called bad later is taken back, where the memory can. That
   is all an outcome does here, and the text does not hold it.
 
+  An answer of a run that had read text from strangers (`Cascode.System2.Guard`) is left out, so that nothing they said becomes a memory by itself: what the
+  person wrote is kept, and `left_out/0` stands for the answer. `note` keeps more, after a person's yes.
+
   Options: `:idle` (ms, default 300,000), `:person` (who writes, default `"The person"`) and `:said_chars`, the most that is kept of each side
   (default 3000; whoever reads the same ledger into Graphboard gives that the same number).
   """
+
+  alias Cascode.System2.Guard
 
   @typedoc "`text` is the exchange in words, `asked` what the person wrote, `at` when, `seq` the decision's place in the ledger."
   @type turn :: %{seq: integer, at: DateTime.t(), asked: String.t(), text: String.t()}
@@ -71,13 +76,20 @@ defmodule Cascode.System2.Keep do
 
   defp forgotten(s), do: %{s | bad: Enum.filter(s.bad, &match?({:error, _}, s.forget.(&1)))}
 
-  defp turn(%{"seq" => seq, "input" => %{"text" => asked}, "by" => %{"text" => answer}, "action" => action}, s)
+  defp turn(
+         %{"seq" => seq, "input" => %{"text" => asked}, "by" => %{"text" => answer}, "action" => action} = decision,
+         s
+       )
        when is_binary(action) and is_binary(asked) and is_binary(answer) do
     at = DateTime.utc_now()
+    answer = if Guard.names(decision) == [], do: answer, else: left_out()
     %{seq => %{seq: seq, at: at, asked: asked, text: text(at, s.person, asked, answer, s.most)}}
   end
 
   defp turn(_, _s), do: %{}
+
+  @doc "What stands for an answer that is not remembered. Whoever reads the same ledger into the same memory has to write the same."
+  def left_out, do: "(left out, since it had read text from strangers)"
 
   @doc "An exchange in the words that a memory is given. Graphboard's reader of a ledger writes the same, so what is read from there again is the same document."
   def text(at, person, asked, answer, most \\ 3000),

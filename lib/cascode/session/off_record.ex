@@ -4,6 +4,7 @@ defmodule Cascode.Session.OffRecord do
 
   What could keep something, or send it away, is taken out, and only what is known to read stays: a tool of the catalog may do anything,
   so none is left, and neither is a helper that runs elsewhere.
+  `Cascode.System2.Guard` is no hook of the loop, and stays.
   """
   alias Cascode.System2.{Loop, Recipes}
   alias Cascode.Tier.System2

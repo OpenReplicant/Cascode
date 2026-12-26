@@ -1,5 +1,5 @@
 defmodule CascodeWeb.DecisionsLive do
-  @moduledoc "The turns of the conversation as decisions: which tier answered, how sure it was, and what a person said."
+  @moduledoc "The turns of the conversation as decisions: which level answered, how sure it was, and what a person said."
   use Phoenix.LiveView
   import CascodeWeb.Components
   alias CascodeWeb.Feed
@@ -38,7 +38,7 @@ defmodule CascodeWeb.DecisionsLive do
             <thead>
               <tr>
                 <th>Said</th>
-                <th>Tier</th>
+                <th>Level</th>
                 <th>Confidence</th>
                 <th>Model</th>
                 <th>Time</th>
@@ -52,7 +52,7 @@ defmodule CascodeWeb.DecisionsLive do
                 <td>
                   <.link :if={t.run} navigate={@base <> "/runs/#{t.run}"}>{cut(t.text)}</.link>{if !t.run, do: cut(t.text)}
                 </td>
-                <td>{t.tier}</td>
+                <td>{level(t.tier)}</td>
                 <td>{confidence(t.confidence)}</td>
                 <td>{t.took["model"]}</td>
                 <td>{seconds(t.took["ms"])}</td>

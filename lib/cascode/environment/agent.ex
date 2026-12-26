@@ -21,11 +21,11 @@ defmodule Cascode.Environment.Agent do
     "exchange_chars" => :exchange_chars
   }
   @shared ~w(options model prompt prompt_file thinking tools files memory skills context_chars) ++ Map.keys(@caps)
-  @top ~w(gateway key private_key local private recipes class profile servers agents ask exchanges today)
-  @helper ~w(about in_place remote)
+  @top ~w(gateway key private_key local private recipes class profile servers agents ask exchanges today guard)
+  @helper ~w(about in_place remote untrusted)
 
   @live ~w(prompt thinking steps tokens time_ms result_chars)
-  @memory ~w(from url key board boards name recall remind note keep)
+  @memory ~w(from url key board boards name recall remind note keep untrusted)
   @plain ~w(read recall note delegate ledger file_gap find_tools use_tool)
   @denied ~w(.env .git .ssh)
   @most 100_000
@@ -84,6 +84,10 @@ defmodule Cascode.Environment.Agent do
         ),
         need(l["private"] in [nil, true, false], "#{at}private: true or false"),
         need(l["today"] in [nil, true, false], "#{at}today: true or false"),
+        need(
+          l["guard"] in [nil, true, false],
+          "#{at}guard: false so that nothing is asked for having read strangers' text"
+        ),
         need(l["key"] == nil or l["private_key"] != nil, "#{at}private_key: beside a key, the one for private tasks"),
         need(l["local"] == nil or texts?(l["local"]), "#{at}local: a list of providers, such as [\"local-llm\"]"),
         need(l["exchanges"] == nil or whole?(l["exchanges"]), "#{at}exchanges: a whole number above 0"),
@@ -150,6 +154,7 @@ defmodule Cascode.Environment.Agent do
       need(name =~ ~r/\A[a-z0-9][a-z0-9_-]{0,63}\z/, "#{at}: a name is small letters, digits, _ and -"),
       need(text?(a["about"]), "#{at}about: what it is for, by which the agent knows when to use it"),
       need(a["in_place"] in [nil, true, false], "#{at}in_place: true or false"),
+      need(a["untrusted"] in [nil, true, false], "#{at}untrusted: " <> strangers()),
       need(in_place == [], "#{at}in_place: it has the model of the agent, so it takes no #{Enum.join(in_place, ", ")}"),
       shared(a, at, opts, dir),
       remote(a["remote"], at <> "remote."),
@@ -192,10 +197,11 @@ defmodule Cascode.Environment.Agent do
 
   defp files(%{} = f, at, dir) do
     [
-      unknown(f, ~w(path denied places each open), at),
+      unknown(f, ~w(path denied places each open untrusted), at),
       if(f["path"] == nil, do: ["#{at}path: the folder that it may read"], else: folder(f["path"], at <> "path", dir)),
       need(f["denied"] == nil or texts?(f["denied"]), "#{at}denied: a list of names that it may not read"),
       need(f["open"] in [nil, true, false], "#{at}open: true when nothing in it is private"),
+      need(f["untrusted"] in [nil, true, false], "#{at}untrusted: " <> strangers()),
       for(k <- ~w(places each), f[k] != nil, not whole?(f[k]), do: "#{at}#{k}: a whole number above 0")
     ]
   end
@@ -220,6 +226,7 @@ defmodule Cascode.Environment.Agent do
       need(m["name"] == nil or text?(m["name"]), "#{at}name: a text"),
       need(m["boards"] == nil or texts?(m["boards"]), "#{at}boards: a list of boards to look in"),
       need(m["note"] in [nil, true, false], "#{at}note: true or false"),
+      need(m["untrusted"] in [nil, true, false], "#{at}untrusted: " <> strangers()),
       for(
         k <- ~w(recall remind),
         m[k] != nil,
@@ -265,7 +272,7 @@ defmodule Cascode.Environment.Agent do
       variable(s["key"], at <> "key"),
       each(s["tools"] || :none, at <> "tools", fn name, t, at ->
         [
-          unknown(t, ~w(as about input example always sends for), at),
+          unknown(t, ~w(as about input example always sends for untrusted acts), at),
           need(name =~ ~r/\A[a-zA-Z0-9_-]{1,64}\z/, "#{at}: a name is letters, digits, _ and -"),
           need(name not in @plain, "#{at}: the name is that of a tool of Cascode's own"),
           need(text?(t["about"]), "#{at}about: what the tool does, in words for the model"),
@@ -273,6 +280,8 @@ defmodule Cascode.Environment.Agent do
           need(t["as"] == nil or (text?(t["as"]) and t["as"] =~ ~r/\A[!-~]+\z/), "#{at}as: the server's name for it"),
           for(k <- ~w(example always), t[k] != nil, not is_map(t[k]), do: "#{at}#{k}: a JSON object"),
           need(t["sends"] in [nil, true, false], "#{at}sends: true when what it is given leaves this machine"),
+          need(t["untrusted"] in [nil, true, false], "#{at}untrusted: " <> strangers()),
+          need(t["acts"] in [nil, true, false], "#{at}acts: true when it changes or sends something"),
           need(for?(t["for"]), "#{at}for: " <> for_form())
         ]
       end)
@@ -345,6 +354,8 @@ defmodule Cascode.Environment.Agent do
   defp address?(url), do: is_binary(url) and url =~ ~r{\Ahttps?://[^\s/]+}
   defp for?(tasks), do: match?([_ | _], tasks) and tasks -- ~w(private open) == []
 
+  defp strangers, do: "true when strangers write some of what comes from it"
+
   defp for_form,
     do:
       ~s([\"private\"] when it sends nothing outside this machine, [\"open\"] when it returns nothing private, or both)
@@ -377,14 +388,14 @@ defmodule Cascode.Environment.Agent do
       end
 
     # told unless the file or the program says otherwise
-    today = if is_boolean(l["today"]), do: [today: l["today"]], else: []
-    own = [today: true] |> Keyword.merge(own(l, l, dir, opts)) |> Keyword.merge(top ++ keys ++ recipes ++ today)
+    said = for {key, option} <- [{"today", :today}, {"guard", :guard}], is_boolean(l[key]), do: {option, l[key]}
+    own = [today: true] |> Keyword.merge(own(l, l, dir, opts)) |> Keyword.merge(top ++ keys ++ recipes ++ said)
     # those that the program gave stay
     if helpers == %{}, do: own, else: Keyword.update(own, :delegates, helpers, &Map.merge(&1, helpers))
   end
 
   defp helped(agents, own),
-    do: agents |> Map.take(~w(url key board name boards)) |> Map.put("remind", 0) |> Map.merge(own)
+    do: agents |> Map.take(~w(url key board name boards untrusted)) |> Map.put("remind", 0) |> Map.merge(own)
 
   defp own(a, l, dir, opts) do
     given = (opts[:models] || %{})[a["options"]] || []
@@ -400,8 +411,20 @@ defmodule Cascode.Environment.Agent do
 
     given
     |> Keyword.merge(plain ++ caps ++ skills ++ context ++ of_files(a["files"], dir) ++ of_memory(a["memory"]))
+    |> untrusted(a)
     |> then(&if(a["thinking"], do: thinking(&1, a["thinking"]), else: &1))
     |> then(&if(tools == [], do: &1, else: Keyword.update(&1, :catalog, tools, fn more -> tools ++ more end)))
+  end
+
+  # added to what the program gave
+  defp untrusted(options, a) do
+    said = for {key, option} <- [{"files", :workspace}, {"memory", :recall}], a[key]["untrusted"], do: option
+
+    cond do
+      a["untrusted"] || options[:untrusted] == true -> Keyword.put(options, :untrusted, true)
+      said == [] -> options
+      true -> Keyword.update(options, :untrusted, said, &Enum.uniq(&1 ++ said))
+    end
   end
 
   defp thinking(options, effort),
@@ -481,7 +504,13 @@ defmodule Cascode.Environment.Agent do
             example: t["example"] || %{},
             for: tasks(t["for"]),
             always: t["always"] || %{}
-          ] ++ if(t["as"], do: [as: t["as"]], else: []) ++ if(t["sends"], do: [sends: true], else: [])
+          ] ++
+            if(t["as"], do: [as: t["as"]], else: []) ++
+            for(
+              {key, option} <- [{"sends", :sends}, {"untrusted", :untrusted}, {"acts", :acts}],
+              t[key],
+              do: {option, true}
+            )
         )
       end
     end)
