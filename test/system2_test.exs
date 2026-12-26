@@ -665,11 +665,39 @@ defmodule Cascode.System2Test do
     assert_received {"/api/add", "Bearer k", %{"board" => "talk", "documents" => [note]}}
     assert %{"uri" => "note:a/" <> _, "text" => "no  milk", "title" => "no milk", "said_at" => _} = note
 
-    assert Graphboard.remind(memory).("nothing") == {:ok, ""}
+    assert Graphboard.remind(memory).("nothing", []) == {:ok, ""}
     assert_received {"/api/recall", _, %{"limit" => 4}}
     assert Graphboard.recall(memory).("nothing") == {:ok, "Nothing in memory about that."}
     {:ok, _} = Graphboard.recall([boards: ["talk", "projects"]] ++ memory).("drink")
     assert_received {"/api/recall", _, %{"boards" => ["talk", "projects"]}}
+  end
+
+  test "what the conversation still has does not come from memory again", ctx do
+    ctx = %{ctx | backend: Loop}
+    {one, _, _} = decide(ctx, ["At four."], [], %{"text" => "When is tea?", "private" => true})
+    seq = one["seq"]
+    passage = &%{"text" => &1, "uri" => "ledger:a/#{&2}", "title" => &3, "said_at" => nil, "board" => "talk"}
+
+    found = [
+      passage.("said just now", seq, "When is tea?"),
+      # the same number, but of another ledger
+      passage.("another talk", seq, "Is there milk?"),
+      passage.("long ago", 9_999, "When is tea?")
+    ]
+
+    memory = graphboard(fn "/api/recall", _ -> {200, %{"named" => [], "passages" => found}} end)
+    ask = &decide(ctx, ["Yes."], [remind: Graphboard.remind(memory)], Map.put(&1, "private", true))
+
+    {_, _, [request]} = ask.(%{"text" => "Sure?", "earlier" => [seq]})
+    assert %{"content" => told} = List.last(request["messages"])
+    assert told =~ "another talk" and told =~ "long ago"
+    refute told =~ "said just now"
+    # one more is asked for, in place of the one left out
+    assert_received {"/api/recall", _, %{"limit" => 5}}
+
+    {_, _, [request]} = ask.(%{"text" => "Sure?"})
+    assert List.last(request["messages"])["content"] =~ "said just now"
+    assert_received {"/api/recall", _, %{"limit" => 4}}
   end
 
   test "what may be done about a thing in Graphboard is a tool, and what it answers is told", ctx do

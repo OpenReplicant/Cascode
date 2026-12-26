@@ -474,7 +474,9 @@ defmodule Cascode.System2.Run do
     {backend, backend_opts} = opts.backend
 
     apart(%{st | start: length(before.messages) + 1}, fn ask ->
-      task = st.task <> today(opts) <> now(before.messages, tools, ask) <> remind(query, tools, ask)
+      task =
+        st.task <>
+          today(opts) <> now(before.messages, tools, ask) <> remind({query, before[:earlier] || []}, tools, ask)
 
       run = %{
         task: task,
@@ -551,9 +553,10 @@ defmodule Cascode.System2.Run do
 
   # what memory holds on the message, before the first turn: `recall`, only not the model's, so the step has a name of its
   # own. It goes after the task, so the cached start of the prompt stays as it is
-  defp remind(query, %{remind: f} = tools, ask) when is_function(f) do
+  defp remind({query, earlier}, %{remind: f} = tools, ask) when is_function(f) do
     most = tools.remind_chars || min(tools.result_chars, @remind_chars)
-    tools = %{tools | recall: f, tools: ["recall"], result_chars: most}
+    look = if is_function(f, 2), do: &f.(&1, earlier), else: f
+    tools = %{tools | recall: look, tools: ["recall"], result_chars: most}
 
     case Tools.call("recall", %{"query" => String.slice(query, 0, 1000)}, tools, ask, "remind") do
       {true, "\n[ledger" <> _} -> ""

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **The page Today** (`CascodeWeb`, `today:`): what waits for a person's yes, here and in the lists of other programs, what went wrong, and what each environment said by itself.
+- **What was said is in memory after two seconds** (`Cascode.System2.Keep`, `:idle`; it was five minutes), and what comes from memory with a message leaves out what the
+  conversation still has. For that `Cascode.System2.Graphboard.remind/1` gives a function of two arguments; `:remind` takes one of one argument as before.
 - **Text from strangers** (`Cascode.System2.Guard`, [docs/guide.md](docs/guide.md#text-from-strangers)): a tool, a folder, a memory, a helper or a source
   is marked with `untrusted`. Once such text is in a conversation, what acts waits for a person's yes, answers hold no picture and no address of the model's own
   making, and an answer is not remembered by itself. On by default (`guard`), and without effect until something is marked. New on a tool: `acts`.
