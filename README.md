@@ -5,7 +5,7 @@ model is asked only when none of them answers. Every decision, and every step th
 of one JSON line each, chained by hashes, so a changed line is found.
 
 The levels, in order: an exact cache, rules, the nearest earlier case, skills (decision trees kept beside an
-[Agent Skill](https://agentskills.io)), then the model ("System 2"), which runs tools and sub-agents. Each level answers
+[Agent Skill](https://agentskills.io)), a function of your own, then the model ("System 2"), which runs tools and sub-agents. Each level answers
 or abstains. You choose which levels there are.
 
 It is for Elixir programmers who build an assistant or an agent that gets much the same inputs again and again, and who

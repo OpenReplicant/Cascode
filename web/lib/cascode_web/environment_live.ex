@@ -743,6 +743,7 @@ defmodule CascodeWeb.EnvironmentLive do
   defp about(%{"level" => "cache"}), do: "knows what it was taught of the very same event"
   defp about(%{"level" => "rules"}), do: "says what to do when something holds"
   defp about(%{"level" => "nearest"}), do: "goes by the most alike of the cases it was taught"
+  defp about(%{"level" => "decider", "decider" => name}), do: "#{name}, which the program gives, decides"
 
   defp about(%{"level" => "skills"} = l),
     do: "goes through the steps of #{Enum.map_join(l["dirs"], ", ", &Path.basename/1)}"
