@@ -5,6 +5,9 @@
 - **The skill standard v0.2** ([s1-specs/skill-standard.md](s1-specs/skill-standard.md)). An operator is now a decision and a filler an implementation: `Cascode.Decision`,
   `system1/decisions.json` with `allowedAnswers` and `right_when`, the option `:implementations` (it was `:operators`), and `name` in the ledger's records of what was asked,
   checked and stopped. A skill of v0.1 has to be changed and pinned again; stops and checks in an older ledger are not read.
+- **A level that your program gives** (`{"level": "decider", "decider": NAME}` and `:deciders`, `Cascode.Tier.Decider`): a function that answers or abstains, such as a small
+  model trained for this one decision, or something that keeps up with a fast world by itself.
+- **What comes next in the standard is written down** (sensors that go from a large model to a rule, and trees whose numbers and branches are learned in use): not built.
 - **A skill as a flow of steps** (`system1/process.json`, `Cascode.Process`): tools, decisions, texts by a model, a person's yes, limits and what follows an error. It does not load
   with a way round that has no limit, or a step that cannot be undone without a person's yes before it. A program runs it; no level of the loop does yet.
 - **A limit on thinking by the kind of step** (`:think_tokens`, `:think_models`, `Cascode.System2.Think`; the same keys in an environment's file, and the first
