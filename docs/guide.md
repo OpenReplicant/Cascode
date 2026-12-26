@@ -89,6 +89,17 @@ recorded as a `candidate`, from which no tier learns until `Cascode.teach/4` is 
 `Cascode.Tier.System2`; the decision's `by` says what it took (steps, tokens, cost and time, sub-agents included) or, when
 it abstained, why; and the tests run it all against a scripted agent and a scripted model.
 
+**How much it thinks** can differ by step. A request's `reasoning_effort` is for the whole conversation: Qwen4's template, for one, says it at
+the start of the prompt, so a change has the server read everything again. A limit in tokens is outside the prompt:
+
+```elixir
+{Cascode.Tier.System2, think_tokens: [first: 60, tools: 0, last: 200], think_models: ["local-llm"], ...}
+```
+
+`first` is the first call of a run, `tools` each one after it, and `last` the last that `steps` allows; one number is for all of them, and what is not
+named has no limit. Each sub-agent may have its own, also one in place. It is sent only to the models named in `think_models`, as llama.cpp's
+`thinking_budget_tokens`, since another provider may refuse a field it does not know (`Cascode.System2.Think`).
+
 ## Recipes and privacy
 
 A **recipe** picks the model, the tools and the caps by the task's class (`"class"` in the input) and the operating

@@ -29,7 +29,7 @@ defmodule Cascode.System2.Run do
   """
 
   alias Cascode.{ACP, Hooks, HTTP, JSON, Skill}
-  alias Cascode.System2.{Context, Guard, Loop, Recipes, Reply, Tools}
+  alias Cascode.System2.{Context, Guard, Loop, Recipes, Reply, Think, Tools}
 
   # ms between two looks at a reply that is still being written
   @show_every 150
@@ -53,6 +53,8 @@ defmodule Cascode.System2.Run do
     tools: nil,
     folder: nil,
     request: %{},
+    think_tokens: nil,
+    think_models: [],
     prompt: nil,
     workspace: nil,
     skills: nil,
@@ -145,6 +147,7 @@ defmodule Cascode.System2.Run do
     end
 
     Guard.check!(opts)
+    Think.check!(opts)
 
     String.starts_with?(opts.gateway, "http://") || raise ArgumentError, "the gateway must be an http:// URL"
     delegates = Map.new(opts.delegates, fn {name, o} -> {to_string(name), o} end)
@@ -200,6 +203,7 @@ defmodule Cascode.System2.Run do
       :private,
       :unmarked,
       :local,
+      :think_models,
       :recipes,
       :profile,
       :labels,
@@ -213,7 +217,7 @@ defmodule Cascode.System2.Run do
     given == [] || raise ArgumentError, "a delegate may not set #{inspect(given)}"
 
     # it goes on from the same conversation, so its model is the one that has read it, asked the same way: with Qwen4's
-    # template, thinking or not is said at the start of the prompt
+    # template, thinking or not is said at the start of the prompt. A limit is not, so `:think_tokens` is its own
     if own[:in_place] && (own[:model] || own[:class] || own[:request]),
       do: raise(ArgumentError, "a sub-agent that works in place has the model and :request of the run that starts it")
 
@@ -952,6 +956,7 @@ defmodule Cascode.System2.Run do
     key = if Recipes.confined?(opts), do: opts.private_key, else: opts.api_key
     key = if key, do: [{"authorization", "Bearer " <> key}], else: []
     headers = [{"content-type", "application/json"}, {"accept", "text/event-stream, application/json"} | key]
+    headers = headers ++ Think.headers(body, opts)
     url = String.trim_trailing(opts.gateway, "/") <> "/chat/completions"
     HTTP.request("POST", url, headers, JSON.encode!(body), nil, fun)
   end
@@ -1278,7 +1283,7 @@ defmodule Cascode.System2.Run do
 
     request = if request["stream"], do: Map.put(request, "stream_options", %{"include_usage" => true}), else: request
 
-    request = Map.merge(request, st.opts.request)
+    request = request |> Map.merge(st.opts.request) |> Think.put(st.opts, st.steps, left)
 
     # the one check on the way out, made on the request as it will be sent
     case Recipes.refuse(request, st.opts) do

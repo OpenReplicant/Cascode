@@ -9,7 +9,7 @@ defmodule Cascode.Environment.Agent do
   each of its `"agents"`, and a helper can be turned off. With `"recipes"`, what is set goes over the recipe of the level's `"class"`; an
   event with another class, or a helper that was given one, keeps to its recipe.
   """
-  alias Cascode.System2.{Graphboard, MCP, Remote, Run}
+  alias Cascode.System2.{Graphboard, MCP, Remote, Run, Think}
 
   # what the agent and each of its helpers may have, with what System 2 calls it
   @caps %{
@@ -20,11 +20,12 @@ defmodule Cascode.Environment.Agent do
     "remind_chars" => :remind_chars,
     "exchange_chars" => :exchange_chars
   }
-  @shared ~w(options model prompt prompt_file thinking tools files memory skills context_chars) ++ Map.keys(@caps)
-  @top ~w(gateway key private_key local private recipes class profile servers agents ask exchanges today guard)
+  @shared ~w(options model prompt prompt_file thinking think_tokens tools files memory skills context_chars) ++
+            Map.keys(@caps)
+  @top ~w(gateway key private_key local think_models private recipes class profile servers agents ask exchanges today guard)
   @helper ~w(about in_place remote untrusted)
 
-  @live ~w(prompt thinking steps tokens time_ms result_chars)
+  @live ~w(prompt thinking think_tokens steps tokens time_ms result_chars)
   @memory ~w(from url key board boards name recall remind note keep untrusted)
   @plain ~w(read recall note delegate ledger file_gap find_tools use_tool)
   @denied ~w(.env .git .ssh)
@@ -90,6 +91,10 @@ defmodule Cascode.Environment.Agent do
         ),
         need(l["key"] == nil or l["private_key"] != nil, "#{at}private_key: beside a key, the one for private tasks"),
         need(l["local"] == nil or texts?(l["local"]), "#{at}local: a list of providers, such as [\"local-llm\"]"),
+        need(
+          l["think_models"] == nil or texts?(l["think_models"]),
+          "#{at}think_models: a list of the models or providers that take a limit on thinking"
+        ),
         need(l["exchanges"] == nil or whole?(l["exchanges"]), "#{at}exchanges: a whole number above 0"),
         for(k <- ~w(class profile), l[k] != nil, not is_binary(l[k]), do: "#{at}#{k}: a text"),
         recipe_file(l["recipes"], at <> "recipes", dir),
@@ -131,6 +136,7 @@ defmodule Cascode.Environment.Agent do
         "#{at}options: nothing was given at the start under this name"
       ),
       for(k <- ~w(model thinking), a[k] != nil, not text?(a[k]), do: "#{at}#{k}: a text"),
+      limit(a["think_tokens"], at),
       need(a["prompt"] == nil or prompt?(a["prompt"]), "#{at}prompt: a text of at most #{@most} characters"),
       need(a["prompt"] == nil or a["prompt_file"] == nil, "#{at}prompt: either this or prompt_file"),
       file(a["prompt_file"], at <> "prompt_file", dir),
@@ -145,6 +151,8 @@ defmodule Cascode.Environment.Agent do
       memory(a["memory"], at <> "memory.")
     ]
   end
+
+  defp limit(limit, at), do: if(why = Think.wrong(limit), do: ["#{at}think_tokens: #{why}"], else: [])
 
   defp helper(name, a, at, l, opts, dir) do
     in_place = for k <- ~w(model thinking remote), a["in_place"] == true, a[k] != nil, do: k
@@ -365,7 +373,13 @@ defmodule Cascode.Environment.Agent do
   @doc "The options of `Cascode.Tier.System2` that a level describes, over those that the program gave under its `\"options\"`."
   def options(l, dir, opts) do
     top =
-      for {key, option} <- [gateway: :gateway, local: :local, class: :class, profile: :profile],
+      for {key, option} <- [
+            gateway: :gateway,
+            local: :local,
+            think_models: :think_models,
+            class: :class,
+            profile: :profile
+          ],
           value = l[to_string(key)],
           do: {option, value}
 
@@ -402,7 +416,9 @@ defmodule Cascode.Environment.Agent do
     given = if is_function(given, 0), do: given.(), else: given
 
     plain =
-      for {key, option} <- [{"model", :model}, {"prompt", :prompt}, {"tools", :tools}], v = a[key], do: {option, v}
+      for {key, option} <- [{"model", :model}, {"prompt", :prompt}, {"tools", :tools}, {"think_tokens", :think_tokens}],
+          v = a[key],
+          do: {option, v}
 
     caps = for {key, option} <- @caps, v = a[key], do: {option, v}
     skills = if a["skills"], do: [skills: Path.expand(a["skills"], dir)], else: []
@@ -529,8 +545,17 @@ defmodule Cascode.Environment.Agent do
     helpers = level["agents"] || %{}
     agents = Map.get(set, "agents", %{})
 
+    limits =
+      for {_, a} <- [{nil, set} | if(is_map(agents), do: Map.to_list(agents), else: [])],
+          is_map(a),
+          do: a["think_tokens"]
+
     [
       changes(Map.delete(set, "agents"), @live, "agent."),
+      need(
+        Enum.all?(limits, &is_nil/1) or level["options"] != nil or level["think_models"] not in [nil, []],
+        "agent.think_tokens: the description names no think_models, the models that take such a limit"
+      ),
       if is_map(agents) do
         for {name, a} <- agents do
           cond do
@@ -561,6 +586,7 @@ defmodule Cascode.Environment.Agent do
         not is_map_key(set, "thinking") or text?(set["thinking"]),
         at <> "thinking: a text, as the model's server takes it"
       ),
+      if(is_map_key(set, "think_tokens"), do: limit(set["think_tokens"], at), else: []),
       for(
         k <- ~w(steps tokens time_ms result_chars),
         is_map_key(set, k),
@@ -599,7 +625,7 @@ defmodule Cascode.Environment.Agent do
   defp option_names(set) do
     for key <- @live -- ["thinking"],
         is_map_key(set, key),
-        do: {if(key == "prompt", do: :prompt, else: @caps[key]), set[key]}
+        do: {%{"prompt" => :prompt, "think_tokens" => :think_tokens}[key] || @caps[key], set[key]}
   end
 
   defp think(%{recipes: recipes, class: class} = options, effort) do

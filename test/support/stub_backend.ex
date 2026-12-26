@@ -41,6 +41,8 @@ defmodule Cascode.StubGateway do
 
         request, socket ->
           seen = Map.put(JSON.decode!(request.body), "key", request.headers["authorization"])
+          passes = request.headers["x-bf-passthrough-extra-params"]
+          seen = if passes, do: Map.put(seen, "passes", passes), else: seen
 
           reply =
             Agent.get_and_update(agent, fn
