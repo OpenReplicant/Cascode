@@ -1,22 +1,22 @@
-defmodule Cascode.OperatorTest do
+defmodule Cascode.DecisionTest do
   use ExUnit.Case, async: true
   import ExUnit.CaptureLog
 
-  alias Cascode.{Operator, Skill}
+  alias Cascode.{Decision, Skill}
   alias Cascode.Tier.Skills
 
   @moduletag :tmp_dir
   @look_up "test/fixtures/skills/look-up"
-  @contract %{"question" => "?", "input" => ["text"], "output" => ["lookup", "answer"]}
+  @contract %{"question" => "?", "input" => ["text"], "allowedAnswers" => ["lookup", "answer"], "right_when" => "?"}
 
   def by_length(%{"text" => t}, long), do: {:ok, if(String.length(t) > long, do: "lookup", else: "answer")}
 
   defp ask(run, opts \\ [], input \\ %{"text" => "which port?"}),
-    do: "q" |> Operator.new!(@contract, [run: run] ++ opts) |> Operator.ask(input)
+    do: "q" |> Decision.new!(@contract, [run: run] ++ opts) |> Decision.ask(input)
 
   defp scores(l, a), do: fn _ -> {:ok, %{"lookup" => l, "answer" => a}} end
 
-  test "a filler answers by name or by scores and cuts; a score alone decides nothing" do
+  test "an implementation answers by name or by scores and cuts; a score alone decides nothing" do
     assert {"lookup", %{"said" => "lookup"}} = ask({__MODULE__, :by_length, [3]})
     cuts = [cuts: %{"lookup" => 0.1, "answer" => 0.95}]
     # the likelier answer is not the one said: a cut may be far from a half
@@ -40,9 +40,9 @@ defmodule Cascode.OperatorTest do
           {fn _ -> exit(:gone) end, "gone"},
           {fn _ -> Process.exit(self(), :kill) && Process.sleep(1000) end, "killed"},
           {fn _ -> Process.sleep(:infinity) end, "no answer in 300 ms"},
-          {fn _ -> {:ok, "refund"} end, "outside its outputs"},
+          {fn _ -> {:ok, "refund"} end, "outside its answers"},
           {fn _ -> {:ok, %{"lookup" => "high"}} end, "other than scores"},
-          {fn _ -> {:ok, nil} end, "outside its outputs"},
+          {fn _ -> {:ok, nil} end, "outside its answers"},
           {fn _ -> {:error, :econnrefused} end, "econnrefused"},
           {fn _ -> "lookup" end, "neither"}
         ] do
@@ -51,27 +51,28 @@ defmodule Cascode.OperatorTest do
     end
 
     assert {nil, record} = ask(fn _ -> :not_sure end, by: "v1")
-    assert %{"by" => "v1", "operator" => "q"} = record
+    assert %{"by" => "v1", "name" => "q"} = record
     refute_received _
   end
 
-  test "a filler or a contract that does not fit is refused" do
+  test "an implementation or a contract that does not fit is refused" do
     for bad <- [
           [run: "x"],
           [run: &by_length/2],
           [run: &{:ok, &1}, cuts: %{"refund" => 1}],
           [run: &{:ok, &1}, cuts: %{"lookup" => "1"}]
         ],
-        do: assert_raise(ArgumentError, fn -> Operator.new!("q", @contract, bad) end)
+        do: assert_raise(ArgumentError, fn -> Decision.new!("q", @contract, bad) end)
 
     for bad <- [
-          %{"output" => ["one"]},
+          %{"allowedAnswers" => ["one"]},
           %{"input" => []},
           %{"question" => nil},
           %{"cuts" => %{}},
-          %{"output" => ["a", "a"]}
+          %{"allowedAnswers" => ["a", "a"]},
+          %{"right_when" => nil}
         ],
-        do: assert_raise(ArgumentError, fn -> Operator.check!(%{"q" => Map.merge(@contract, bad)}) end)
+        do: assert_raise(ArgumentError, fn -> Decision.check!(%{"q" => Map.merge(@contract, bad)}) end)
   end
 
   test "cuts are the lowest scores that were right often enough, and few cases give none" do
@@ -79,12 +80,12 @@ defmodule Cascode.OperatorTest do
     high = for i <- 1..40, do: case.(0.6 + i / 200, "lookup")
     low = for i <- 1..20, do: case.(i / 100, "answer")
     mixed = for i <- 1..20, do: case.(0.3 + i / 100, Enum.at(["lookup", "answer"], rem(i, 2)))
-    cuts = Operator.cuts(high ++ low ++ mixed)
+    cuts = Decision.cuts(high ++ low ++ mixed)
     assert Map.keys(cuts) == ["lookup"]
     assert cuts["lookup"] > 0.4 and cuts["lookup"] <= 0.605
     # equal scores go together: the cut cannot fall between them
-    assert Operator.cuts(for i <- 1..60, do: case.(0.5, if(i > 30, do: "lookup", else: "answer"))) == %{}
-    assert Operator.wilson(25, 25) >= 0.9 and Operator.wilson(24, 24) < 0.9
+    assert Decision.cuts(for i <- 1..60, do: case.(0.5, if(i > 30, do: "lookup", else: "answer"))) == %{}
+    assert Decision.wilson(25, 25) >= 0.9 and Decision.wilson(24, 24) < 0.9
   end
 
   test "a tree asks only on its way, and the ledger keeps what was said whoever decides", %{tmp_dir: tmp} do
@@ -98,7 +99,7 @@ defmodule Cascode.OperatorTest do
     end
 
     skills =
-      {Skills, dirs: [@look_up], operators: %{"needs-lookup" => [run: run, cuts: %{"lookup" => 0.8}, by: "stub"]}}
+      {Skills, dirs: [@look_up], implementations: %{"needs-lookup" => [run: run, cuts: %{"lookup" => 0.8}, by: "stub"]}}
 
     rules = [%{"when" => %{"all" => []}, "action" => "later", "confidence" => 1}]
     {:ok, loop} = Cascode.new(ledger_path: path, tiers: [skills, {Cascode.Tier.RuleMatch, rules: rules}])
@@ -112,7 +113,7 @@ defmodule Cascode.OperatorTest do
     {d, loop} = Cascode.decide(loop, say.("Which port has the gateway?"))
     assert %{"action" => "lookup", "by" => %{"asked" => [%{"by" => "stub", "said" => "lookup"}]}} = d
 
-    # not sure: a later tier decides, and what the operator said lies beside its answer
+    # not sure: a later tier decides, and what the decision said lies beside its answer
     {d, loop} = Cascode.decide(loop, say.("Write me a poem"))
     assert %{"action" => "later", "tier" => "rule_match"} = d
     assert [%{"tier" => "skills", "asked" => [%{"said" => nil, "scores" => %{"lookup" => 0.5}}]}, _] = d["tried"]
@@ -120,7 +121,7 @@ defmodule Cascode.OperatorTest do
     assert List.last(Cascode.Ledger.read(path))["entry"]["tried"] == d["tried"]
   end
 
-  test "a skill ships examples for its operators, and one that does not fit is refused", %{tmp_dir: tmp} do
+  test "a skill ships examples for its decisions, and one that does not fit is refused", %{tmp_dir: tmp} do
     {:ok, skill} = Skill.load(@look_up)
 
     assert [%{"input" => %{"text" => _}, "output" => "lookup", "source" => "written"} | _] =
@@ -145,7 +146,7 @@ defmodule Cascode.OperatorTest do
     assert Skill.examples(skill, "needs-lookup") == []
   end
 
-  test "a skill whose operator nothing fills, or whose tree and contract disagree, does not run", %{tmp_dir: tmp} do
+  test "a skill whose decision nothing fills, or whose tree and contract disagree, does not run", %{tmp_dir: tmp} do
     log =
       capture_log(fn ->
         assert {:ok, %{skills: none}} = Skills.init([dirs: [@look_up]], [])
@@ -156,13 +157,13 @@ defmodule Cascode.OperatorTest do
 
     dir = Path.join(tmp, "look-up")
     File.cp_r!(@look_up, dir)
-    file = Path.join(dir, "system1/operators.json")
+    file = Path.join(dir, "system1/decisions.json")
     text = File.read!(file)
     File.write!(file, String.replace(text, ~s("answer"]), ~s("reply"])))
     assert {:error, e} = Skill.load(dir)
     assert e =~ ~s(branches on ["answer"])
     File.rm!(file)
     assert {:error, e} = Skill.load(dir)
-    assert e =~ "operators.json does not hold"
+    assert e =~ "decisions.json does not hold"
   end
 end

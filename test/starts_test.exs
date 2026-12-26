@@ -15,11 +15,11 @@ defmodule Cascode.StartsTest do
     %{path: Path.join(tmp, "ledger.jsonl"), files: Path.join(tmp, "files")}
   end
 
-  # the look-up skill, whose operator says "lookup" of what asks for the code, before System 2 with a reader
+  # the look-up skill, whose decision says "lookup" of what asks for the code, before System 2 with a reader
   defp tiers(ctx, replies, starts, opts) do
     {gateway, requests} = StubGateway.start(replies, ctx.backend)
     says = fn %{"text" => t} -> if t =~ "code", do: {:ok, "lookup"}, else: :not_sure end
-    skills = [dirs: ["test/fixtures/skills/look-up"], operators: %{"needs-lookup" => [run: says]}, starts: starts]
+    skills = [dirs: ["test/fixtures/skills/look-up"], implementations: %{"needs-lookup" => [run: says]}, starts: starts]
     reader = [description: "reads files", prompt: "You read.", workspace: ctx.files, tools: ["read"]]
     {own, opts} = Keyword.pop(opts, :reader, [])
     base = [gateway: gateway, model: "m", local: ["m"], backend: {ctx.backend, []}, tools: ["delegate", "file_gap"]]

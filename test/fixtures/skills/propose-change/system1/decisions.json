@@ -1,0 +1,4 @@
+{"belongs-here": {"question": "Is the cause of this problem in this repository?",
+                  "input": ["repository", "problem"],
+                  "allowedAnswers": ["here", "elsewhere"],
+                  "right_when": "the change that ended the problem was merged in this repository, or in another"}}

@@ -1,22 +1,22 @@
-defmodule Cascode.Operator.Linear do
+defmodule Cascode.Decision.Linear do
   @moduledoc """
-  A filler for an operator (`Cascode.Operator`) made from labelled examples when the loop starts: logistic regression on a
+  An implementation for a decision (`Cascode.Decision`) made from labelled examples when the loop starts: logistic regression on a
   text embedding. There are no weights to ship or keep; the examples are the model.
 
-      embed = Cascode.Operator.Linear.embedder("http://127.0.0.1:8094/v1")
+      embed = Cascode.Decision.Linear.embedder("http://127.0.0.1:8094/v1")
       {:ok, skill} = Cascode.Skill.load("skills/look-up")
-      {:ok, filler} = Cascode.Operator.Linear.fit(Cascode.Skill.examples(skill, "needs-lookup"), embed: embed)
-      {Cascode.Tier.Skills, dirs: ["skills/look-up"], operators: %{"needs-lookup" => filler}}
+      {:ok, implementation} = Cascode.Decision.Linear.fit(Cascode.Skill.examples(skill, "needs-lookup"), embed: embed)
+      {Cascode.Tier.Skills, dirs: ["skills/look-up"], implementations: %{"needs-lookup" => implementation}}
 
   Each output has a score of its own, from 0 to 1. The cuts are fitted on the examples too, each scored by a model that was
-  not given it (`:folds`), so an output with too few examples gets none and is never said (`Cascode.Operator.cuts/2`).
+  not given it (`:folds`), so an output with too few examples gets none and is never said (`Cascode.Decision.cuts/2`).
   They hold for inputs like the examples; whether it may take over is measured on other cases, by the judge.
   """
 
-  alias Cascode.{HTTP, JSON, Operator}
+  alias Cascode.{HTTP, JSON, Decision}
 
   @doc """
-  The filler, or why there is none. Options: `:embed` (required), a function from a text to `{:ok, vector}` or
+  The implementation, or why there is none. Options: `:embed` (required), a function from a text to `{:ok, vector}` or
   `{:error, reason}`; `:strength` (10.0), how closely it follows the examples; `:folds` (5); `:target` (0.9), of the cuts.
   """
   @spec fit([map], keyword) :: {:ok, keyword} | {:error, term}
@@ -51,7 +51,7 @@ defmodule Cascode.Operator.Linear do
         with {:ok, v} <- vector(input, embed), do: {:ok, scores(v, weights)}
       end
 
-      {:ok, [run: run, cuts: Operator.cuts(unseen, Keyword.take(opts, [:target])), by: "linear-#{id}"]}
+      {:ok, [run: run, cuts: Decision.cuts(unseen, Keyword.take(opts, [:target])), by: "linear-#{id}"]}
     end
   end
 

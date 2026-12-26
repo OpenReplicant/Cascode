@@ -128,7 +128,7 @@ defmodule CascodeWeb.EnvironmentLive do
         {:noreply, socket |> assign(tried: send_it(server, event)) |> look()}
 
       event ->
-        # an operator or an embedder may take its time
+        # a decision or an embedder may take its time
         {:noreply, socket |> assign(tried: :asking) |> start_async(:preview, fn -> Session.preview(server, event) end)}
     end
   end

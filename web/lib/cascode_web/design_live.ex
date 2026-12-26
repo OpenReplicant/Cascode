@@ -765,14 +765,14 @@ defmodule CascodeWeb.DesignLive do
   defp editor(%{kind: :ask} = assigns) do
     assigns =
       assign(assigns,
-        contract: get_in(assigns.draft, ["skills", skill_of(assigns.id), "operators", assigns.value["ask"]])
+        contract: get_in(assigns.draft, ["skills", skill_of(assigns.id), "decisions", assigns.value["ask"]])
       )
 
     ~H"""
-    <h2>A question for an operator</h2>
+    <h2>A decision</h2>
     <p>{(@contract && @contract["question"]) || @value["ask"]}</p>
     <p class="note">
-      It answers {Enum.join((@contract && @contract["output"]) || Map.keys(@value["then"]), " or ")}. When it is not sure, it goes on as for no.
+      It says {Enum.join((@contract && @contract["allowedAnswers"]) || Map.keys(@value["then"]), " or ")}. When it is not sure, it goes on as for no.
     </p>
     <p class="buttons">
       <button type="button" phx-click="ask first" phx-value-at={@id}>Ask something before it</button>

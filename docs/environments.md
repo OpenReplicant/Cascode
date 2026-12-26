@@ -219,7 +219,7 @@ is another version.
 
 ### What stays in Elixir
 
-Functions cannot be in a file, so the program gives them and the file names them: `:tools`, `:models`, `:embed`, `:operators`
+Functions cannot be in a file, so the program gives them and the file names them: `:tools`, `:models`, `:embed`, `:implementations`
 and `:hooks` of `Cascode.Environment`. A tool that the agent is to have also needs `description`, `parameters` and `for`.
 
 ```elixir
@@ -247,7 +247,7 @@ skill. From a question, yes goes to the right and no goes down. The numbers say 
   no files, no memory, nothing that reaches out, and it cannot name the variable of a key that is not named already. It is the environment's own model, or the
   one of the option `designer:`.
 - **Either makes a draft.** The page says what is different, what is wrong, and which of the last events would go otherwise. Pick an event to
-  see its way. Where that depends on an embedder or an operator that was not asked at the time, it says so.
+  see its way. Where that depends on an embedder or a decision that was not asked at the time, it says so.
 - **Save it**, and it is written to the environment's file and its skills' folders, noted in the ledger, and the environment starts again with it. If it
   does not start, all is put back. What changes what it may sense, do or reach is marked, and asks for one more tick. Saving a skill says that you
   reviewed it: its manifest is written anew.
@@ -275,7 +275,7 @@ time the session is started, so that a design that was saved is what runs.
   through. Pick a part, on the map or from the buttons beside it, to see what it is and to set it. Below are the events as they come, with
   what each level said.
 - **Try an event** is a form made from the fields of a type. "What would happen?" says which level would answer and what
-  would be done; it writes nothing and does nothing. It does not ask the model. It does ask a skill's operators and an embedder, if there are any.
+  would be done; it writes nothing and does nothing. It does not ask the model. It does ask a skill's decisions and an embedder, if there are any.
 - **Settings** that change while it runs: each source on or off, its limit and age; the rules; the agent's prompt, thinking and caps, and
   those of each helper, which can be turned off; and what cuts in on the model. They
   are in the ledger and hold after a restart. "Back to the description" takes them back.

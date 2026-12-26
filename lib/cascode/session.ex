@@ -301,7 +301,7 @@ defmodule Cascode.Session do
   def entry(session, seq), do: GenServer.call(session, {:entry, seq})
 
   @doc """
-  The loop it runs, for what the calling process does beside it on the same ledger, such as `Cascode.Operator.Check.run/2`,
+  The loop it runs, for what the calling process does beside it on the same ledger, such as `Cascode.Decision.Check.run/2`,
   which would hold up the session here. It holds the loop's keys.
   """
   def loop(session), do: GenServer.call(session, :loop)

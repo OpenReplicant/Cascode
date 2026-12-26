@@ -6,14 +6,14 @@ defmodule Cascode.FastPath do
       %{"tree" => %{"if" => condition, "then" => node, "else" => node}}
 
   A tree's node is another `if`, an answer (`%{"action" => a, "confidence" => c}`, confidence 1.0 unless given),
-  `%{"abstain" => true}`, or a question for an operator (`Cascode.Operator`), whose `else` is taken when it is not sure:
+  `%{"abstain" => true}`, or a question for a decision (`Cascode.Decision`), whose `else` is taken when it is not sure:
 
       %{"ask" => "needs-lookup", "then" => %{"lookup" => node, "answer" => node}, "else" => node}
 
   Rules abstain when none holds. Conditions are `Cascode.Condition`'s.
 
   A fast-path asks nobody itself. Where a tree comes to a question, deciding stops at `{:ask, name, next}`, and `next`,
-  given what the operator said (`nil`: not sure), goes on. `finish/2` does that to the end. So only the questions on the
+  given what the decision said (`nil`: not sure), goes on. `finish/2` does that to the end. So only the questions on the
   way are asked, and data with no question in it decides at once.
 
   `interpret/2` walks the data and is the reference. `compile/1` turns the same data into one module, whose clauses
@@ -56,7 +56,7 @@ defmodule Cascode.FastPath do
   defp check_node!(%{"ask" => name, "then" => arms, "else" => no} = n)
        when map_size(n) == 3 and is_binary(name) and is_map(arms) and map_size(arms) > 0 do
     for {value, node} <- arms do
-      is_binary(value) || raise ArgumentError, "what an operator says is a string: #{inspect(value)}"
+      is_binary(value) || raise ArgumentError, "what a decision says is a string: #{inspect(value)}"
       check_node!(node)
     end
 
@@ -115,7 +115,7 @@ defmodule Cascode.FastPath do
   @spec decide(t, map) :: step
   def decide(%__MODULE__{module: module, regexes: regexes}, input), do: module.decide(input, regexes)
 
-  @doc "Goes on from `step` to an answer; `ask`, given an operator's name, returns what it says and its record. The records come too."
+  @doc "Goes on from `step` to an answer; `ask`, given a decision's name, returns what it says and its record. The records come too."
   @spec finish(step, (String.t() -> {String.t() | nil, map})) :: {answer, [map]}
   def finish(step, ask), do: finish(step, ask, [])
 

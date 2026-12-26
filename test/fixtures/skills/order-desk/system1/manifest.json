@@ -1,5 +1,5 @@
 {
-  "spec": "0.1",
+  "spec": "0.2",
   "skill_md_sha256": "4b5c71a7a05fa62db5e23cf3245b9b25468683f790d872ecfe7cf7541fb862eb",
   "files": {
     "evals/cases.jsonl": {"derived_from":"4b5c71a7a05fa62db5e23cf3245b9b25468683f790d872ecfe7cf7541fb862eb","sha256":"4c1220767917b54c0fa6f82c7fc89bb02cb20ae8b62c52b31ebcaf06b6e527db"},

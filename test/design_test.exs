@@ -43,7 +43,14 @@ defmodule Cascode.Environment.DesignTest do
       "else" => %{"abstain" => true}
     }
   }
-  @operators %{"is-old" => %{"question" => "Is it old?", "input" => ["data.used"], "output" => ["yes", "no"]}}
+  @decisions %{
+    "is-old" => %{
+      "question" => "Is it old?",
+      "input" => ["data.used"],
+      "allowedAnswers" => ["yes", "no"],
+      "right_when" => "?"
+    }
+  }
 
   setup ctx do
     name = "d#{System.unique_integer([:positive])}"
@@ -56,7 +63,9 @@ defmodule Cascode.Environment.DesignTest do
       from: file,
       ledger: Path.join(ctx.tmp_dir, "#{name}.jsonl"),
       tools: [%{name: "tell", run: fn _ -> send(test, :told) && {:ok, "told"} end}],
-      operators: %{"is-old" => [run: fn %{"data.used" => used} -> {:ok, if(used > 0.6, do: "yes", else: "no")} end]},
+      implementations: %{
+        "is-old" => [run: fn %{"data.used" => used} -> {:ok, if(used > 0.6, do: "yes", else: "no")} end]
+      },
       design: true
     ]
 
@@ -67,7 +76,7 @@ defmodule Cascode.Environment.DesignTest do
     File.mkdir_p!(Path.join(dir, "system1"))
     File.write!(Path.join(dir, "SKILL.md"), Skill.words(Path.basename(dir), "What to do with a tape."))
 
-    for {file, what} <- [triggers: @triggers, fast_path: %{"tree" => @tree}, operators: @operators],
+    for {file, what} <- [triggers: @triggers, fast_path: %{"tree" => @tree}, decisions: @decisions],
         do: File.write!(Path.join(dir, "system1/#{file}.json"), JSON.encode!(what))
 
     Skill.pin(dir)
@@ -97,7 +106,7 @@ defmodule Cascode.Environment.DesignTest do
              "about" => "What to do with a tape.",
              "triggers" => @triggers,
              "fast_path" => %{"tree" => @tree},
-             "operators" => @operators
+             "decisions" => @decisions
            }
 
     assert Design.wrong(ctx.session, design) == []
@@ -137,7 +146,7 @@ defmodule Cascode.Environment.DesignTest do
 
     tree = "/skills/tapes/fast_path/tree"
 
-    # what an operator would say is not known from a design
+    # what a decision would say is not known from a design
     assert Design.trace(design, input(%{"used" => 0.55, "kind" => "tape"})) == %{
              path: [
                "/environment/levels/0",
@@ -216,7 +225,7 @@ defmodule Cascode.Environment.DesignTest do
           {"replace", "/skills/tapes/fast_path/tree/then/action", "burn", "skills.tapes: there is no action \"burn\""},
           {"replace", "/skills/tapes/triggers", %{"on" => 1}, "skills.tapes: "},
           {"replace", "/skills/tapes/about", "else", "skills.tapes.about: this is in the skill's SKILL.md"},
-          {"remove", "/skills/tapes/operators", nil, "the tree asks is-old"},
+          {"remove", "/skills/tapes/decisions", nil, "the tree asks is-old"},
           {"add", "/skills/new", %{"triggers" => @triggers, "fast_path" => %{"rules" => []}}, "skills.new.about: "},
           {"add", "/skills/New One", %{"about" => "x"}, "a name is small letters"},
           {"add", "/skills/new", 1, "skills.new: a JSON object"},
@@ -230,10 +239,10 @@ defmodule Cascode.Environment.DesignTest do
       "about" => "x",
       "triggers" => @triggers,
       "fast_path" => %{"tree" => %{@tree["else"] | "ask" => "is-new"}},
-      "operators" => %{"is-new" => @operators["is-old"]}
+      "decisions" => %{"is-new" => @decisions["is-old"]}
     }
 
-    assert ["skills.new: nothing fills the operator is-new" <> _] =
+    assert ["skills.new: nothing fills the decision is-new" <> _] =
              Design.wrong(ctx.session, patch!(design, "add", "/skills/new", tree))
 
     none = patch!(design, "remove", "/skills/tapes")
@@ -339,9 +348,9 @@ defmodule Cascode.Environment.DesignTest do
   end
 
   test "one that does not start again is put back as it was", ctx do
-    # what fills this operator says something that its contract does not have, which is found as it starts
-    operators = Map.put(ctx.opts[:operators], "is-odd", run: fn _ -> :not_sure end, cuts: %{"maybe" => 0.5})
-    begin(ctx, operators: operators)
+    # what fills this decision says something that its contract does not have, which is found as it starts
+    implementations = Map.put(ctx.opts[:implementations], "is-odd", run: fn _ -> :not_sure end, cuts: %{"maybe" => 0.5})
+    begin(ctx, implementations: implementations)
     {:ok, design} = Design.open(ctx.session)
     text = File.read!(ctx.path)
 
@@ -349,7 +358,7 @@ defmodule Cascode.Environment.DesignTest do
       "about" => "x",
       "triggers" => %{"on" => %{"field" => "data.kind", "in" => ["drum"]}},
       "fast_path" => %{"tree" => %{@tree["else"] | "ask" => "is-odd"}},
-      "operators" => %{"is-odd" => @operators["is-old"]}
+      "decisions" => %{"is-odd" => @decisions["is-old"]}
     }
 
     draft = patch!(design, "add", "/skills/drums", drums)

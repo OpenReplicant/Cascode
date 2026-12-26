@@ -1,57 +1,58 @@
-# The words of the System 1 skill standard (draft, 2026-12-24)
+# The words of the System 1 skill standard
 
-For version 0.2 of [skill-standard.md](skill-standard.md). Each word is taken from a published standard, or marked as ours.
+For [skill-standard.md](skill-standard.md), version 0.2 (2026-12-25; drafted a day earlier). Each word is taken from a published standard, or marked as ours.
 
-**What is implemented: version 0.1 only, under its own names.** Nothing here has been renamed or added in the code. The
-"Now called" column also has names from trial conversions of skills (such as `do`, `gives`, `limit`, `on_fail`) that
-[Cascode](../README.md) does not read.
+**What is implemented** is in the column "In 0.2", by the name it has in the files; [Cascode](../README.md) reads nothing else.
 
 **A System 1 skill is a graph of steps.** A large model drafts it from SKILL.md, a person approves it, a program runs it, and each question in it is answered by
 the cheapest thing that has been shown to answer it well.
 
 How it was chosen: a word is here only if one of four real skills needs it. Three were converted on 2026-12-22 (`recall`, `upstream`, `research`: 73 steps). The
-fourth is Morphogen's question flow (`morphogen/constrained.py`), by which a small model improves a program. The names were checked in the standards' own files.
+fourth is Morphogen's question flow (`morphogen/constrained.py`), by which a small model improves a program. The names were checked in the standards' own files. A fifth, `propose-change`, made from `upstream`, is the example that version 0.2 was built on.
 
 ## The flow: BPMN 2.0
 
-| Word | For | Now called | Needed by |
+| Word | For | In 0.2 | Needed by |
 | --- | --- | --- | --- |
 | `startEvent`, conditional | when the skill applies | `triggers.json` | all |
-| `serviceTask` | something is done: a tool, a command | `do` | all |
-| `userTask` | a person answers or approves | `do` | research |
-| `businessRuleTask` | a question is answered | `ask`, `decide` | all |
-| `exclusiveGateway`, `conditionExpression` | the next step depends on an answer | `if`, `next` | all |
-| `dataObject` | an answer or a result that later steps take | `gives`, `takes` | all |
-| `callActivity` | another skill is used | missing | research |
-| `multiInstanceLoopCharacteristics` | for each | missing | research |
-| `standardLoopCharacteristics`, `loopMaximum` | again, at most so many times | `limit` | question flow |
-| `messageEventDefinition` | wait for something outside, such as a merge | missing | upstream |
-| `timerEventDefinition` | the time is over | missing | question flow |
-| `errorEventDefinition` | a step failed | `on_fail` | all |
-| `escalationEventDefinition` | the tries are used up, or nobody is sure: ask someone stronger | `abstain`, `llm` | all |
-| `implementation` | what carries a step out | `filler` | all |
+| `serviceTask` | something is done: a tool, a command | `serviceTask` | all |
+| `userTask` | a person approves | `userTask`, yes or no only | research |
+| `businessRuleTask` | a question is answered | `businessRuleTask`; `ask` in a tree | all |
+| `exclusiveGateway`, `conditionExpression` | the next step depends on an answer | `next` by answer; `if` in a tree | all |
+| `dataObject` | an answer or a result that later steps take | `output`, `input` | all |
+| `callActivity` | another skill is used | not built | research |
+| `multiInstanceLoopCharacteristics` | for each | not built | research |
+| `standardLoopCharacteristics`, `loopMaximum` | again, at most so many times | `loopMaximum`, `used_up` | question flow |
+| `messageEventDefinition` | wait for something outside, such as a merge | not built | upstream |
+| `timerEventDefinition` | the time is over | not built | question flow |
+| `errorEventDefinition` | a step failed | `error` | all |
+| `escalationEventDefinition` | the tries are used up, or nobody is sure: ask someone stronger | `escalationEvent`, `not_sure`; `abstain` in a tree | all |
+| `endEvent` | the work is done | `endEvent` | all |
+| `implementation` | what carries a step out | the deployment's `:implementations` and `:tools` | all |
 
 ## The questions: DMN 1.3
 
-| Word | For | Now called | Needed by |
+| Word | For | In 0.2 | Needed by |
 | --- | --- | --- | --- |
-| `decision` | one question with a fixed list of answers | operator | all |
-| `question`, `allowedAnswers` | its words, and what may be said | `question`, `output` | all |
+| `decision` | one question with a fixed list of answers | an entry of `decisions.json` | all |
+| `question`, `allowedAnswers` | its words, and what may be said | the same | all |
 | `informationRequirement` | what it is given | `input` | all |
 | `decisionTable`, hit policy `FIRST` | plain conditions, where the first that holds answers | `rules` | upstream, research, question flow |
 
 ## Who answered, and how well
 
-| Word | From | For | Now called |
+| Word | From | For | In 0.2 |
 | --- | --- | --- | --- |
 | `wasDerivedFrom` | PROV-O | which SKILL.md a file was made from | `derived_from` |
 | `wasAssociatedWith`; `Person`, `SoftwareAgent` | PROV-O | who gave an answer or a label | `by`, `source` |
-| `Dataset`, `Model` | ML Schema | the labelled examples, and what was made from them | `data/`, a filler |
+| `Dataset`, `Model` | ML Schema | the labelled examples, and what was made from them | `data/`, an implementation |
 | `ModelEvaluation`, `EvaluationMeasure` | ML Schema | what was measured, and in what | the calibration |
 | `type`, `enum`, `required` | JSON Schema | the shape of what goes in and out | field names only |
 | abstain, defer, policy distillation | reinforcement learning ([glossary.md](https://github.com/OpenReplicant/Cascode/blob/archive/python-1/s1-specs/glossary.md)) | not answering; passing it up; a cheaper answer learned from a dearer one | the same |
 
 ## Ours
+
+All but `stale` are names in the files of 0.2: not sure is `not_sure`.
 
 | Word | Why no standard has it |
 | --- | --- |
@@ -73,15 +74,16 @@ These are rules, and each needs a test that any program which runs such skills m
 6. **Private input** reaches only what may see it.
 7. **Without System 1** the skill still works: SKILL.md is the source.
 
-Rules 1, 2, 4 and 7 are in version 0.1, and rule 6 only for the checks in use. Rule 3 is Morphogen's part, and rule 5 is new.
+Rules 1, 2, 4 and 7 are in version 0.2, and rule 6 only for the checks in use. Of rule 5 the first half is: a process does not load unless a person's yes,
+given to all that the step takes, comes right before what cannot be undone, whatever decided before it. Rule 3 is Morphogen's part.
 
 ## Left out, as none of the four needs it
 
-Parallel gateways, compensation, signals, lanes and pools, choreography; DMN's other hit policies, its expression language FEEL (ours are the conditions of version 0.1) and
+Parallel gateways, compensation, signals, lanes and pools, choreography; DMN's other hit policies, its expression language FEEL (ours are the conditions of `triggers.json`) and
 its `decisionMaker`, which means a role in an organisation; ML Schema's experiments and hyperparameters; a new ontology. The files stay JSON: these are words, and not BPMN's XML.
 
 ## To decide
 
-- **Two renames:** operator becomes `decision`, and filler becomes `implementation`.
 - **Who approves the draft of a graph** when a skill comes from somebody else: its author, or whoever installs it?
-- **What to build first.** The question flow runs often and its results are measured, so its questions get labels by themselves. The three others run too rarely for that.
+- **What runs a process.** A program calls `Cascode.Process.run/3`; no level of the loop does.
+- **What to build next.** The question flow runs often and its results are measured, so its questions get labels by themselves. The three others run too rarely for that.
