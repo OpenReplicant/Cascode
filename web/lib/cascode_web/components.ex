@@ -17,7 +17,9 @@ defmodule CascodeWeb.Components do
     <header>
       <h1 :if={!@inside}>{@title}</h1>
       <nav :if={!@inside} aria-label="Pages">
-        <.link :if={@environments} navigate={@environments}>All environments</.link>
+        <.link :if={@environments} navigate={@environments}>{if Application.get_env(:cascode_web, :today),
+          do: "Today",
+          else: "All environments"}</.link>
         <.link :if={@chat} navigate={@chat} aria-current={@current == :chat && "page"}>Chat</.link>
         <.link :if={@environment} navigate={@environment} aria-current={@current == :environment && "page"}>Environment</.link>
         <.link :if={@environment} navigate={@environment <> "/design"} aria-current={@current == :design && "page"}>Design</.link>

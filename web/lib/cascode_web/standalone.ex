@@ -65,7 +65,7 @@ defmodule CascodeWeb.Standalone do
     end
   end
 
-  # without a session of its own, the first page is the list of the environments; with one that is an environment, its chat there, which has
+  # without a session of its own, or with the page Today, the first page is the list of the environments; with one that is an environment, its chat there, which has
   # the links to the other pages of it
   defp first_page(%{path_info: ["environments" | _]} = conn, _), do: conn
   defp first_page(%{path_info: ["assets" | _]} = conn, _), do: conn
@@ -74,7 +74,10 @@ defmodule CascodeWeb.Standalone do
     session = Application.fetch_env!(:cascode_web, :session)
     own = session && List.keyfind(Application.get_env(:cascode_web, :environments, []), session, 1)
 
+    today = Application.get_env(:cascode_web, :today) != nil
+
     case {session, own, conn.path_info} do
+      {_, _, []} when today -> conn |> Phoenix.Controller.redirect(to: "/environments") |> halt()
       {nil, _, _} -> conn |> Phoenix.Controller.redirect(to: "/environments") |> halt()
       {_, {name, _}, []} -> conn |> Phoenix.Controller.redirect(to: "/environments/#{name}/chat") |> halt()
       _ -> conn

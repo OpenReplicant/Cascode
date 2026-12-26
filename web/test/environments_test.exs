@@ -547,4 +547,51 @@ defmodule CascodeWeb.EnvironmentsTest do
     assert {:ok, env} = Cascode.Environment.load(from: "examples/environments/project-manager.json")
     assert Enum.sort(Map.keys(env.senses)) == ~w(morning person projects)
   end
+
+  test "the page Today: what waits elsewhere, what cannot be asked, and what an environment said by itself", %{
+    watch: watch
+  } do
+    :ok = stop_supervised(CascodeWeb)
+
+    lists = [
+      {"Graph",
+       fn ->
+         {:ok,
+          [%{text: "add <a> to-do", url: "http://127.0.0.1:1/"}, %{text: "odd", url: "javascript:alert(1)", at: "no"}]}
+       end},
+      {"Lab", fn -> raise "a secret" end}
+    ]
+
+    start_supervised!({CascodeWeb, environments: ["desk", "watch"], today: lists, password: @password, port: 0})
+    assert redirected_to(get(auth(), "/")) == "/environments"
+    {:ok, _} = Session.event(watch, %{"type" => "disk", "source" => "monitor", "data" => %{"used" => 0.95}})
+
+    view = open("/environments")
+    render_async(view, 2_000)
+    html = render(view)
+    assert html =~ "Waiting for your yes" and html =~ "wants to do clean"
+    assert html =~ "add &lt;a&gt; to-do" and html =~ ~s(href="http://127.0.0.1:1/")
+    refute html =~ "javascript:"
+    assert html =~ "Lab could not be asked"
+    refute html =~ "a secret"
+    assert render(open("/environments/desk/chat")) =~ ">Today<"
+  end
+
+  test "Today says so when nothing waits, and takes only lists it can ask" do
+    :ok = stop_supervised(CascodeWeb)
+
+    start_supervised!(
+      {CascodeWeb,
+       environments: ["desk"],
+       today: [{"Parts", fn -> {:ok, [%{text: "the graph is down", wrong: true}]} end}],
+       password: @password,
+       port: 0}
+    )
+
+    view = open("/environments")
+    render_async(view, 2_000)
+    assert view |> element("#for-you") |> render() =~ "Nothing."
+    assert view |> element("#went-wrong") |> render() =~ "the graph is down"
+    assert_raise ArgumentError, fn -> CascodeWeb.init(environments: ["desk"], today: ["x"], password: @password) end
+  end
 end

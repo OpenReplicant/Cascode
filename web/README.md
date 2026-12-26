@@ -42,6 +42,8 @@ in the same way gives the list of the environments at `/environments`, and for e
 a form to try one, what it senses and does, its settings), `/environments/NAME/design` (the whole cascade, to change), `/environments/NAME/chat` when a person is in it,
 `/environments/NAME/decisions` and `/environments/NAME/runs/:run`. A name stands for the session that `Cascode.Environment` starts;
 write `{name, session}` for one that has another. Whoever may open these pages may send events, say yes to an action and change the settings.
+Run alone (`CascodeWeb`), the option `today: [{"Graph", fn -> {:ok, [%{text: "...", url: "..."}]} end}]` makes this list the page Today: first what waits for
+your yes, in the environments and in those lists, what went wrong in the last day, and what each environment last said by itself.
 [docs/environments.md](../docs/environments.md) says how an environment is described.
 
 ## A map in your own page
