@@ -1,0 +1,2 @@
+{"on": {"field": "env", "in": ["repositories"]},
+ "when": {"field": "problem", "exists": true}}

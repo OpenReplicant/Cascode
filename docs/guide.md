@@ -21,15 +21,19 @@ ExactCache and NearestCase (`scripts/replay/record_python_ledger.py`, at the tag
 
 ## Skills
 
-**Skills** follow the [skill standard v0.1](../s1-specs/skill-standard.md): an Agent Skill plus an optional `system1/`
+**Skills** follow the [skill standard v0.2](../s1-specs/skill-standard.md): an Agent Skill plus an optional `system1/`
 folder with its triggers, a rule or tree fast-path and the hashes of both. The skills tier compiles them to match
 clauses when the loop opens, and leaves out a skill whose files have changed since they were reviewed. A tree may also ask
-an operator (`Cascode.Operator`): a bounded question that a rule, a classifier or a model answers, or is not sure of:
+a decision (`Cascode.Decision`): a bounded question that a rule, a classifier or a model answers, or is not sure of:
 
 ```elixir
 {:ok, loop} = Cascode.new(ledger_path: "var/ledger.jsonl",
                           tiers: [{Cascode.Tier.ExactCache, []}, {Cascode.Tier.Skills, dirs: ["path/to/order-desk"]}])
 ```
+
+A skill that is more than one answer can be a flow of steps, `system1/process.json`: tools, decisions, texts that a model writes, a person's yes, and what
+follows when a step fails or nobody is sure. `Cascode.Process.run/3` runs it with the tools and the implementations that it is given, and what it cannot do it hands
+over with all that was done so far ([the standard](../s1-specs/skill-standard.md#processjson)). No level of the loop does that by itself yet.
 
 An action can also be work: with `starts: %{"lookup" => "reader"}` that answer does not end the decision, but has System 2
 start its sub-agent `reader` with the message as the brief, before the model's first turn. The model goes on from the
@@ -37,18 +41,18 @@ report (or, with `{"reader", :answer}`, the report is the answer), and keeps eve
 time and takes nothing away. It is the call the model would have made: the same hooks, caps, privacy and ledger entries,
 under whichever backend.
 
-A classifier's cuts were set on examples, and inputs change. With `check` a set share of what an operator says is judged again
-later, by a second operator, a language model or a person, and an output that no longer agrees often enough is not said
-any more, so the levels after it take over until someone sets it right (`Cascode.Operator.Check`, and the standard's
-[section on it](../s1-specs/skill-standard.md#checking-an-operator-in-use)):
+A classifier's cuts were set on examples, and inputs change. With `check` a set share of what a decision says is judged again
+later, by a second implementation, a language model or a person, and an output that no longer agrees often enough is not said
+any more, so the levels after it take over until someone sets it right (`Cascode.Decision.Check`, and the standard's
+[section on it](../s1-specs/skill-standard.md#checking-a-decision-in-use)):
 
 ```elixir
 check = [share: 0.1, target: 0.9, judge: [run: {MyLLM, :ask, []}, by: "qwen-27b", for: [:private, :open]]]
-{Cascode.Tier.Skills, dirs: ["skills/look-up"], operators: %{"needs-lookup" => filler ++ [check: check]}}
+{Cascode.Tier.Skills, dirs: ["skills/look-up"], implementations: %{"needs-lookup" => implementation ++ [check: check]}}
 
-%{judged: 12, stopped: []} = Cascode.Operator.Check.run(loop)      # now and then, beside the loop
-[%{"decision" => 41, "input" => _} | _] = Cascode.Operator.Check.waiting(loop)     # what waits for a person's word
-:ok = Cascode.Operator.Check.resume(loop, "needs-lookup", "lookup", "person")      # after a stop
+%{judged: 12, stopped: []} = Cascode.Decision.Check.run(loop)      # now and then, beside the loop
+[%{"decision" => 41, "input" => _} | _] = Cascode.Decision.Check.waiting(loop)     # what waits for a person's word
+:ok = Cascode.Decision.Check.resume(loop, "needs-lookup", "lookup", "person")      # after a stop
 ```
 
 `priv/skills/` holds System 2's starter skills (`brief`, `recall`, `note`, `plan-then-check`, `report`,
@@ -88,6 +92,17 @@ unchanged, so the model server's prompt cache is reused, and shortens old tool r
 recorded as a `candidate`, from which no tier learns until `Cascode.teach/4` is called. The options are in
 `Cascode.Tier.System2`; the decision's `by` says what it took (steps, tokens, cost and time, sub-agents included) or, when
 it abstained, why; and the tests run it all against a scripted agent and a scripted model.
+
+**How much it thinks** can differ by step. A request's `reasoning_effort` is for the whole conversation: Qwen4's template, for one, says it at
+the start of the prompt, so a change has the server read everything again. A limit in tokens is outside the prompt:
+
+```elixir
+{Cascode.Tier.System2, think_tokens: [first: 60, tools: 0, last: 200], think_models: ["local-llm"], ...}
+```
+
+`first` is the first call of a run, `tools` each one after it, and `last` the last that `steps` allows; one number is for all of them, and what is not
+named has no limit. Each sub-agent may have its own, also one in place. It is sent only to the models named in `think_models`, as llama.cpp's
+`thinking_budget_tokens`, since another provider may refuse a field it does not know (`Cascode.System2.Think`).
 
 ## Recipes and privacy
 
@@ -132,7 +147,7 @@ remind_open: Cascode.System2.Graphboard.remind(memory ++ [boards: ["talk", "proj
 
 It goes by what is configured: a folder or a memory said to be open is believed (and memory that keeps the conversations
 is not open), so are a provider named in `local` and a backend's `for`; skills and prompts go to whichever model has
-them; and what a person writes in a project conversation counts as open. The judges of `Cascode.Operator.Check`, the
+them; and what a person writes in a project conversation counts as open. The judges of `Cascode.Decision.Check`, the
 embedder of the nearest case and what a memory service calls by itself are not under it.
 
 ## Text from strangers

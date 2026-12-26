@@ -86,7 +86,7 @@ defmodule Cascode.SkillTest do
     assert {:ok, %{stale: []}} = Skill.load(dir)
   end
 
-  test "what is not a v0.1 skill does not load", %{dir: dir, tmp_dir: tmp} do
+  test "what is not a v0.2 skill does not load", %{dir: dir, tmp_dir: tmp} do
     s1 = Path.join(dir, "system1")
     assert {:error, e} = Skill.load(tmp)
     assert e =~ "SKILL.md"
@@ -102,7 +102,7 @@ defmodule Cascode.SkillTest do
 
     File.write!(Path.join(s1, "manifest.json"), ~s({"spec": "0-draft"}))
     assert {:error, e} = Skill.load(dir)
-    assert e =~ "0.1"
+    assert e =~ "0.2"
 
     other = Path.join(tmp, "other")
     File.cp_r!(@order_desk, other)

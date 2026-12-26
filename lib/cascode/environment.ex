@@ -25,7 +25,7 @@ defmodule Cascode.Environment do
   - `:models`, `%{name => options}` of `Cascode.Tier.System2`, or a function that returns them, for `"options"` of the level
     `model` or of one of its helpers. What the description says goes over them;
   - `:embed`, `%{name => {module, function, args}}`, for the `"embed"` of the level `nearest`;
-  - `:operators`, what fills the operators of the level `skills` (`Cascode.Tier.Skills`);
+  - `:implementations`, what fills the decisions of the level `skills` (`Cascode.Tier.Skills`);
   - `:design`, `true` when what is written here may be changed from the pages (`Cascode.Environment.Design`), what it may do and reach
     included. Only for a file, which must be writable;
   - `:designer`, options of `Cascode.Tier.System2` for the model that helps with that (`Cascode.Environment.Designer`), or a function that returns
@@ -229,7 +229,7 @@ defmodule Cascode.Environment do
           {Tier.NearestCase, [embed: opts[:embed][l["embed"]]] ++ own}
 
         "skills" ->
-          {Tier.Skills, dirs: l["dirs"], operators: opts[:operators] || %{}}
+          {Tier.Skills, dirs: l["dirs"], implementations: opts[:implementations] || %{}}
 
         "model" ->
           {Tier.System2, model(env, l, opts)}
@@ -277,14 +277,14 @@ defmodule Cascode.Environment do
       sum: text && __MODULE__.Design.sum(text),
       open: opts[:design] == true,
       whole: nil,
-      operators: Map.keys(opts[:operators] || %{}),
+      implementations: Map.keys(opts[:implementations] || %{}),
       check: fn map -> wrong(map, opts, dir) end,
       try: fn -> try_out(opts) end,
       designer: fn -> if is_function(opts[:designer], 0), do: opts[:designer].(), else: opts[:designer] end
     }
   end
 
-  # whether what is in the file now would start, without starting it: what fills an operator is only looked at then
+  # whether what is in the file now would start, without starting it: what fills a decision is only looked at then
   defp try_out(opts) do
     with {:ok, env} <- load(opts),
          {:ok, loop} <- Cascode.new(ledger_path: :memory, tiers: tiers(env, opts)),

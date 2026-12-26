@@ -211,7 +211,7 @@ defmodule CascodeWeb.Cascade do
 
     chain([
       %{
-        ask: box(at, name, about: "a question for an operator", strong: true),
+        ask: box(at, name, about: "a decision", strong: true),
         yes: arms,
         no: tree(n["else"], at <> "/else")
       }

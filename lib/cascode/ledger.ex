@@ -69,7 +69,7 @@ defmodule Cascode.Ledger do
   @spec run_end(t, integer) :: map | nil
   def run_end(%__MODULE__{pid: pid}, run), do: GenServer.call(pid, {:run_end, run}, :infinity)
 
-  @doc "Whether what an operator says is stopped (`Cascode.Operator.Check`): `{operator, by, said}`."
+  @doc "Whether what a decision says is stopped (`Cascode.Decision.Check`): `{name, by, said}`."
   @spec stopped?(t, {String.t(), String.t() | nil, String.t()}) :: boolean
   def stopped?(%__MODULE__{pid: pid}, said), do: GenServer.call(pid, {:stopped?, said}, :infinity)
 
@@ -179,10 +179,10 @@ defmodule Cascode.Ledger do
       %{"kind" => "run_end", "run" => run} ->
         put_in(s.ends[run], line["seq"])
 
-      %{"kind" => "stopped", "operator" => o, "by" => by, "said" => v} ->
+      %{"kind" => "stopped", "name" => o, "by" => by, "said" => v} ->
         update_in(s.stopped, &MapSet.put(&1, {o, by, v}))
 
-      %{"kind" => "resumed", "operator" => o, "by" => by, "said" => v} ->
+      %{"kind" => "resumed", "name" => o, "by" => by, "said" => v} ->
         update_in(s.stopped, &MapSet.delete(&1, {o, by, v}))
 
       _ ->

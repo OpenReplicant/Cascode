@@ -2,8 +2,8 @@ defmodule Cascode.CheckTest do
   use ExUnit.Case, async: true
   import ExUnit.CaptureLog
 
-  alias Cascode.{Ledger, Operator, Session}
-  alias Cascode.Operator.Check
+  alias Cascode.{Ledger, Decision, Session}
+  alias Cascode.Decision.Check
   alias Cascode.Tier.{RuleMatch, Skills}
 
   @moduletag :tmp_dir
@@ -14,18 +14,18 @@ defmodule Cascode.CheckTest do
   defp judged(%{"text" => text}), do: {:ok, text |> String.split() |> List.last()}
   defp sure(_), do: {:ok, %{"lookup" => 0.99, "answer" => 0.01}}
 
-  defp filler(check, more \\ []) do
+  defp implementation(check, more \\ []) do
     judge = Keyword.merge([run: &judged/1, by: "judge", for: [:private, :open]], check[:judge] || [])
     check = Keyword.merge([share: 1], check) |> Keyword.put(:judge, judge)
     Keyword.merge([run: &sure/1, cuts: %{"lookup" => 0.8, "answer" => 0.8}, by: "v1", check: check], more)
   end
 
-  defp opts(tmp, filler) do
-    skills = {Skills, dirs: [@look_up], operators: %{"needs-lookup" => filler}}
+  defp opts(tmp, implementation) do
+    skills = {Skills, dirs: [@look_up], implementations: %{"needs-lookup" => implementation}}
     [ledger_path: Path.join(tmp, "l.jsonl"), tiers: [skills, {RuleMatch, rules: @later}]]
   end
 
-  defp open(tmp, filler), do: tmp |> opts(filler) |> Cascode.new() |> elem(1)
+  defp open(tmp, implementation), do: tmp |> opts(implementation) |> Cascode.new() |> elem(1)
 
   defp say(loop, text, more \\ %{}),
     do: loop |> Cascode.decide(Map.merge(%{"env" => "chat", "text" => text}, more)) |> elem(0)
@@ -39,7 +39,7 @@ defmodule Cascode.CheckTest do
   end
 
   test "a stopped answer starts no sub-agent either", %{tmp_dir: tmp} do
-    own = [dirs: [@look_up], operators: %{"needs-lookup" => filler([])}, starts: %{"lookup" => "reader"}]
+    own = [dirs: [@look_up], implementations: %{"needs-lookup" => implementation([])}, starts: %{"lookup" => "reader"}]
     opts = [ledger_path: Path.join(tmp, "l.jsonl"), tiers: [{Skills, own}, {RuleMatch, rules: @later}]]
     {:ok, loop} = Cascode.new(opts)
     assert %{"tried" => [%{"start" => %{"agent" => "reader"}} | _]} = say(loop, "right is answer")
@@ -54,8 +54,8 @@ defmodule Cascode.CheckTest do
     refute is_map_key(offered, "start")
   end
 
-  test "an operator that goes stale is caught, though its scores stay as high as ever", %{tmp_dir: tmp} do
-    loop = open(tmp, filler(share: 0.5))
+  test "a decision that goes stale is caught, though its scores stay as high as ever", %{tmp_dir: tmp} do
+    loop = open(tmp, implementation(share: 0.5))
 
     say = fn rand, right ->
       say(loop, "right is #{if :rand.uniform_s(rand) |> elem(0) < right, do: "lookup", else: "answer"}")
@@ -121,36 +121,36 @@ defmodule Cascode.CheckTest do
     assert {length(bad), median.(bad)} == {1000, 23}
   end
 
-  test "a restart keeps a stop and the record; another filler starts clean, and a person's word ends it", %{
+  test "a restart keeps a stop and the record; another implementation starts clean, and a person's word ends it", %{
     tmp_dir: tmp
   } do
-    loop = open(tmp, filler([]))
+    loop = open(tmp, implementation([]))
     for _ <- 1..9, do: say(loop, "right is answer")
     assert %{judged: 9, stopped: []} = Check.run(loop)
     Cascode.close(loop)
 
-    loop = open(tmp, filler([]))
+    loop = open(tmp, implementation([]))
     say(loop, "right is answer")
     log = capture_log(fn -> assert %{judged: 1, stopped: [%{"checked" => 10}]} = Check.run(loop) end)
     assert log =~ ~s[needs-lookup (v1) no longer says "lookup": its judge agreed with 0 of 10]
     Cascode.close(loop)
 
     # a stop holds without the check too
-    loop = open(tmp, Keyword.delete(filler([]), :check))
+    loop = open(tmp, Keyword.delete(implementation([]), :check))
     assert %{"action" => "later"} = say(loop, "right is lookup")
     Cascode.close(loop)
 
     # the other output has a record of its own
-    loop = open(tmp, filler([], run: fn _ -> {:ok, "answer"} end))
+    loop = open(tmp, implementation([], run: fn _ -> {:ok, "answer"} end))
     assert %{"action" => "answer"} = say(loop, "right is answer")
     Cascode.close(loop)
 
-    loop = open(tmp, filler([], by: "v2"))
+    loop = open(tmp, implementation([], by: "v2"))
     assert %{"action" => "lookup"} = say(loop, "right is lookup")
     assert {:error, :not_stopped} = Check.resume(loop, "needs-lookup", "lookup", "person")
     Cascode.close(loop)
 
-    loop = open(tmp, filler([]))
+    loop = open(tmp, implementation([]))
     assert :ok = Check.resume(loop, "needs-lookup", "lookup", "person")
     assert [%{"source" => "person", "by" => "v1"}] = entries(loop, "resumed")
     assert %{"action" => "lookup"} = say(loop, "right is answer")
@@ -162,7 +162,7 @@ defmodule Cascode.CheckTest do
   test "a private input reaches only a judge that may see it, and the judge is not told what was said", %{tmp_dir: tmp} do
     me = self()
     run = fn given -> send(me, {:judge, given}) && {:ok, "lookup"} end
-    loop = open(tmp, filler(judge: [run: run, for: [:open]]))
+    loop = open(tmp, implementation(judge: [run: run, for: [:open]]))
     say(loop, "a secret")
     say(loop, "also a secret", %{"private" => true})
     %{"seq" => open} = say(loop, "the weather", %{"private" => false})
@@ -177,11 +177,11 @@ defmodule Cascode.CheckTest do
 
     # by default a judge is taken to be elsewhere
     assert %{for: [:open]} =
-             Operator.new!("q", contract(), run: run, by: "a", check: [share: 1, judge: [run: run, by: "b"]]).check
+             Decision.new!("q", contract(), run: run, by: "a", check: [share: 1, judge: [run: run, by: "b"]]).check
   end
 
   test "a decision that private content came into is private for a judge, whatever its input said", %{tmp_dir: tmp} do
-    loop = open(tmp, filler(judge: [for: [:open]]))
+    loop = open(tmp, implementation(judge: [for: [:open]]))
     say(loop, "right is answer", %{"private" => false})
     [decision] = entries(loop, "decision")
     {:ok, _, _} = Ledger.append(loop.ledger, Map.put(decision, "by", %{"private" => true}))
@@ -191,13 +191,13 @@ defmodule Cascode.CheckTest do
   end
 
   test "what the judge has no word on is asked once and then waits for a person", %{tmp_dir: tmp} do
-    loop = open(tmp, filler(judge: [run: fn _ -> :not_sure end]))
+    loop = open(tmp, implementation(judge: [run: fn _ -> :not_sure end]))
     %{"seq" => seq} = say(loop, "right is answer")
     log = capture_log(fn -> assert %{judged: 0, no_word: 1} = Check.run(loop) end)
     assert log =~ "1 of 1 checks got no word"
     assert %{judged: 0, no_word: 0} = Check.run(loop)
 
-    assert [%{"decision" => ^seq, "operator" => "needs-lookup", "input" => %{"text" => _}} = waits] =
+    assert [%{"decision" => ^seq, "name" => "needs-lookup", "input" => %{"text" => _}} = waits] =
              Check.waiting(loop)
 
     refute is_map_key(waits, "said")
@@ -213,7 +213,7 @@ defmodule Cascode.CheckTest do
     assert length(chosen) in 900..1100
     assert Enum.all?(chosen, &Check.chosen?("q", &1, 0.2))
 
-    loop = open(tmp, filler(share: 0.3))
+    loop = open(tmp, implementation(share: 0.3))
     seqs = for _ <- 1..30, do: say(loop, "right is lookup")["seq"]
     chosen = Enum.filter(seqs, &Check.chosen?("needs-lookup", &1, 0.3))
     assert chosen != [] and Enum.map(Check.waiting(loop), & &1["decision"]) == chosen
@@ -231,7 +231,7 @@ defmodule Cascode.CheckTest do
       receive(do: (:go -> {:ok, "answer"}))
     end
 
-    {:ok, session} = Session.start_link(loop: opts(tmp, filler(judge: [run: run])), input: %{"env" => "chat"})
+    {:ok, session} = Session.start_link(loop: opts(tmp, implementation(judge: [run: run])), input: %{"env" => "chat"})
     ask = fn -> with {:ok, id} <- Session.say(session, "which port?"), do: Session.await(session, id) end
     assert %{reply: "lookup"} = ask.()
     check = Task.async(fn -> Check.run(Session.loop(session)) end)
@@ -243,7 +243,7 @@ defmodule Cascode.CheckTest do
   end
 
   test "no word of a judge reaches a level or System 2's ledger tool", %{tmp_dir: tmp} do
-    loop = open(tmp, filler([]))
+    loop = open(tmp, implementation([]))
     stop(loop)
     said = say(loop, "right is lookup")
     refute inspect(said) =~ "judged"
@@ -295,10 +295,11 @@ defmodule Cascode.CheckTest do
           [share: 1, judge: [run: run, by: "a"]],
           [share: 1, judge: judge ++ [for: [:local]]]
         ],
-        do: assert_raise(ArgumentError, fn -> Operator.new!("q", contract(), run: run, by: "a", check: bad) end)
+        do: assert_raise(ArgumentError, fn -> Decision.new!("q", contract(), run: run, by: "a", check: bad) end)
 
-    assert_raise ArgumentError, fn -> Operator.new!("q", contract(), run: run, check: [share: 1]) end
+    assert_raise ArgumentError, fn -> Decision.new!("q", contract(), run: run, check: [share: 1]) end
   end
 
-  defp contract, do: %{"question" => "?", "input" => ["text"], "output" => ["lookup", "answer"]}
+  defp contract,
+    do: %{"question" => "?", "input" => ["text"], "allowedAnswers" => ["lookup", "answer"], "right_when" => "?"}
 end

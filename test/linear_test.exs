@@ -1,9 +1,9 @@
-defmodule Cascode.Operator.LinearTest do
+defmodule Cascode.Decision.LinearTest do
   use ExUnit.Case, async: true
-  alias Cascode.{HTTP, JSON, Operator}
-  alias Cascode.Operator.Linear
+  alias Cascode.{HTTP, JSON, Decision}
+  alias Cascode.Decision.Linear
 
-  @contract %{"question" => "?", "input" => ["text"], "output" => ["answer", "lookup"]}
+  @contract %{"question" => "?", "input" => ["text"], "allowedAnswers" => ["answer", "lookup"], "right_when" => "?"}
 
   # a point for a text: "x,y"
   defp embed(text), do: {:ok, text |> String.split(",") |> Enum.map(&String.to_float/1)}
@@ -20,22 +20,22 @@ defmodule Cascode.Operator.LinearTest do
     side.(-1.0, "answer") ++ side.(0.6, "lookup") ++ between
   end
 
-  defp ask(filler, text), do: "q" |> Operator.new!(@contract, filler) |> Operator.ask(%{"text" => text})
+  defp ask(implementation, text), do: "q" |> Decision.new!(@contract, implementation) |> Decision.ask(%{"text" => text})
 
-  test "examples alone make a filler: sure on each side, not sure between, and the same each time" do
-    {:ok, filler} = Linear.fit(examples(60), embed: &embed/1, target: 0.95)
-    assert {"lookup", %{"by" => "linear-" <> _, "scores" => s}} = ask(filler, "0.9,1.0")
+  test "examples alone make an implementation: sure on each side, not sure between, and the same each time" do
+    {:ok, implementation} = Linear.fit(examples(60), embed: &embed/1, target: 0.95)
+    assert {"lookup", %{"by" => "linear-" <> _, "scores" => s}} = ask(implementation, "0.9,1.0")
     assert_in_delta s["lookup"] + s["answer"], 1, 1.0e-9
-    assert {"answer", _} = ask(filler, "-0.9,1.0")
-    assert {nil, %{"scores" => _}} = ask(filler, "0.0,1.0")
+    assert {"answer", _} = ask(implementation, "-0.9,1.0")
+    assert {nil, %{"scores" => _}} = ask(implementation, "0.0,1.0")
     {:ok, again} = Linear.fit(examples(60), embed: &embed/1, target: 0.95)
-    assert Keyword.delete(again, :run) == Keyword.delete(filler, :run)
+    assert Keyword.delete(again, :run) == Keyword.delete(implementation, :run)
   end
 
   test "it is the logistic regression it says: at the optimum the weights are the pull of the errors" do
     rows = examples(20)
-    {:ok, filler} = Linear.fit(rows, embed: &embed/1, strength: 3.0)
-    score = fn text -> with {:ok, s} <- filler[:run].(%{"text" => text}), do: s["lookup"] end
+    {:ok, implementation} = Linear.fit(rows, embed: &embed/1, strength: 3.0)
+    score = fn text -> with {:ok, s} <- implementation[:run].(%{"text" => text}), do: s["lookup"] end
 
     unit = fn text ->
       with {:ok, [x, y]} <- embed(text), do: [x / :math.sqrt(x * x + y * y), y / :math.sqrt(x * x + y * y), 1.0]
@@ -54,10 +54,10 @@ defmodule Cascode.Operator.LinearTest do
     end
   end
 
-  test "too few examples give no cuts, so it never answers; one output, or no embedder, give no filler" do
-    {:ok, filler} = Linear.fit(examples(8), embed: &embed/1)
-    assert filler[:cuts] == %{}
-    assert {nil, _} = ask(filler, "0.9,1.0")
+  test "too few examples give no cuts, so it never answers; one output, or no embedder, give no implementation" do
+    {:ok, implementation} = Linear.fit(examples(8), embed: &embed/1)
+    assert implementation[:cuts] == %{}
+    assert {nil, _} = ask(implementation, "0.9,1.0")
     assert {:error, _} = Linear.fit([example(1.0, 1.0, "lookup")], embed: &embed/1)
     assert {:error, "down"} = Linear.fit(examples(8), embed: fn _ -> {:error, "down"} end)
   end

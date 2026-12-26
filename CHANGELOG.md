@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **The skill standard v0.2** ([s1-specs/skill-standard.md](s1-specs/skill-standard.md)). An operator is now a decision and a filler an implementation: `Cascode.Decision`,
+  `system1/decisions.json` with `allowedAnswers` and `right_when`, the option `:implementations` (it was `:operators`), and `name` in the ledger's records of what was asked,
+  checked and stopped. A skill of v0.1 has to be changed and pinned again; stops and checks in an older ledger are not read.
+- **A skill as a flow of steps** (`system1/process.json`, `Cascode.Process`): tools, decisions, texts by a model, a person's yes, limits and what follows an error. It does not load
+  with a way round that has no limit, or a step that cannot be undone without a person's yes before it. A program runs it; no level of the loop does yet.
+- **A limit on thinking by the kind of step** (`:think_tokens`, `:think_models`, `Cascode.System2.Think`; the same keys in an environment's file, and the first
+  is a setting too). It leaves the prompt as it was, so a model server reads nothing again. Off unless set, and sent only to the models that are said to take it.
 - **The page Today** (`CascodeWeb`, `today:`): what waits for a person's yes, here and in the lists of other programs, what went wrong, and what each environment said by itself.
 - **What was said is in memory after two seconds** (`Cascode.System2.Keep`, `:idle`; it was five minutes), and what comes from memory with a message leaves out what the
   conversation still has. For that `Cascode.System2.Graphboard.remind/1` gives a function of two arguments; `:remind` takes one of one argument as before.
@@ -49,7 +56,7 @@ The first tagged release of `cascode` (the library) and `cascode_web` (its pages
 
 - **The loop**: an input goes down the levels (exact cache, rule match, nearest case, skills, System 2, abstain); each
   answers or abstains. Decisions, taught answers and outcomes go into an append-only, hash-chained ledger.
-- **Skills**: the [System 1 skill standard v0.1](s1-specs/skill-standard.md), with rules, trees and operators that a
+- **Skills**: the System 1 skill standard v0.1, with rules, trees and operators that a
   rule, a classifier or a model fills, and a check of an operator's answers in use.
 - **System 2**: a language model behind an OpenAI-compatible gateway, in Cascode's own loop or a harness over the Agent
   Client Protocol; tools, MCP tools, sub-agents, caps on steps, tokens and time, recipes, private tasks, labels.

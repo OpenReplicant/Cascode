@@ -9,7 +9,7 @@ defmodule Cascode.Environment.Design do
       Design.compare(design, draft, Session.past(session, 200))
       :ok = Design.save(session, draft)
 
-  A design is `%{"environment" => description, "skills" => %{name => %{"about", "triggers", "fast_path", "operators"}}}`: the file of
+  A design is `%{"environment" => description, "skills" => %{name => %{"about", "triggers", "fast_path", "decisions"}}}`: the file of
   the environment (`docs/environments.md`), and of each skill what decides (`Cascode.Skill`). A change is a JSON Patch
   (`Cascode.Patch`), whoever makes it, and each place in a design is known by its JSON Pointer. A skill that is not in the level `skills`
   yet is put there, as `skills/NAME`; one that is taken out of `"skills"` leaves the level, and its folder stays.
@@ -24,7 +24,7 @@ defmodule Cascode.Environment.Design do
 
   @type t :: map
 
-  @parts ~w(about triggers fast_path operators)
+  @parts ~w(about triggers fast_path decisions)
 
   ## Opening and changing
 
@@ -53,7 +53,7 @@ defmodule Cascode.Environment.Design do
     dir = Path.expand(dir, env.design.dir)
 
     with {:ok, skill} <- Skill.load(dir) do
-      found = %{"triggers" => skill.triggers, "fast_path" => skill.fast_path, "operators" => skill.operators}
+      found = %{"triggers" => skill.triggers, "fast_path" => skill.fast_path, "decisions" => skill.decisions}
       found = Map.reject(found, fn {_, v} -> v in [nil, %{}] end)
       {:ok, Map.put(found, "about", Skill.about(dir))}
     end
@@ -169,12 +169,12 @@ defmodule Cascode.Environment.Design do
       end
 
     try do
-      Skill.check!(s["triggers"], s["fast_path"], s["operators"] || %{})
+      Skill.check!(s["triggers"], s["fast_path"], s["decisions"] || %{})
       named ++ about ++ reach(env, design, at, s)
     rescue
       e in ArgumentError -> named ++ about ++ ["#{at}: #{e.message}"]
       # a value of the wrong sort, where the checks expect another
-      _ -> named ++ about ++ ["#{at}: its triggers, fast_path or operators do not have the right form"]
+      _ -> named ++ about ++ ["#{at}: its triggers, fast_path or decisions do not have the right form"]
     end
   end
 
@@ -184,9 +184,9 @@ defmodule Cascode.Environment.Design do
   defp reach(env, design, at, s) do
     empty =
       for {name, _} <- if(s["fast_path"], do: FastPath.asks(s["fast_path"]), else: []),
-          name not in env.design.operators,
+          name not in env.design.implementations,
           uniq: true,
-          do: "#{at}: nothing fills the operator #{name}; the program that starts the environment gives that"
+          do: "#{at}: nothing fills the decision #{name}; the program that starts the environment gives that"
 
     actions = design["environment"]["actions"] || %{"reply" => %{"do" => "reply"}}
 
@@ -224,9 +224,9 @@ defmodule Cascode.Environment.Design do
   - `{:answer, action, confidence}`;
   - `:model`, which is not asked;
   - `:none`, when no level knows;
-  - `{:unknown, what}`, where it would come to something that was not asked at the time: `"nearest"`, or an operator's name.
+  - `{:unknown, what}`, where it would come to something that was not asked at the time: `"nearest"`, or a decision's name.
 
-  `tried` is what the levels said as it happened (a decision's, or a preview's): what was taught, and what an operator said, cannot be known
+  `tried` is what the levels said as it happened (a decision's, or a preview's): what was taught, and what a decision said, cannot be known
   from a design.
   """
   @spec trace(t, map, [map]) :: %{path: [String.t()], by: String.t() | nil, end: term}
@@ -249,7 +249,7 @@ defmodule Cascode.Environment.Design do
 
   # a decision has it beside the level, a preview in what the level went by
   defp asked(tried) do
-    for t <- tried, a <- t["asked"] || get_in(t, ["by", "asked"]) || [], into: %{}, do: {a["operator"], a["said"]}
+    for t <- tried, a <- t["asked"] || get_in(t, ["by", "asked"]) || [], into: %{}, do: {a["name"], a["said"]}
   end
 
   defp level(%{"level" => "rules", "rules" => rules}, at, _, input, _), do: rules(rules, at <> "/rules", input)
@@ -515,7 +515,7 @@ defmodule Cascode.Environment.Design do
       for {key, file} <- [
             {"triggers", "triggers.json"},
             {"fast_path", "fast_path.json"},
-            {"operators", "operators.json"}
+            {"decisions", "decisions.json"}
           ],
           do: {key, Path.join(own, file)}
 

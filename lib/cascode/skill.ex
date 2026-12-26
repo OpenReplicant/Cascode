@@ -1,6 +1,6 @@
 defmodule Cascode.Skill do
   @moduledoc """
-  A skill in the skill standard v0.1 (`s1-specs/skill-standard.md`): an Agent Skill, plus an optional `system1/` folder.
+  A skill in the skill standard v0.2 (`s1-specs/skill-standard.md`): an Agent Skill, plus an optional `system1/` folder.
 
       order-desk/
         SKILL.md
@@ -8,8 +8,9 @@ defmodule Cascode.Skill do
           manifest.json      the hashes of SKILL.md and of every other file here
           triggers.json      when the skill applies (Cascode.Triggers)
           fast_path.json     rules or a tree that decide (Cascode.FastPath)
-          operators.json     what the tree may ask, and what may be answered (Cascode.Operator)
-          data/<operator>.jsonl  labelled examples a filler of that operator can be made from
+          decisions.json     what may be asked, and what may be answered (Cascode.Decision)
+          data/<decision>.jsonl  labelled examples an implementation of that decision can be made from
+          process.json       the skill as a flow of steps (Cascode.Process)
           evals/cases.jsonl  inputs and the answers expected of it
 
   A skill whose files are not the ones its manifest was written for is **stale**: `live/1` refuses it, and so does
@@ -24,7 +25,7 @@ defmodule Cascode.Skill do
   @front ~r/\A---\r?\n(.*?)\r?\n---/s
 
   @enforce_keys [:dir, :name, :sha256]
-  defstruct [:dir, :name, :sha256, :triggers, :fast_path, operators: %{}, stale: []]
+  defstruct [:dir, :name, :sha256, :triggers, :fast_path, :process, decisions: %{}, stale: []]
 
   @typedoc "`sha256` is the manifest's hash, which names this version; nil without `system1/`. `stale` says why it is."
   @type t :: %__MODULE__{
@@ -33,11 +34,12 @@ defmodule Cascode.Skill do
           sha256: String.t() | nil,
           triggers: map | nil,
           fast_path: map | nil,
-          operators: map,
+          process: map | nil,
+          decisions: map,
           stale: [String.t()]
         }
 
-  @doc "Reads a skill folder. An error means it is not a v0.1 skill; one that is, but has changed, loads as stale."
+  @doc "Reads a skill folder. An error means it is not a v0.2 skill; one that is, but has changed, loads as stale."
   @spec load(Path.t()) :: {:ok, t} | {:error, String.t()}
   def load(dir) do
     dir = Path.expand(dir)
@@ -51,13 +53,15 @@ defmodule Cascode.Skill do
       raw = files[@manifest] || raise(ArgumentError, "system1/ has no #{@manifest}")
       manifest = json!(raw, @manifest)
 
-      unless match?(%{"spec" => "0.1", "skill_md_sha256" => _, "files" => %{}}, manifest),
-        do: raise(ArgumentError, "#{@manifest} needs \"spec\": \"0.1\", \"skill_md_sha256\" and \"files\"")
+      unless match?(%{"spec" => "0.2", "skill_md_sha256" => _, "files" => %{}}, manifest),
+        do: raise(ArgumentError, "#{@manifest} needs \"spec\": \"0.2\", \"skill_md_sha256\" and \"files\"")
 
       triggers = files["triggers.json"] && json!(files["triggers.json"], "triggers.json")
       fast_path = files["fast_path.json"] && json!(files["fast_path.json"], "fast_path.json")
-      operators = if files["operators.json"], do: json!(files["operators.json"], "operators.json"), else: %{}
-      check!(triggers, fast_path, operators)
+      decisions = if files["decisions.json"], do: json!(files["decisions.json"], "decisions.json"), else: %{}
+      process = files["process.json"] && json!(files["process.json"], "process.json")
+      check!(triggers, fast_path, decisions)
+      process && Cascode.Process.check!(process, decisions)
 
       {:ok,
        %__MODULE__{
@@ -66,7 +70,8 @@ defmodule Cascode.Skill do
          sha256: sha256(raw),
          triggers: triggers,
          fast_path: fast_path,
-         operators: operators,
+         process: process,
+         decisions: decisions,
          stale: stale(manifest, md_sha256(md), Map.drop(files, @unlisted))
        }}
     end
@@ -75,11 +80,11 @@ defmodule Cascode.Skill do
   end
 
   @doc "Raises `ArgumentError` unless what decides in a skill is well formed and fits together; `nil` for a file that is not there."
-  def check!(triggers, fast_path, operators) do
-    Cascode.Operator.check!(operators)
+  def check!(triggers, fast_path, decisions) do
+    Cascode.Decision.check!(decisions)
     triggers && Cascode.Triggers.check!(triggers)
     fast_path && Cascode.FastPath.check!(fast_path)
-    fast_path && asks!(fast_path, operators)
+    fast_path && asks!(fast_path, decisions)
     if fast_path && !triggers, do: raise(ArgumentError, "a fast path needs triggers.json to say when it applies")
     :ok
   end
@@ -104,11 +109,11 @@ defmodule Cascode.Skill do
     "---\nname: #{name}\ndescription: #{Cascode.JSON.encode!(String.replace(about, ~r/\s+/, " "))}\n---\n\n# #{name}\n\n#{about}\n"
   end
 
-  # a tree may ask only what operators.json holds, and branch only on what it may say
-  defp asks!(fast_path, operators) do
+  # a tree may ask only what decisions.json holds, and branch only on what it may say
+  defp asks!(fast_path, decisions) do
     for {name, values} <- Cascode.FastPath.asks(fast_path) do
-      contract = operators[name] || raise(ArgumentError, "the tree asks #{name}, which operators.json does not hold")
-      other = values -- contract["output"]
+      contract = decisions[name] || raise(ArgumentError, "the tree asks #{name}, which decisions.json does not hold")
+      other = values -- contract["allowedAnswers"]
       other == [] || raise ArgumentError, "the tree branches on #{inspect(other)}, which #{name} never says"
     end
   end
@@ -134,7 +139,7 @@ defmodule Cascode.Skill do
 
     File.write!(Path.join([dir, "system1", @manifest]), """
     {
-      "spec": "0.1",
+      "spec": "0.2",
       "skill_md_sha256": #{q.(md)},
       "files": {
     #{Enum.join(lines, ",\n")}
@@ -156,15 +161,15 @@ defmodule Cascode.Skill do
   end
 
   @doc """
-  The labelled examples the skill ships for `operator`: `%{"input" => _, "output" => _, "source" => _}`, the input by the
-  contract's paths. For whoever makes a filler (`Cascode.Operator`); like the eval cases, no tier is given them. Raises
-  `ArgumentError` at one that does not fit the contract, since a filler made from it would not either.
+  The labelled examples the skill ships for `decision`: `%{"input" => _, "output" => _, "source" => _}`, the input by the
+  contract's paths. For whoever makes an implementation (`Cascode.Decision`); like the eval cases, no tier is given them. Raises
+  `ArgumentError` at one that does not fit the contract, since an implementation made from it would not either.
   """
   @spec examples(t, String.t()) :: [map]
-  def examples(%__MODULE__{dir: dir, operators: operators}, operator) do
-    contract = operators[operator] || raise(ArgumentError, "operators.json does not hold #{operator}")
+  def examples(%__MODULE__{dir: dir, decisions: decisions}, decision) do
+    contract = decisions[decision] || raise(ArgumentError, "decisions.json does not hold #{decision}")
 
-    case File.read(Path.join([dir, "system1", "data", operator <> ".jsonl"])) do
+    case File.read(Path.join([dir, "system1", "data", decision <> ".jsonl"])) do
       {:ok, data} -> for l <- String.split(data, "\n", trim: true), do: example!(Cascode.JSON.decode!(l), contract)
       {:error, :enoent} -> []
     end
@@ -172,8 +177,8 @@ defmodule Cascode.Skill do
 
   defp example!(%{"input" => %{} = input, "output" => output, "source" => source} = e, contract)
        when is_binary(source) do
-    fits = Enum.sort(Map.keys(input)) == Enum.sort(contract["input"]) and output in contract["output"]
-    if fits, do: e, else: raise(ArgumentError, "an example that does not fit its operator: #{inspect(e)}")
+    fits = Enum.sort(Map.keys(input)) == Enum.sort(contract["input"]) and output in contract["allowedAnswers"]
+    if fits, do: e, else: raise(ArgumentError, "an example that does not fit its decision: #{inspect(e)}")
   end
 
   defp example!(e, _), do: raise(ArgumentError, "an example has an input, an output and a source: #{inspect(e)}")

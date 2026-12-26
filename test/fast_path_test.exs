@@ -59,7 +59,7 @@ defmodule Cascode.FastPathTest do
       for _ <- 1..300, data = fast_path(), compiled = FastPath.compile(data), _ <- 1..60 do
         input = input()
         said = Map.new(["q1", "q2"], &{&1, pick([nil, "yes", "no", "maybe", "never"])})
-        ask = &{said[&1], %{"operator" => &1}}
+        ask = &{said[&1], %{"name" => &1}}
         {answer, asked} = expected = data |> FastPath.interpret(input) |> FastPath.finish(ask)
         assert compiled |> FastPath.decide(input) |> FastPath.finish(ask) === expected, inspect({data, input})
         if asked != [], do: send(self(), :asked)

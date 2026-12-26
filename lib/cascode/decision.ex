@@ -1,74 +1,86 @@
-defmodule Cascode.Operator do
+defmodule Cascode.Decision do
   @moduledoc """
-  An operator answers one bounded question in a skill's tree, or is not sure.
+  A decision answers one bounded question of a skill, in its tree or its process, or is not sure.
 
-  The skill says what is asked, in `system1/operators.json`, and nothing about who answers:
+  This is the skill's decision. What the loop decides about an input is one too (`Cascode.decide/2`), and has a number in the ledger.
+
+  The skill says what is asked, in `system1/decisions.json`, and nothing about who answers:
 
       {"needs-lookup": {"question": "Must this be looked up before it is answered?",
-                        "input": ["text"], "output": ["lookup", "answer"]}}
+                        "input": ["text"], "allowedAnswers": ["lookup", "answer"],
+                        "right_when": "nobody has to look it up after all, or to ask again"}}
 
-  The deployment says what fills it, by the same name (`Cascode.Tier.Skills`, `:operators`):
+  The deployment says what fills it, by the same name (`Cascode.Tier.Skills`, `:implementations`):
 
       %{"needs-lookup" => [run: {MyClassifier, :scores, []}, cuts: %{"lookup" => 0.62, "answer" => 0.91}, by: "bge-lr-3"]}
 
   `:run` (`{module, function, args}`, called as `apply(m, f, [given | args])`, or a function of one argument) is a rule, a
-  lookup, a classifier, a decision model or a language model: whatever takes the contract's input and gives its output can
+  lookup, a classifier, a decision model or a language model: whatever takes the contract's input and gives its answers can
   replace what was there. It is given the `input` fields only, as a map by path, and returns
 
-  - `{:ok, value}`, one of `output`;
-  - `{:ok, %{value => score}}`, which `:cuts` turn into one of `output`;
+  - `{:ok, value}`, one of `allowedAnswers`;
+  - `{:ok, %{value => score}}`, which `:cuts` turn into one of `allowedAnswers`;
   - `:not_sure`, or `{:error, reason}`.
 
-  **A score never leaves the operator as a confidence.** A value is said when its score reaches its cut and no other
-  value's does; anything else is not sure. A value without a cut is never said. Cuts belong to one filler and one
+  **A score never leaves it as a confidence.** A value is said when its score reaches its cut and no other
+  value's does; anything else is not sure. A value without a cut is never said. Cuts belong to one implementation and one
   question, and `cuts/2` fits them on labelled cases.
 
-  A field that is missing, an answer outside `output`, a crash and more than `:time` ms (5000) are all not sure, so a tree
-  goes on by its `else`. What was asked and said, with the scores, goes to the ledger: those are the cases the next filler
+  `right_when` says how anyone could know afterwards that an answer was right. Without that there are no labels, and nothing to learn from.
+
+  A field that is missing, an answer outside `allowedAnswers`, a crash and more than `:time` ms (5000) are all not sure, so a tree
+  goes on by its `else`. What was asked and said, with the scores, goes to the ledger: those are the cases the next implementation
   is made from.
 
   Cuts hold for inputs like those they were fitted on. `:check` has a share of the answers judged again later, and stops
-  those that no longer keep what was promised (`Cascode.Operator.Check`).
+  those that no longer keep what was promised (`Cascode.Decision.Check`).
   """
 
   alias Cascode.Condition
 
-  @enforce_keys [:name, :input, :output, :run]
-  defstruct [:name, :input, :output, :run, :by, :check, cuts: %{}, time: 5_000]
+  @enforce_keys [:name, :input, :answers, :run]
+  defstruct [:name, :input, :answers, :run, :by, :check, cuts: %{}, time: 5_000]
 
   @type t :: %__MODULE__{}
 
-  @doc "Raises `ArgumentError` unless `contracts`, the content of `operators.json`, is well formed."
+  @doc "Raises `ArgumentError` unless `contracts`, the content of `decisions.json`, is well formed."
   def check!(contracts) when is_map(contracts) do
     for {name, c} <- contracts do
       ok =
-        match?(%{"question" => q, "input" => [_ | _], "output" => [_, _ | _]} when is_binary(q), c) and map_size(c) == 3 and
-          Enum.all?(c["input"] ++ c["output"], &is_binary/1) and c["output"] == Enum.uniq(c["output"])
+        match?(
+          %{"question" => q, "input" => [_ | _], "allowedAnswers" => [_, _ | _], "right_when" => r}
+          when is_binary(q) and is_binary(r) and r != "",
+          c
+        ) and map_size(c) == 4 and
+          Enum.all?(c["input"] ++ c["allowedAnswers"], &is_binary/1) and
+          c["allowedAnswers"] == Enum.uniq(c["allowedAnswers"])
 
       ok ||
-        raise ArgumentError, "operator #{name} needs a question, input fields and two or more outputs: #{inspect(c)}"
+        raise ArgumentError,
+              "decision #{name} needs a question, input fields, two or more allowedAnswers and right_when: #{inspect(c)}"
     end
 
     :ok
   end
 
-  def check!(c), do: raise(ArgumentError, "operators.json is a map of operators by name: #{inspect(c)}")
+  def check!(c), do: raise(ArgumentError, "decisions.json is a map of decisions by name: #{inspect(c)}")
 
-  @doc "The operator `name` of `contract`, filled as `filler` says; raises `ArgumentError` if they do not fit."
+  @doc "The decision `name` of `contract`, filled as `implementation` says; raises `ArgumentError` if they do not fit."
   @spec new!(String.t(), map, keyword) :: t
-  def new!(name, contract, filler) do
-    op = struct!(__MODULE__, [name: name, input: contract["input"], output: contract["output"]] ++ filler)
+  def new!(name, contract, implementation) do
+    op =
+      struct!(__MODULE__, [name: name, input: contract["input"], answers: contract["allowedAnswers"]] ++ implementation)
 
     unless is_function(op.run, 1) or match?({m, f, a} when is_atom(m) and is_atom(f) and is_list(a), op.run),
-      do: raise(ArgumentError, "operator #{name}: :run is {module, function, args} or a function of one argument")
+      do: raise(ArgumentError, "decision #{name}: :run is {module, function, args} or a function of one argument")
 
-    unless is_map(op.cuts) and Enum.all?(op.cuts, fn {v, c} -> v in op.output and is_number(c) end),
-      do: raise(ArgumentError, "operator #{name}: :cuts are numbers by output #{inspect(op.output)}")
+    unless is_map(op.cuts) and Enum.all?(op.cuts, fn {v, c} -> v in op.answers and is_number(c) end),
+      do: raise(ArgumentError, "decision #{name}: :cuts are numbers by answer #{inspect(op.answers)}")
 
-    if op.check, do: %{op | check: Cascode.Operator.Check.new!(op, op.check)}, else: op
+    if op.check, do: %{op | check: Cascode.Decision.Check.new!(op, op.check)}, else: op
   end
 
-  @doc "Asks it: one of its outputs, or `nil` when it is not sure, and what to record."
+  @doc "Asks it: one of its answers, or `nil` when it is not sure, and what to record."
   @spec ask(t, map) :: {String.t() | nil, map}
   def ask(%__MODULE__{} = op, input) do
     began = System.monotonic_time(:millisecond)
@@ -79,7 +91,7 @@ defmodule Cascode.Operator do
     {said, more} = said(result, op)
 
     record =
-      %{"operator" => op.name, "said" => said, "ms" => System.monotonic_time(:millisecond) - began}
+      %{"name" => op.name, "said" => said, "ms" => System.monotonic_time(:millisecond) - began}
       |> Map.merge(more)
       |> Map.merge(if op.by, do: %{"by" => op.by}, else: %{})
 
@@ -112,18 +124,18 @@ defmodule Cascode.Operator do
   end
 
   defp said({:ok, scores}, op) when is_map(scores) do
-    if Enum.all?(scores, fn {v, s} -> v in op.output and is_number(s) end) do
+    if Enum.all?(scores, fn {v, s} -> v in op.answers and is_number(s) end) do
       case for {v, s} <- scores, cut = op.cuts[v], s >= cut, do: v do
         [value] -> {value, %{"scores" => scores}}
         _ -> {nil, %{"scores" => scores}}
       end
     else
-      {nil, %{"reason" => "it gave something other than scores of its outputs"}}
+      {nil, %{"reason" => "it gave something other than scores of its answers"}}
     end
   end
 
   defp said({:ok, value}, op) do
-    if value in op.output, do: {value, %{}}, else: {nil, %{"reason" => "it answered outside its outputs"}}
+    if value in op.answers, do: {value, %{}}, else: {nil, %{"reason" => "it answered outside its answers"}}
   end
 
   defp said(:not_sure, _op), do: {nil, %{}}

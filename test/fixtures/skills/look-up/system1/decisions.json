@@ -1,0 +1,2 @@
+{"needs-lookup": {"question": "Must this be looked up before it is answered?", "input": ["text"], "allowedAnswers": ["lookup", "answer"],
+  "right_when": "the answer needed the look-up, or stood without one"}}

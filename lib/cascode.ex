@@ -21,7 +21,7 @@ defmodule Cascode do
 
   - `decision`: `input`, `tier`, `action`, `confidence`, and `by` when the tier says what in it answered (a skill and
     its version; a run and what it took) or, when every tier abstained, why one did; `tried`, what every level asked
-    said, in order (its `tier`, its `action` and `confidence` if it answered, or `blocked`, and what its operators
+    said, in order (its `tier`, its `action` and `confidence` if it answered, or `blocked`, and what its decisions
     said, `asked`, and what it left System 2 to start, `start`); the loop's `version`;
     `lit`, what was active when it was made (`Cascode.Now`: each thing's `id`, `name`, `type` and `activation`);
     and `event`, the number of the entry `event` it was about. `tried` and `version` are there so that what
@@ -31,8 +31,8 @@ defmodule Cascode do
   - `taught`: `input`, `answer` (`action`, `confidence`) and `source` (`"system2"` or `"person"`), which tiers that
     learn take in, now and whenever a loop opens the ledger again;
   - `blocked`: the `event` at which a hook said no, and the `reason` (`Cascode.Hooks`);
-  - `check`, `stopped` and `resumed`: what a judge said later of an operator's answer, and that an operator may no longer
-    say something, or may again (`Cascode.Operator.Check`);
+  - `check`, `stopped` and `resumed`: what a judge said later of a decision's answer, and that a decision may no longer
+    say something, or may again (`Cascode.Decision.Check`);
   - `event`: an `event` as a session took it, before anything is decided; of an environment's own action also `after`, the
     decision it came of, `chain`, how many actions led to it one after the other, and `noted`, why no level is asked about it;
     `dropped`: an `event`, by its number, that is not decided, and `why`; `settings`: what a person set (`Cascode.Session`);
@@ -138,7 +138,7 @@ defmodule Cascode do
   What the levels before System 2 would say to an input, each of them, also after one that answers; nothing is written and
   nothing is done. As a decision's `"tried"`, with what in the level gave the answer as `"by"`. A level that writes to the
   ledger as it decides, System 2 above all, is not asked: `"asked" => false`. No hook is told, so what a hook would refuse is
-  not known here. An operator of a skill, or an embedder, is asked, whatever that costs.
+  not known here. A decision of a skill, or an embedder, is asked, whatever that costs.
   """
   @spec preview(t, map) :: [map]
   def preview(%__MODULE__{} = loop, input) when is_map(input) do
@@ -196,7 +196,7 @@ defmodule Cascode do
       offered =
         if action, do: %{"tier" => name, "action" => action, "confidence" => confidence}, else: %{"tier" => name}
 
-      # kept here too, since a later level may answer: what an operator said then lies beside what was right
+      # kept here too, since a later level may answer: what a decision said then lies beside what was right
       offered = Map.merge(offered, Map.take(by || %{}, ["asked", "start"]))
       tried = [offered | tried]
 
