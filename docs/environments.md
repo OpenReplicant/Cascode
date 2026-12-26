@@ -194,6 +194,8 @@ The level `model` is a language model with what it needs to work: words to go by
 | `private` | a task is private, so it only goes to a `local` model, unless this is `false` |
 | `prompt` or `prompt_file` | what it goes by, here or in a file |
 | `thinking` | how much it thinks (`reasoning_effort`), as the model's server takes it |
+| `think_tokens` | the most tokens it thinks before a reply: a number, 0 for none, or `{"first": 60, "tools": 0, "last": 200}` by the kind of step, each optional (`Cascode.System2.Think`). The prompt stays as it was, so nothing is read again |
+| `think_models` | the models that take such a limit, by name or by provider: `["local-llm"]` for a llama.cpp server. Any other gets none |
 | `steps`, `tokens`, `time_ms` | the most it may use for one task: 20, 200000, 900000 |
 | `result_chars`, `remind_chars`, `exchange_chars`, `context_chars` | how much of a tool's result, of what memory brings, of an earlier exchange and of all together it sees |
 | `tools` | which tools it has, by name: `read`, `recall`, `note`, `delegate`, `ledger`, `file_gap`, `find_tools`, `use_tool`, those of `servers`, and those that the program gave. Without it, those of Cascode that have something behind them |
@@ -209,8 +211,8 @@ The level `model` is a language model with what it needs to work: words to go by
 | `recipes`, `class`, `profile` | a table of models and caps by kind of task (`Cascode.System2.Recipes`), or its file |
 | `options` | a name that the program gave options of `Cascode.Tier.System2` under; what is written here goes over them |
 
-A **helper** has `about`, by which the agent knows when to use it, and its own `model`, `prompt`, `tools`, `files`, `memory` and caps. The gateway,
-its keys and what is private are the agent's. `in_place` makes it go on in the same conversation, with the same model. `remote`
+A **helper** has `about`, by which the agent knows when to use it, and its own `model`, `prompt`, `tools`, `files`, `memory`, `think_tokens` and caps. The gateway,
+its keys and what is private are the agent's. `in_place` makes it go on in the same conversation, with the same model and `thinking`. `remote`
 (`{"socket", "cwd", "for"}`) hands the task to an agent that something else runs, such as a coding harness in a container. `"untrusted": true` says that
 strangers write some of what it reads, where Cascode does not see it.
 

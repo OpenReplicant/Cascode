@@ -85,6 +85,8 @@ defmodule Cascode.EnvironmentAgentTest do
         "gateway" => gateway,
         "prompt_file" => "prompt.md",
         "thinking" => "low",
+        "think_tokens" => %{"first" => 60, "tools" => 0},
+        "think_models" => ["local"],
         "tools" => ["read", "recall", "note"],
         "files" => %{"path" => "work", "denied" => ["keys.txt"]},
         "memory" => %{
@@ -111,6 +113,7 @@ defmodule Cascode.EnvironmentAgentTest do
     [first, second, third] = requests.()
     assert system(first) =~ "You are the desk."
     assert first["reasoning_effort"] == "low"
+    assert for(r <- [first, second, third], do: r["thinking_budget_tokens"]) == [60, 0, 0]
     assert Enum.sort(names(first)) == ["note", "read", "recall"]
     assert JSON.encode!(second["messages"]) =~ "the door is blue"
     refute JSON.encode!(third["messages"]) =~ "nobody sees this"
@@ -261,6 +264,9 @@ defmodule Cascode.EnvironmentAgentTest do
           {%{"tools" => ["fly"]}, "levels.0.tools: there is no tool fly"},
           {%{"tools" => ["read"]}, "the run needs tools with nothing behind them: read"},
           {%{"tools" => ["tell"]}, "tell was given at the start without a description"},
+          {%{"think_tokens" => %{"then" => 1}}, "levels.0.think_tokens: a whole number, 0 for none"},
+          {%{"think_tokens" => 5}, ":think_tokens needs :think_models"},
+          {%{"think_models" => "m"}, "levels.0.think_models: a list"},
           {%{"ask" => ["fly"]}, "levels.0.ask: there is no tool fly"},
           {%{"agents" => %{"Big One" => %{"about" => "x"}}}, "levels.0.agents.Big One.: a name is"},
           {%{"agents" => %{"a" => %{}}}, "levels.0.agents.a.about: what it is for"},
@@ -339,7 +345,9 @@ defmodule Cascode.EnvironmentAgentTest do
           {%{"prompt" => " "}, "agent.prompt: a text"},
           {%{"agents" => %{"c" => %{"on" => true}}}, "agent.agents.c: there is no such helper"},
           {%{"agents" => %{"a" => %{"files" => %{}}}}, "agent.agents.a.files: this is changed in the description"},
-          {%{"agents" => %{"b" => %{"thinking" => "low"}}}, "it thinks as the agent does"}
+          {%{"agents" => %{"b" => %{"thinking" => "low"}}}, "it thinks as the agent does"},
+          {%{"agents" => %{"b" => %{"think_tokens" => 5}}}, "names no think_models"},
+          {%{"think_tokens" => -1}, "agent.think_tokens: a whole number"}
         ] do
       assert {:error, got} = Session.configure(session, %{"agent" => bad})
       assert got =~ why
@@ -359,19 +367,34 @@ defmodule Cascode.EnvironmentAgentTest do
     recipes = %{
       "local" => ["local"],
       "classes" => %{
-        "talk" => %{"steps" => 5, "request" => %{"reasoning_effort" => "low"}, "models" => %{"local only" => "local/r"}}
+        "talk" => %{
+          "steps" => 5,
+          "request" => %{"reasoning_effort" => "low"},
+          "think_tokens" => 60,
+          "models" => %{"local only" => "local/r"}
+        }
       }
     }
 
     File.write!(Path.join(ctx.tmp_dir, "recipes.json"), JSON.encode!(recipes))
-    model = %{"gateway" => gateway, "recipes" => Path.join(ctx.tmp_dir, "recipes.json"), "class" => "talk"}
+
+    model = %{
+      "gateway" => gateway,
+      "recipes" => Path.join(ctx.tmp_dir, "recipes.json"),
+      "class" => "talk",
+      "think_models" => ["local"]
+    }
+
     {session, path} = begin(ctx, update_in(desk(model)["levels"], fn [l] -> [Map.delete(l, "model")] end))
     ask(session, "x")
-    assert %{"model" => "local/r", "reasoning_effort" => "low"} = List.last(requests.())
-    {:ok, _} = Session.configure(session, %{"agent" => %{"steps" => 2, "thinking" => "high"}})
+    assert %{"model" => "local/r", "reasoning_effort" => "low", "thinking_budget_tokens" => 60} = List.last(requests.())
+    {:ok, _} = Session.configure(session, %{"agent" => %{"steps" => 2, "thinking" => "high", "think_tokens" => 0}})
     ask(session, "y")
-    assert %{"model" => "local/r", "reasoning_effort" => "high"} = List.last(requests.())
-    assert [5, 2] = for(%{"entry" => %{"kind" => "run", "caps" => c}} <- Ledger.read(path), do: c["steps"])
+    assert %{"model" => "local/r", "reasoning_effort" => "high", "thinking_budget_tokens" => 0} = List.last(requests.())
+    {:ok, _} = Session.configure(session, %{"agent" => %{"think_tokens" => nil}})
+    ask(session, "z")
+    refute is_map_key(List.last(requests.()), "thinking_budget_tokens")
+    assert [5, 2, 2] = for(%{"entry" => %{"kind" => "run", "caps" => c}} <- Ledger.read(path), do: c["steps"])
   end
 
   test "an environment without a model has no agent to set", ctx do

@@ -480,6 +480,72 @@ defmodule Cascode.System2Test do
     end
   end
 
+  test "how much it thinks may differ by the kind of step, and nothing is sent unless it is asked for", ctx do
+    call = {"cascode_read", %{"path" => "a.txt"}}
+    limits = fn requests -> for r <- requests, do: r["thinking_budget_tokens"] end
+    think = [think_tokens: [first: 60, tools: 0, last: 200], think_models: ["m"]]
+
+    {_, _, requests} = decide(ctx, [call, call, "7421."], [steps: 3] ++ think)
+    assert limits.(requests) == [60, 0, 200]
+    assert for(r <- requests, do: r["passes"]) == ["true", "true", "true"]
+
+    # one that is not named has none, the last is only the last, and one number is for all
+    {_, _, requests} = decide(ctx, [call, call, "7421."], steps: 3, think_tokens: %{"tools" => 5}, think_models: ["m"])
+    assert limits.(requests) == [nil, 5, nil]
+    assert for(r <- requests, do: r["passes"]) == [nil, "true", nil]
+    {_, _, requests} = decide(ctx, [call, "7421."], think_tokens: 0, think_models: ["m"])
+    assert limits.(requests) == [0, 0]
+
+    # without one, or for a model that is not said to take it, also one that would only stand in, the request is as it was
+    for opts <- [
+          [],
+          [think_tokens: 5, think_models: ["other"]],
+          [
+            think_tokens: 5,
+            think_models: ["m"],
+            request: %{"fallbacks" => ["m", "x/y"]},
+            private_key: "k",
+            local: ["m", "x"]
+          ]
+        ] do
+      {_, _, [request]} = decide(ctx, ["7421."], opts)
+      refute is_map_key(request, "thinking_budget_tokens")
+      assert request["passes"] == nil
+    end
+
+    for {bad, why} <- [
+          {[think_tokens: 5], ~r/needs :think_models/},
+          {[think_tokens: -1, think_models: ["m"]], ~r/a whole number/},
+          {[think_tokens: [then: 1], think_models: ["m"]], ~r/first, tools, last/},
+          {[think_tokens: "low", think_models: ["m"]], ~r/a whole number/},
+          {[think_models: "m"], ~r/a list/}
+        ],
+        do: assert_raise(ArgumentError, why, fn -> decide(ctx, ["x"], bad) end)
+  end
+
+  test "a sub-agent in place may think more or less, and the prompt goes on as it was", ctx do
+    ctx = %{ctx | backend: Loop}
+    reader = [description: "reads", in_place: true, prompt: "You read.", workspace: ctx.files, tools: ["read"]]
+    use_read = {"use_tool", %{"name" => "read", "arguments" => %{"path" => "a.txt"}}}
+    replies = [{"delegate", %{"agent" => "reader", "brief" => "Find the code."}}, use_read, "It is 7421.", "7421."]
+
+    asked = fn own, opts ->
+      opts = [delegates: %{"reader" => reader ++ own}, workspace: nil, tools: ["delegate"]] ++ opts
+      {_, _, requests} = decide(ctx, replies, [request: %{"reasoning_effort" => "low"}] ++ opts)
+      requests
+    end
+
+    plain = asked.([], [])
+    limited = asked.([think_tokens: [first: 7, tools: 0]], think_tokens: 60, think_models: ["m"])
+    assert for(r <- limited, do: r["thinking_budget_tokens"]) == [60, 7, 0, 60]
+
+    # what the server reads is the same with a limit as without
+    told = fn requests -> for r <- requests, do: Map.take(r, ~w(tools model reasoning_effort)) end
+    assert told.(limited) == told.(plain)
+    [first, second, third | _] = for r <- limited, do: r["messages"]
+    assert List.starts_with?(second, first) and List.starts_with?(third, second)
+  end
+
   test "a sub-agent in place has the run's model, and nothing that sends", ctx do
     start = fn own, opts ->
       decide(%{ctx | backend: Loop}, ["x"], [delegates: %{"d" => [in_place: true] ++ own}] ++ opts)

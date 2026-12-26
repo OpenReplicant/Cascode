@@ -54,6 +54,7 @@ defmodule Cascode.Tier.System2 do
   - `:recipes`, a table (a JSON file's path, or a map) that picks the model, the tools and the caps by the input's
     `"class"` (`Cascode.System2.Recipes`), and `:profile`, the one in force in place of the table's;
   - `:local`, the local providers, when there is no table to name them: `["local-llm"]` for `local-llm/...`;
+  - `:think_models` (default `[]`): the models that take a limit on thinking, by name or by provider, for `:think_tokens`;
   - `:unmarked` (default `:private`): what a task is when its input does not say; `:open` is the other.
   - `:labels` (default `false`): as above. Not with `unmarked: :open`;
   - `:guard` (default `true`): as above. `false` marks, asks and takes out nothing. A function in its place is what asks: it is given the event of
@@ -63,6 +64,8 @@ defmodule Cascode.Tier.System2 do
 
   - `:class`, when the input names none, or `:model`, when there is no class; and `:request` (fields set on every chat
     request, such as `%{"temperature" => 0.6}`);
+  - `:think_tokens`, the most that the model thinks before a reply: a number, or `[first: 60, tools: 0, last: 200]` by the kind of step
+    (`Cascode.System2.Think`). Without it nothing about it is sent. Only where Cascode calls the model, and only one of `:think_models`;
   - `:choice`, a model that a person chose (a session's setting `"model"`): it takes the place of the model or the recipe's for each task
     that may go to it, so a private task keeps to a local one. A sub-agent with a model or a class of its own keeps that;
   - `:tools`, the names of the tools it gets, of those there are (default all);
@@ -96,7 +99,7 @@ defmodule Cascode.Tier.System2 do
     are put after the call that started it, and when it has reported all of that is taken away again and only the report
     stays. A model server with one slot then reads nothing twice, but what it reads fills the same context. Its tools are
     named in that text and called through `use_tool`, so that the list at the start of the prompt stays as it is. It has
-    this tier's model and `:request`, and Cascode's own loop, and no `:remind`, `:remind_open`, `:now`, `:catalog` or `:delegates`;
+    this tier's model and `:request`, a `:think_tokens` of its own, and Cascode's own loop, and no `:remind`, `:remind_open`, `:now`, `:catalog` or `:delegates`;
   - `:catalog`, the tools behind `find_tools`: `%{name:, description:, parameters:, example:, for:, run:}`, where `run`
     takes the arguments and returns `{:ok, text}` or `{:error, text}`. `for` lists the tasks that may use it:
     `:private` when it sends nothing outside this machine, `:open` when it returns nothing private. `untrusted: true` says that strangers write what it returns,
