@@ -13,6 +13,7 @@
   changes while it runs.
 - **A map of an environment** on its page: pick a part to see what it is and to set it; events light up what they go through.
   `CascodeWeb.Map` draws any parts and links, and `map.js` works without LiveView. It brings G6 5.1.1 (MIT), fetched only by a page with a map.
+  A link may have a `label`, written along it, and a `title`, shown by the pointer.
 - **A page to design an environment** (`Cascode.Environment.Design`, `NAME/design`): the whole cascade as a map, every rule and every step of a skill, with how
   many events went there. Parts are changed by hand or by a model that has the design before it (`Cascode.Environment.Designer`); a draft is tried on the last events
   and saved to the files by a person, with `design: true`. `Cascode.Patch` is JSON Patch (RFC 6902), `Cascode.Session.past/2` the last decisions.
