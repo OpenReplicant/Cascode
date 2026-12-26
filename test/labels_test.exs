@@ -404,7 +404,7 @@ defmodule Cascode.LabelsTest do
 
   test "no board of the words: nothing is asked", _ctx do
     memory = graphboard(:new) ++ [visibility: ["team"]]
-    assert Graphboard.remind(memory).("x") == {:ok, ""}
+    assert Graphboard.remind(memory).("x", []) == {:ok, ""}
     refute_received {:recall, _}
   end
 

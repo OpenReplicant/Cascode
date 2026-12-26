@@ -78,7 +78,8 @@ defmodule Cascode.Tier.System2 do
     System 2 can learn from them, and can copy a graded answer, so leave it off in anything that measures it;
   - `:recall` and `:note`, functions of one string returning `{:ok, text}` or `{:error, text}`;
   - `:remind`, a function like `:recall`, asked with the input's `"text"` (a sub-agent's: its brief) before the model's
-    first turn. What it returns goes with the task, as a step `remind` in the ledger; `{:ok, ""}` adds nothing. It needs a
+    first turn. One of two arguments is also given the exchanges that the model has before it in the conversation, `[{seq, text}]`, to leave them out
+    (`Cascode.System2.Graphboard.remind/1`). What it returns goes with the task, as a step `remind` in the ledger; `{:ok, ""}` adds nothing. It needs a
     backend that is a loop in Elixir, and `:recall` in `:open` covers it too. `:remind_chars` is the most of it that the model
     sees (default 4000, or `:result_chars` if that is less);
   - `:remind_open`, with `:labels`: what reminds a run that is not private, in place of `:remind`. It must return open
@@ -154,11 +155,12 @@ defmodule Cascode.Tier.System2 do
     how = ["private" | if(opts.recipes, do: ["class"], else: [])]
     how = if input["untrusted"] == true, do: ["untrusted" | how], else: how
     {task, before} = task(Map.drop(input, how), opts, ledger)
+    had = if before == [], do: [], else: had(input["earlier"], opts, ledger)
     owner = self()
     record = fn entry -> Run.ask(owner, {:record, entry}) end
 
     {pid, ref} =
-      spawn_monitor(fn -> exit({:ran, Run.run(task, opts, about, record, %{messages: before})}) end)
+      spawn_monitor(fn -> exit({:ran, Run.run(task, opts, about, record, %{messages: before, earlier: had})}) end)
 
     {result, ends, ledger} = serve(pid, ref, ledger, [])
     {ends, marks} = Enum.split_with(ends, &(&1["kind"] == "run_end"))
@@ -254,6 +256,15 @@ defmodule Cascode.Tier.System2 do
       %{"text" => text, "reply" => reply} -> [said("user", text), said("assistant", reply)]
       seq -> ledger |> Ledger.fetch(seq) |> exchange(opts, ledger)
     end)
+  end
+
+  # which of them the model has, by number and what was asked
+  defp had(earlier, opts, ledger) do
+    for seq <- earlier,
+        is_integer(seq),
+        entry = Ledger.fetch(ledger, seq),
+        exchange(entry, opts, ledger) != [],
+        do: {seq, entry["input"]["text"]}
   end
 
   defp exchange(%{"kind" => "decision", "input" => %{"text" => text} = input} = decision, opts, ledger) do

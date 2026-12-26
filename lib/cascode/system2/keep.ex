@@ -1,7 +1,7 @@
 defmodule Cascode.System2.Keep do
   @moduledoc """
-  What a loop was asked and what System 2 answered, given to a memory once the loop has been idle for a while, so that taking it in does not
-  slow the next answer. Which memory is a function: `Cascode.System2.Graphboard.keep/1` has one.
+  What a loop was asked and what System 2 answered, given to a memory once the loop has been idle for a moment: soon enough for
+  another agent to know of it, and not between two messages that follow each other. A memory that is slow to take something in wants a longer `:idle`. Which memory is a function: `Cascode.System2.Graphboard.keep/1` has one.
 
   An answer whose outcome has the `"result"` `"bad"` by then is left out; one that is called bad later is taken back, where the memory can. That
   is all an outcome does here, and the text does not hold it.
@@ -9,7 +9,7 @@ defmodule Cascode.System2.Keep do
   An answer of a run that had read text from strangers (`Cascode.System2.Guard`) is left out, so that nothing they said becomes a memory by itself: what the
   person wrote is kept, and `left_out/0` stands for the answer. `note` keeps more, after a person's yes.
 
-  Options: `:idle` (ms, default 300,000), `:person` (who writes, default `"The person"`) and `:said_chars`, the most that is kept of each side
+  Options: `:idle` (ms, default 2,000), `:person` (who writes, default `"The person"`) and `:said_chars`, the most that is kept of each side
   (default 3000; whoever reads the same ledger into Graphboard gives that the same number).
   """
 
@@ -27,7 +27,7 @@ defmodule Cascode.System2.Keep do
   @spec hooks(keyword, ([turn] -> {:ok, term} | {:error, term}), (integer -> term)) :: [{String.t(), pid}]
   def hooks(opts, remember, forget \\ fn _seq -> :ok end) do
     s = %{
-      idle: opts[:idle] || 300_000,
+      idle: opts[:idle] || 2_000,
       person: opts[:person] || "The person",
       most: opts[:said_chars] || 3000,
       remember: remember,

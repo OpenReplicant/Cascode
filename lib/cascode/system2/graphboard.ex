@@ -28,19 +28,41 @@ defmodule Cascode.System2.Graphboard do
   @doc "For `:recall`: the passages that fit best, `:per_document` (default 1) of an exchange. Option `:top_k` (default 10), how many."
   def recall(opts), do: search(opts, opts[:top_k] || 10, "Nothing in memory about that.")
 
-  @doc "For `:remind`: the passages nearest to a message. Options as `recall/1`'s; `:top_k` is 4."
-  def remind(opts), do: search(opts, opts[:top_k] || 4, "")
+  @doc """
+  For `:remind`: the passages nearest to a message, less the exchanges that the conversation still has, which the model reads anyway. Options as
+  `recall/1`'s; `:top_k` is 4.
+  """
+  def remind(opts) do
+    limit = opts[:top_k] || 4
+
+    fn query, earlier ->
+      # by its words too: the numbers of a conversation off the record are of a ledger of its own
+      said = MapSet.new(earlier, fn {seq, asked} -> {"ledger:" <> key(opts, seq), title(asked)} end)
+      kept = opts[:per_document] || 1
+
+      with {:ok, passages} <- found(opts, query, limit + kept * MapSet.size(said)) do
+        passages =
+          passages
+          |> Enum.reject(&((&1["board"] || opts[:board]) == opts[:board] and {&1["uri"], &1["title"]} in said))
+          |> Enum.take(limit)
+
+        {:ok, Enum.map_join(passages, "\n\n", &passage/1)}
+      end
+    end
+  end
 
   defp search(opts, limit, nothing) do
     fn query ->
-      boards = opts[:boards] || [Keyword.fetch!(opts, :board)]
-
-      body = %{query: query, boards: boards, limit: limit, per_document: opts[:per_document] || 1}
-      body = if opts[:ranking], do: Map.put(body, :ranking, opts[:ranking]), else: body
-
-      with {:ok, passages} <- passages(opts, opts[:visibility], body),
+      with {:ok, passages} <- found(opts, query, limit),
            do: {:ok, if(passages == [], do: nothing, else: Enum.map_join(passages, "\n\n", &passage/1))}
     end
+  end
+
+  defp found(opts, query, limit) do
+    boards = opts[:boards] || [Keyword.fetch!(opts, :board)]
+    body = %{query: query, boards: boards, limit: limit, per_document: opts[:per_document] || 1}
+    body = if opts[:ranking], do: Map.put(body, :ranking, opts[:ranking]), else: body
+    passages(opts, opts[:visibility], body)
   end
 
   defp passages(opts, nil, body) do
