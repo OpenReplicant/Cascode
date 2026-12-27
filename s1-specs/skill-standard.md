@@ -204,6 +204,22 @@ them are there. A stale skill does not run. A process also needs `triggers.json`
 What is not built: a level of the loop that runs a process, waiting for a person over a restart, time limits on a tool, for each, using another
 skill, and waiting for something outside.
 
+## `job.json`
+
+Optional. The skill in a context of its own: a small job beside a conversation that should not be filled with it. SKILL.md is
+the model's whole instruction, in which `{{name}}` stands for a fact that the caller gives (`{{today}}`).
+
+```json
+{"gather": {"tool": "search", "pages": 3}, "most": 160, "begins": "looking it up now"}
+```
+
+- `gather` (optional): the one tool that fetches what is to be read, before the model starts; what else is in it is that tool's.
+- `most`: how many tokens the answer may have.
+- `begins` (optional): what may be said while it runs.
+
+`triggers.json` says when it runs. The model gets no tool and nothing of the conversation. Its answer goes to the caller, marked
+`untrusted` when something was fetched: it can be told, and is never an instruction.
+
 ## data/
 
 A skill ships what its implementations are made from, one file for each decision, one example a line:

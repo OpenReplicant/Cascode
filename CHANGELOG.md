@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A skill as a small job beside a conversation** (`system1/job.json`, `Cascode.Job`), in a context of its own on one of a llama.cpp server's slots (`Cascode.Slot`), where it
+  gives way while the conversation needs the model. **A JSON answer read while it is written** (`Cascode.Card`).
 - **The skill standard v0.2** ([s1-specs/skill-standard.md](s1-specs/skill-standard.md)). An operator is now a decision and a filler an implementation: `Cascode.Decision`,
   `system1/decisions.json` with `allowedAnswers` and `right_when`, the option `:implementations` (it was `:operators`), and `name` in the ledger's records of what was asked,
   checked and stopped. A skill of v0.1 has to be changed and pinned again; stops and checks in an older ledger are not read.
