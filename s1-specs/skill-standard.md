@@ -25,6 +25,7 @@ order-desk/
     ├── fast_path.json       optional: rules or a tree that decide
     ├── decisions.json       required when the tree or the process asks: what is asked, and what may be said
     ├── process.json         optional: the skill as a flow of steps
+    ├── job.json             optional: the skill as a small job in a context of its own
     ├── data/<decision>.jsonl  optional: labelled examples to make an implementation from
     ├── evals/cases.jsonl    optional: inputs and what is expected of them
     ├── calibration.json     a deployment's own record, not hashed
@@ -204,7 +205,7 @@ them are there. A stale skill does not run. A process also needs `triggers.json`
 What is not built: a level of the loop that runs a process, waiting for a person over a restart, time limits on a tool, for each, using another
 skill, and waiting for something outside.
 
-## `job.json`
+## job.json
 
 Optional. The skill in a context of its own: a small job beside a conversation that should not be filled with it. SKILL.md is
 the model's whole instruction, in which `{{name}}` stands for a fact that the caller gives (`{{today}}`).
