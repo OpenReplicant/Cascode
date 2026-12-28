@@ -50,6 +50,8 @@ defmodule Cascode do
   alias Cascode.{Hooks, Ledger, Tier}
 
   @enforce_keys [:ledger, :tiers]
+  # its tiers hold the keys of a gateway, and a report of a crash inspects what it was given
+  @derive {Inspect, only: [:ledger, :version]}
   defstruct [:ledger, :tiers, :version, hooks: []]
 
   @type t :: %__MODULE__{ledger: Ledger.t(), tiers: [{module, term}], hooks: Hooks.t(), version: String.t() | nil}

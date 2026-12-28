@@ -318,6 +318,8 @@ something to avoid are all made of signals, and differ in the sign and in whethe
 
 - **`value`** is a number, or the path of one (`{"field": "data.minutes_saved"}`). Its sign says whether more is good.
 - **The pattern** is one event (`on`, `when`), one after another (`after`, `then`), or one that did not come (`after`, `without`).
+  What must be so of several things and the links between them, whatever came last, has a form too: `where` of a rule of `Cascode.Board.Rule`.
+  That one is built, in this library; it is plain JSON, and may become part of the standard once skills have used it.
 - **`credits`** says which decisions it is about. That a decision came before is no proof that it was the cause: the credit is a guess, and is written
   down as one. What settles a cause is a change made at random, some of the time, which is a trial.
 - **`source`** says how far it can be trusted: what the environment did, what a person said, what is implied by what they did, what a model thinks.

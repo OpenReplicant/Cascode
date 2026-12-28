@@ -270,6 +270,29 @@ of its own, so that a recipe without tools can answer it from that alone.
 # in the recipes, for the class that the source gives its events: "graph change": {"tools": ["act"], ...}
 ```
 
+**A board** (`Cascode.Board`) is a graph in memory: what is so now, worked out from events, where the ledger is what happened. It stands where a session does, so a
+source is pointed at it, and rules (`Cascode.Board.Rule`, plain JSON) say what must be so for the session to be told. It does not matter what came last: the
+invoice that became late, the complaint, or the link between them. A rule may want that there is none of something, and may tell when it is over.
+
+```elixir
+rules = %{"unhappy" => %{
+  "where" => [%{"as" => "invoice", "type" => "Invoice", "when" => %{"field" => "props.status", "eq" => "late"}},
+              %{"as" => "customer", "of" => "invoice", "link" => "billed_to"},
+              %{"as" => "complaint", "of" => "customer", "link" => "raised_by", "way" => "in", "type" => "Complaint"}],
+  "give" => %{"type" => "invoice.unhappy", "data" => %{"text" => "{invoice.name} is late, and {customer.name} says: {complaint.name}"}}}}
+
+children = [
+  {Cascode.Session, name: :assistant, loop: loop},
+  {Cascode.Board, name: :context, to: :assistant, rules: rules},
+  {Cascode.Source.Graph, session: :context, url: "http://127.0.0.1:8120", key: key, wants: [%{"what" => ["node", "edge"]}],
+   quiet: 0, each: 500, limit: 500}
+]
+```
+
+Actors write on it (`add/2`, `remove/2`), are told of each write (`subscribe/1`) and ask it (`find/2` by a pattern, `around/3`, and `text/3` for a prompt). Rules
+can be changed while it runs. It is for what may be lost: nothing is on disk, and the oldest is forgotten. A write costs some 10 to 20 microseconds
+with 10,000 things, and about 50 with 20 rules that look at the same kind (measured 2026-12-28 on a Ryzen 7 5700X3D).
+
 **The picture of now** (`Cascode.Now`) is the part of what is known that is active at this moment. A graph holds what is
 known ([Graphboard](https://github.com/OpenReplicant/Graphboard) is one; another is a module with six functions,
 `Cascode.Now.Graph`), Cascode holds what is happening, and only views and changes cross between them. What a message or an

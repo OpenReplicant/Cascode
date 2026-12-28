@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A board** (`Cascode.Board`): a graph in memory that events and actors write, with rules as data over several things and their links, which tell a session
+  whatever came last. **A loop that is inspected shows no keys**: a report of a crash could have held those of its tiers.
 - **The skill standard is called Cascade Skills**, its folder in a skill `cascade/` (it was `system1/`), and its text is in [cascade-skills/](cascade-skills/README.md). A
   skill with the old folder has to be renamed: the old one is not read. **Drafts, not built**: signals of what came of a decision, and environments that go in rounds.
 - **A skill as a small job beside a conversation** (`cascade/job.json`, `Cascode.Job`), in a context of its own on one of a llama.cpp server's slots (`Cascode.Slot`), where it
