@@ -21,7 +21,7 @@ ExactCache and NearestCase (`scripts/replay/record_python_ledger.py`, at the tag
 
 ## Skills
 
-**Skills** follow the [skill standard v0.2](../s1-specs/skill-standard.md): an Agent Skill plus an optional `system1/`
+**Skills** follow the [skill standard v0.2](../cascade-skills/standard.md): an Agent Skill plus an optional `cascade/`
 folder with its triggers, a rule or tree fast-path and the hashes of both. The skills tier compiles them to match
 clauses when the loop opens, and leaves out a skill whose files have changed since they were reviewed. A tree may also ask
 a decision (`Cascode.Decision`): a bounded question that a rule, a classifier or a model answers, or is not sure of:
@@ -31,12 +31,12 @@ a decision (`Cascode.Decision`): a bounded question that a rule, a classifier or
                           tiers: [{Cascode.Tier.ExactCache, []}, {Cascode.Tier.Skills, dirs: ["path/to/order-desk"]}])
 ```
 
-A skill that is more than one answer can be a flow of steps, `system1/process.json`: tools, decisions, texts that a model writes, a person's yes, and what
+A skill that is more than one answer can be a flow of steps, `cascade/process.json`: tools, decisions, texts that a model writes, a person's yes, and what
 follows when a step fails or nobody is sure. `Cascode.Process.run/3` runs it with the tools and the implementations that it is given, and what it cannot do it hands
-over with all that was done so far ([the standard](../s1-specs/skill-standard.md#processjson)). No level of the loop does that by itself yet.
+over with all that was done so far ([the standard](../cascade-skills/standard.md#processjson)). No level of the loop does that by itself yet.
 
-A skill can also be a small job beside a conversation, `system1/job.json`: it runs in a context of its own, so the conversation is not filled with it
-([the standard](../s1-specs/skill-standard.md#jobjson)). `Cascode.Job.run/5` runs it on a `Cascode.Slot`, one of the parallel slots of a llama.cpp server. With a gate
+A skill can also be a small job beside a conversation, `cascade/job.json`: it runs in a context of its own, so the conversation is not filled with it
+([the standard](../cascade-skills/standard.md#jobjson)). `Cascode.Job.run/5` runs it on a `Cascode.Slot`, one of the parallel slots of a llama.cpp server. With a gate
 the slot gives way while the conversation needs the model, and goes on from its last word. `Cascode.Card` reads a JSON answer while it is being written, so that each
 value is acted on at once. A program puts these together; no level of the loop does yet.
 
@@ -49,7 +49,7 @@ under whichever backend.
 A classifier's cuts were set on examples, and inputs change. With `check` a set share of what a decision says is judged again
 later, by a second implementation, a language model or a person, and an output that no longer agrees often enough is not said
 any more, so the levels after it take over until someone sets it right (`Cascode.Decision.Check`, and the standard's
-[section on it](../s1-specs/skill-standard.md#checking-a-decision-in-use)):
+[section on it](../cascade-skills/standard.md#checking-a-decision-in-use)):
 
 ```elixir
 check = [share: 0.1, target: 0.9, judge: [run: {MyLLM, :ask, []}, by: "qwen-27b", for: [:private, :open]]]

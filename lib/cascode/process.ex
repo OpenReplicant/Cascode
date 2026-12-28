@@ -1,6 +1,6 @@
 defmodule Cascode.Process do
   @moduledoc """
-  A skill as a flow of steps: `system1/process.json`, checked and run (`s1-specs/skill-standard.md` has the format).
+  A skill as a flow of steps: `cascade/process.json`, checked and run (`cascade-skills/standard.md` has the format).
 
       {:ok, skill} = Cascode.Skill.load("skills/propose-change")
       Cascode.Process.run(skill, %{"repository" => "shop", "problem" => "..."},

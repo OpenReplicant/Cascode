@@ -1,10 +1,10 @@
 defmodule Cascode.Skill do
   @moduledoc """
-  A skill in the skill standard v0.2 (`s1-specs/skill-standard.md`): an Agent Skill, plus an optional `system1/` folder.
+  A skill in the skill standard v0.2 (`cascade-skills/standard.md`): an Agent Skill, plus an optional `cascade/` folder.
 
       order-desk/
         SKILL.md
-        system1/
+        cascade/
           manifest.json      the hashes of SKILL.md and of every other file here
           triggers.json      when the skill applies (Cascode.Triggers)
           fast_path.json     rules or a tree that decide (Cascode.FastPath)
@@ -28,7 +28,7 @@ defmodule Cascode.Skill do
   @enforce_keys [:dir, :name, :sha256]
   defstruct [:dir, :name, :sha256, :triggers, :fast_path, :process, :job, decisions: %{}, stale: []]
 
-  @typedoc "`sha256` is the manifest's hash, which names this version; nil without `system1/`. `stale` says why it is."
+  @typedoc "`sha256` is the manifest's hash, which names this version; nil without `cascade/`. `stale` says why it is."
   @type t :: %__MODULE__{
           dir: Path.t(),
           name: String.t(),
@@ -52,7 +52,7 @@ defmodule Cascode.Skill do
     if files == %{} do
       {:ok, %__MODULE__{dir: dir, name: name, sha256: nil}}
     else
-      raw = files[@manifest] || raise(ArgumentError, "system1/ has no #{@manifest}")
+      raw = files[@manifest] || raise(ArgumentError, "cascade/ has no #{@manifest}")
       manifest = json!(raw, @manifest)
 
       unless match?(%{"spec" => "0.2", "skill_md_sha256" => _, "files" => %{}}, manifest),
@@ -146,7 +146,7 @@ defmodule Cascode.Skill do
         "    #{q.(path)}: #{q.(%{"sha256" => sha256(bytes), "derived_from" => md})}"
       end
 
-    File.write!(Path.join([dir, "system1", @manifest]), """
+    File.write!(Path.join([dir, "cascade", @manifest]), """
     {
       "spec": "0.2",
       "skill_md_sha256": #{q.(md)},
@@ -163,7 +163,7 @@ defmodule Cascode.Skill do
   """
   @spec cases(t) :: [map]
   def cases(%__MODULE__{dir: dir}) do
-    case File.read(Path.join([dir, "system1", "evals", "cases.jsonl"])) do
+    case File.read(Path.join([dir, "cascade", "evals", "cases.jsonl"])) do
       {:ok, data} -> for l <- String.split(data, "\n", trim: true), do: Cascode.JSON.decode!(l)
       {:error, :enoent} -> []
     end
@@ -178,7 +178,7 @@ defmodule Cascode.Skill do
   def examples(%__MODULE__{dir: dir, decisions: decisions}, decision) do
     contract = decisions[decision] || raise(ArgumentError, "decisions.json does not hold #{decision}")
 
-    case File.read(Path.join([dir, "system1", "data", decision <> ".jsonl"])) do
+    case File.read(Path.join([dir, "cascade", "data", decision <> ".jsonl"])) do
       {:ok, data} -> for l <- String.split(data, "\n", trim: true), do: example!(Cascode.JSON.decode!(l), contract)
       {:error, :enoent} -> []
     end
@@ -210,9 +210,9 @@ defmodule Cascode.Skill do
     skill_md ++ Enum.reject(changed, &is_nil/1) ++ unlisted
   end
 
-  # every file under system1/, by its path there
+  # every file under cascade/, by its path there
   defp files(dir) do
-    root = Path.join(dir, "system1")
+    root = Path.join(dir, "cascade")
 
     for path <- Path.wildcard(Path.join(escape(root), "**"), match_dot: true), not File.dir?(path), into: %{} do
       {Path.relative_to(path, root), read!(path)}

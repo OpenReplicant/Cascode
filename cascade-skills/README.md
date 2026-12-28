@@ -1,7 +1,10 @@
-# The skill standard
+# Cascade Skills
 
-- [skill-standard.md](skill-standard.md): v0.1, which this library loads.
-- [terms.md](terms.md): a draft of its terms for the next version, after BPMN, DMN, PROV-O and ML Schema.
+An [Agent Skill](https://agentskills.io) with a `cascade/` folder: cheaper ways of carrying it out, each tried before a language model is asked.
+Until 2026-12-28 this was called the System 1 skill standard, and the folder `system1/`.
+
+- [standard.md](standard.md): v0.2, which this library loads.
+- [terms.md](terms.md): where its words come from: BPMN, DMN, PROV-O and ML Schema.
 
 The design of the Python version (contracts, harness, modules, plan, methods, prior art), its results and how to reproduce them are at the tag
 `archive/python-1`: [s1-specs](https://github.com/OpenReplicant/Cascode/tree/archive/python-1/s1-specs),

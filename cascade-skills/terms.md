@@ -1,10 +1,10 @@
-# The words of the System 1 skill standard
+# The words of Cascade Skills
 
-For [skill-standard.md](skill-standard.md), version 0.2 (2026-12-25; drafted a day earlier). Each word is taken from a published standard, or marked as ours.
+For [standard.md](standard.md), version 0.2 (2026-12-25; drafted a day earlier). Each word is taken from a published standard, or marked as ours.
 
 **What is implemented** is in the column "In 0.2", by the name it has in the files; [Cascode](../README.md) reads nothing else.
 
-**A System 1 skill is a graph of steps.** A large model drafts it from SKILL.md, a person approves it, a program runs it, and each question in it is answered by
+**A Cascade Skill is a graph of steps.** A large model drafts it from SKILL.md, a person approves it, a program runs it, and each question in it is answered by
 the cheapest thing that has been shown to answer it well.
 
 How it was chosen: a word is here only if one of four real skills needs it. Three were converted on 2026-12-22 (`recall`, `upstream`, `research`: 73 steps). The
@@ -82,7 +82,7 @@ These are rules, and each needs a test that any program which runs such skills m
 4. **Checked in use.** A share of the answers is judged again, chosen without looking at the score. An answer that slips is stopped.
 5. **A person approves** each step that cannot be undone, and each question that guards one. Two conversions of `upstream` differed on just such a question.
 6. **Private input** reaches only what may see it.
-7. **Without System 1** the skill still works: SKILL.md is the source.
+7. **Without `cascade/`** the skill still works: SKILL.md is the source.
 
 Rules 1, 2, 4 and 7 are in version 0.2, and rule 6 only for the checks in use. Of rule 5 the first half is: a process does not load unless a person's yes,
 given to all that the step takes, comes right before what cannot be undone, whatever decided before it. Rule 3 is Morphogen's part.

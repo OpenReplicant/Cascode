@@ -73,11 +73,11 @@ defmodule Cascode.Environment.DesignTest do
   end
 
   defp skill(dir) do
-    File.mkdir_p!(Path.join(dir, "system1"))
+    File.mkdir_p!(Path.join(dir, "cascade"))
     File.write!(Path.join(dir, "SKILL.md"), Skill.words(Path.basename(dir), "What to do with a tape."))
 
     for {file, what} <- [triggers: @triggers, fast_path: %{"tree" => @tree}, decisions: @decisions],
-        do: File.write!(Path.join(dir, "system1/#{file}.json"), JSON.encode!(what))
+        do: File.write!(Path.join(dir, "cascade/#{file}.json"), JSON.encode!(what))
 
     Skill.pin(dir)
   end
@@ -334,7 +334,7 @@ defmodule Cascode.Environment.DesignTest do
     {:ok, _} = Session.configure(ctx.session, %{"rules" => [@full]})
     {:ok, design} = Design.open(ctx.session)
     text = File.read!(ctx.path)
-    own = Path.join(ctx.tmp_dir, "skills/tapes/system1")
+    own = Path.join(ctx.tmp_dir, "skills/tapes/cascade")
     was = File.read!(Path.join(own, "triggers.json"))
     # the triggers are written, and then this is not
     File.chmod!(Path.join(own, "fast_path.json"), 0o400)

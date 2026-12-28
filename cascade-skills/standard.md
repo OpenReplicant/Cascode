@@ -1,9 +1,10 @@
-# The System 1 skill standard, v0.2
+# Cascade Skills, v0.2
 
-An ordinary Agent Skill plus an optional `system1/` folder that decides some of the skill's inputs without a model,
+An ordinary Agent Skill plus an optional `cascade/` folder that decides some of the skill's inputs without a model,
 or carries the skill out step by step and asks a model only where one is needed.
-An agent that knows nothing of System 1 uses the skill as before. "System 1" is the quick, cheap way of deciding;
-"System 2" is a language model that reads the skill.
+An agent that does not know the folder uses the skill as before. The name is from model cascades: the cheapest level that is sure answers, and the
+rest goes on to the next. The last level, "System 2", is a language model that reads the skill. The cheaper levels may be a rule, a tree, a small
+classifier or a decision model; none of them is required.
 
 **What is implemented.** [Cascode](../README.md), in Elixir, reads this format: the manifest and staleness, triggers,
 rules and trees, decisions and their checks in use, the labelled examples (`Cascode.Decision.Linear`), the process
@@ -19,7 +20,7 @@ This replaces the draft in
 ```
 order-desk/
 ├── SKILL.md                 the source of truth, for System 2 and people
-└── system1/                 optional
+└── cascade/                 optional
     ├── manifest.json        required: the hashes
     ├── triggers.json        required with a fast path: when the skill applies
     ├── fast_path.json       optional: rules or a tree that decide
@@ -39,7 +40,7 @@ Where the words come from is in [terms.md](terms.md).
 ## SKILL.md
 
 It must pass `skills-ref validate` (PyPI `skills-ref` 0.1.1, command `agentskills validate`): its frontmatter has only
-the Agent Skills fields, and `name` is the folder's name. Nothing in the frontmatter is needed for System 1.
+the Agent Skills fields, and `name` is the folder's name. Nothing in the frontmatter is needed for `cascade/`.
 
 ## manifest.json
 
@@ -49,7 +50,7 @@ the Agent Skills fields, and `name` is the folder's name. Nothing in the frontma
  "files": {"fast_path.json": {"sha256": "<the file>", "derived_from": "<SKILL.md when the file was made>"}}}
 ```
 
-It lists every file under `system1/` except itself, `calibration.json` and `ledger.jsonl`. `Cascode.Skill.pin/1`
+It lists every file under `cascade/` except itself, `calibration.json` and `ledger.jsonl`. `Cascode.Skill.pin/1`
 writes it, after someone has reviewed each file against SKILL.md:
 
 ```sh
@@ -294,6 +295,35 @@ on failing whatever its numbers, a model is given that branch and its record, an
 
 Two things in `Cascode.FastPath` have to change for that. A learned number is read from outside when the tree decides; today every value is a literal in the compiled module, so a new
 number is a new module. And a module that no loop uses any more is removed; today they stay for as long as the node runs.
+
+## Next: signals
+
+A draft; none of it is built. A decision learns from what came of it only if something says what came of it. That is a **signal**: an observer beside the
+cascade, which watches the ledger's events, decisions and outcomes for a pattern and writes down a named value when it finds one. A goal, a KPI and
+something to avoid are all made of signals, and differ in the sign and in whether there is an end to reach. `cascade/signals.json`, or `signals` in an environment:
+
+```json
+{"order-came-back": {"measures": "a customer sent back what was picked",
+                     "on": {"field": "type", "in": ["order.returned"]},
+                     "value": -1,
+                     "credits": {"same": "data.order_id", "within_ms": 2592000000},
+                     "source": "environment"},
+ "asked-again":     {"measures": "the person had to put the question again",
+                     "after": {"field": "type", "eq": "answer"}, "then": {"field": "type", "eq": "rephrased"}, "within_ms": 60000,
+                     "value": -0.3, "credits": "after", "source": "person, implied"},
+ "nothing-came":    {"measures": "an order was picked and never left",
+                     "after": {"field": "action", "eq": "pick_item"}, "without": {"field": "type", "eq": "order.shipped"}, "within_ms": 86400000,
+                     "value": -1, "credits": "after", "source": "environment"}}
+```
+
+- **`value`** is a number, or the path of one (`{"field": "data.minutes_saved"}`). Its sign says whether more is good.
+- **The pattern** is one event (`on`, `when`), one after another (`after`, `then`), or one that did not come (`after`, `without`).
+- **`credits`** says which decisions it is about. That a decision came before is no proof that it was the cause: the credit is a guess, and is written
+  down as one. What settles a cause is a change made at random, some of the time, which is a trial.
+- **`source`** says how far it can be trusted: what the environment did, what a person said, what is implied by what they did, what a model thinks.
+- **Values are kept apart**, not added up, unless a goal gives the weights.
+- **It reads, it does not steer.** No signal reaches the input of a decision or a prompt. Signals choose which labelled examples to learn from, and
+  whether a cheaper implementation may take over. Such a change is tried first, outside the loop (Morphogen does it).
 
 ## What changed from v0.1
 

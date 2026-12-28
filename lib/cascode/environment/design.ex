@@ -510,7 +510,7 @@ defmodule Cascode.Environment.Design do
   # writes one skill, and returns what puts it back
   defp write(env, design, {name, s}) do
     dir = dir(env, design, name)
-    own = Path.join(dir, "system1")
+    own = Path.join(dir, "cascade")
     new? = not File.dir?(dir)
 
     files =

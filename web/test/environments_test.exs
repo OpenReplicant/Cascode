@@ -350,14 +350,14 @@ defmodule CascodeWeb.EnvironmentsTest do
       file = Path.join(ctx.tmp_dir, "watch.json")
       File.write!(file, JSON.encode!(@watch))
       dir = Path.join(ctx.tmp_dir, "skills/night")
-      File.mkdir_p!(Path.join(dir, "system1"))
+      File.mkdir_p!(Path.join(dir, "cascade"))
       File.write!(Path.join(dir, "SKILL.md"), Cascode.Skill.words("night", "What to do at night."))
-      File.write!(Path.join(dir, "system1/triggers.json"), ~s({"on": {"field": "type", "in": ["note"]}}))
+      File.write!(Path.join(dir, "cascade/triggers.json"), ~s({"on": {"field": "type", "in": ["note"]}}))
 
       tree =
         ~s({"tree": {"if": {"field": "data.late", "eq": true}, "then": {"action": "leave it"}, "else": {"abstain": true}}})
 
-      File.write!(Path.join(dir, "system1/fast_path.json"), tree)
+      File.write!(Path.join(dir, "cascade/fast_path.json"), tree)
       Cascode.Skill.pin(dir)
       watch = Map.update!(@watch, "levels", &(&1 ++ [%{"level" => "skills", "dirs" => ["skills/night"]}]))
       File.write!(file, JSON.encode!(watch))

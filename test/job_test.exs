@@ -119,14 +119,14 @@ defmodule Cascode.JobTest do
     tmp_dir: dir
   } do
     dir = Path.join(dir, "look-up")
-    File.mkdir_p!(Path.join(dir, "system1"))
+    File.mkdir_p!(Path.join(dir, "cascade"))
 
     File.write!(
       Path.join(dir, "SKILL.md"),
       "---\nname: look-up\ndescription: Looks up.\n---\n\nAnswer from the pages. Today is {{today}}.\n"
     )
 
-    write = &File.write!(Path.join([dir, "system1", &1]), JSON.encode!(&2))
+    write = &File.write!(Path.join([dir, "cascade", &1]), JSON.encode!(&2))
 
     write.("triggers.json", %{
       "on" => %{"field" => "type", "in" => ["want"]},

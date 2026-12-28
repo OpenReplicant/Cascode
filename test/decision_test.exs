@@ -138,11 +138,11 @@ defmodule Cascode.DecisionTest do
           ~s({"input": {"text": "x", "goal": "y"}, "output": "lookup", "source": "written"}),
           ~s({"input": {"text": "x"}, "output": "lookup"})
         ] do
-      File.write!(Path.join(dir, "system1/data/needs-lookup.jsonl"), bad)
+      File.write!(Path.join(dir, "cascade/data/needs-lookup.jsonl"), bad)
       assert_raise ArgumentError, fn -> Skill.examples(skill, "needs-lookup") end
     end
 
-    File.rm_rf!(Path.join(dir, "system1/data"))
+    File.rm_rf!(Path.join(dir, "cascade/data"))
     assert Skill.examples(skill, "needs-lookup") == []
   end
 
@@ -157,7 +157,7 @@ defmodule Cascode.DecisionTest do
 
     dir = Path.join(tmp, "look-up")
     File.cp_r!(@look_up, dir)
-    file = Path.join(dir, "system1/decisions.json")
+    file = Path.join(dir, "cascade/decisions.json")
     text = File.read!(file)
     File.write!(file, String.replace(text, ~s("answer"]), ~s("reply"])))
     assert {:error, e} = Skill.load(dir)
