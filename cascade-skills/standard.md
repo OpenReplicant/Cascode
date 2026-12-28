@@ -325,6 +325,13 @@ something to avoid are all made of signals, and differ in the sign and in whethe
 - **It reads, it does not steer.** No signal reaches the input of a decision or a prompt. Signals choose which labelled examples to learn from, and
   whether a cheaper implementation may take over. Such a change is tried first, outside the loop (Morphogen does it).
 
+## Next: what a level hands on
+
+A draft; none of it is built. A level that is not sure says so and the next begins afresh, but for a delegate that a skill picked (`start`). What the
+level had found out is lost: which actions it ruled out, what it leaned to and how much, what it looked up. It could go on with the event, as
+`"so_far": {"ruled_out": [...], "leaning": {"action": "...", "confidence": 0.6}, "found": {...}}`. What was looked up saves work and does no harm. A leaning may
+pull the next level towards a wrong answer, so whether it is told is a setting, off until a trial shows that answers get better or cheaper with it.
+
 ## What changed from v0.1
 
 1. **An operator is a decision, a filler an implementation**, as DMN and BPMN call them. `operators.json` is `decisions.json`, its `output` is
