@@ -25,6 +25,7 @@ order-desk/
     ├── fast_path.json       optional: rules or a tree that decide
     ├── decisions.json       required when the tree or the process asks: what is asked, and what may be said
     ├── process.json         optional: the skill as a flow of steps
+    ├── job.json             optional: the skill as a small job in a context of its own
     ├── data/<decision>.jsonl  optional: labelled examples to make an implementation from
     ├── evals/cases.jsonl    optional: inputs and what is expected of them
     ├── calibration.json     a deployment's own record, not hashed
@@ -204,6 +205,22 @@ them are there. A stale skill does not run. A process also needs `triggers.json`
 What is not built: a level of the loop that runs a process, waiting for a person over a restart, time limits on a tool, for each, using another
 skill, and waiting for something outside.
 
+## job.json
+
+Optional. The skill in a context of its own: a small job beside a conversation that should not be filled with it. SKILL.md is
+the model's whole instruction, in which `{{name}}` stands for a fact that the caller gives (`{{today}}`).
+
+```json
+{"gather": {"tool": "search", "pages": 3}, "most": 160, "begins": "looking it up now"}
+```
+
+- `gather` (optional): the one tool that fetches what is to be read, before the model starts; what else is in it is that tool's.
+- `most`: how many tokens the answer may have.
+- `begins` (optional): what may be said while it runs.
+
+`triggers.json` says when it runs. The model gets no tool and nothing of the conversation. Its answer goes to the caller, marked
+`untrusted` when something was fetched: it can be told, and is never an instruction.
+
 ## data/
 
 A skill ships what its implementations are made from, one file for each decision, one example a line:
@@ -229,6 +246,54 @@ a better kind of model can be trained later from the same file. `source` says wh
 One case a line: `{"id": "1000-0", "input": {...}, "expect": ["pick_item"]}`. `expect` lists the actions that are
 right, and is empty where the skill should abstain. Cases are for measuring. Loading a skill hashes them and does not
 hand them to a tier, because what is expected must never reach a decision.
+
+## Next: sensors, and trees that learn
+
+**Not built, and not read by anything.** Written down on 2026-12-25 from what a player of unknown games needs, where it is being tried. What proves itself there goes into v0.3; the
+form below may change.
+
+**A sensor** tells one small thing about what comes in: "is there a door?", "is a gap close?", "what is the score?". It is a decision that is asked by itself, again and again, and
+not only when a tree gets to it. So it needs what a decision has, and three things more: what it looks at, how often, and how long its answer holds.
+
+```json
+{"gap-ahead": {"question": "Is there a gap in the ground just ahead?", "input": ["frame"], "allowedAnswers": ["yes", "no"],
+               "right_when": "the figure fell or not when it went on",
+               "every_ms": 200, "holds_ms": 400}}
+```
+
+Its last answer is a field like any other (`sensors.gap-ahead`), with its time, so conditions, trees and other sensors read it. A sensor may also give a number or a place.
+
+**Who answers may change by itself**, which is the point of the contract. The usual way up:
+
+| | Who answers | It goes on when |
+| --- | --- | --- |
+| 1 | a language model and a decision model, both asked | they agree on enough cases; where they differ, what came of it (`right_when`) says who was right |
+| 2 | the decision model alone, or whichever of the two is right more often | there are enough labelled cases for something smaller |
+| 3 | a small model trained on those cases, beside the one before, without a say | on cases that it was not trained on, it is as often right, and faster or cheaper |
+| 4 | a rule or a few lines of code, where the answer follows from something plain, such as a colour or a distance | it says the same as the one before on all cases kept for that |
+
+- **That two models agree is not that they are right**: they can share a mistake. Agreement gives labels to begin with (`source: "agreed"`); what came of it is worth more (`source:
+  "outcome"`), and corrects them.
+- **It goes down as well as up.** A share of the answers is judged again (`Cascode.Decision.Check`), and one that no longer keeps its promise is stopped; the one before takes over.
+- **Small and single.** One sensor, one question. What takes two is two, and a tree joins them.
+
+**A tree that learns.** A model writes its form; use fills in the rest. Three things may move without a new review, each within limits that the tree names:
+
+```json
+{"if": {"field": "gap.distance", "lt": {"learn": 9, "from": 2, "to": 30}},
+ "then": {"try": [{"action": "hold", "with": {"key": "Space", "ms": 200}}, {"action": "hold", "with": {"key": "Space", "ms": 450}}]},
+ "else": {"action": "hold", "with": {"key": "ArrowRight", "ms": 200}}}
+```
+
+1. **A number** (`learn`): it starts where the model put it, and moves with what came of the branch.
+2. **Which of several** (`try`): each keeps count of what it paid, and the best is taken, with some tries of the others.
+3. **Who answers a question**, as above.
+
+An action has values (`with`) there, which it has not in v0.2. What a tree has learned is a deployment's own record, beside `calibration.json`, and is not hashed. When a branch goes
+on failing whatever its numbers, a model is given that branch and its record, and writes that branch anew; the rest goes on deciding meanwhile.
+
+Two things in `Cascode.FastPath` have to change for that. A learned number is read from outside when the tree decides; today every value is a literal in the compiled module, so a new
+number is a new module. And a module that no loop uses any more is removed; today they stay for as long as the node runs.
 
 ## What changed from v0.1
 

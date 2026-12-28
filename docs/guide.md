@@ -35,6 +35,11 @@ A skill that is more than one answer can be a flow of steps, `system1/process.js
 follows when a step fails or nobody is sure. `Cascode.Process.run/3` runs it with the tools and the implementations that it is given, and what it cannot do it hands
 over with all that was done so far ([the standard](../s1-specs/skill-standard.md#processjson)). No level of the loop does that by itself yet.
 
+A skill can also be a small job beside a conversation, `system1/job.json`: it runs in a context of its own, so the conversation is not filled with it
+([the standard](../s1-specs/skill-standard.md#jobjson)). `Cascode.Job.run/5` runs it on a `Cascode.Slot`, one of the parallel slots of a llama.cpp server. With a gate
+the slot gives way while the conversation needs the model, and goes on from its last word. `Cascode.Card` reads a JSON answer while it is being written, so that each
+value is acted on at once. A program puts these together; no level of the loop does yet.
+
 An action can also be work: with `starts: %{"lookup" => "reader"}` that answer does not end the decision, but has System 2
 start its sub-agent `reader` with the message as the brief, before the model's first turn. The model goes on from the
 report (or, with `{"reader", :answer}`, the report is the answer), and keeps every tool it had, so a wrong step costs

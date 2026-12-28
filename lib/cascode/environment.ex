@@ -25,6 +25,7 @@ defmodule Cascode.Environment do
   - `:models`, `%{name => options}` of `Cascode.Tier.System2`, or a function that returns them, for `"options"` of the level
     `model` or of one of its helpers. What the description says goes over them;
   - `:embed`, `%{name => {module, function, args}}`, for the `"embed"` of the level `nearest`;
+  - `:deciders`, `%{name => function}`, for the `"decider"` of the level `decider` (`Cascode.Tier.Decider`);
   - `:implementations`, what fills the decisions of the level `skills` (`Cascode.Tier.Skills`);
   - `:design`, `true` when what is written here may be changed from the pages (`Cascode.Environment.Design`), what it may do and reach
     included. Only for a file, which must be writable;
@@ -80,6 +81,7 @@ defmodule Cascode.Environment do
     "rules" => ~w(rules),
     "nearest" => ~w(embed k agree min_similarity),
     "skills" => ~w(dirs),
+    "decider" => ~w(decider),
     "model" => Agent.keys()
   }
   @methods ~w(GET POST PUT PATCH DELETE)
@@ -231,6 +233,9 @@ defmodule Cascode.Environment do
         "skills" ->
           {Tier.Skills, dirs: l["dirs"], implementations: opts[:implementations] || %{}}
 
+        "decider" ->
+          {Tier.Decider, name: l["decider"], run: opts[:deciders][l["decider"]]}
+
         "model" ->
           {Tier.System2, model(env, l, opts)}
       end
@@ -248,7 +253,7 @@ defmodule Cascode.Environment do
 
   @doc """
   The environment that `:from` describes, with what it leaves out filled in; or one text that names each place that is
-  wrong. `:tools`, `:models` and `:embed` are looked at for the names it uses.
+  wrong. `:tools`, `:models`, `:embed` and `:deciders` are looked at for the names it uses.
   """
   @spec load(keyword) :: {:ok, t} | {:error, String.t()}
   def load(opts) do
@@ -704,6 +709,13 @@ defmodule Cascode.Environment do
       ["#{at}dirs: a list of folders"]
     end
   end
+
+  defp level("decider", l, at, _, opts, _),
+    do:
+      need(
+        is_map_key(opts[:deciders] || %{}, l["decider"]),
+        "#{at}decider: nothing was given at the start under this name"
+      )
 
   defp level("model", l, at, _, opts, dir), do: Agent.wrong(l, at, opts, dir)
 

@@ -257,6 +257,8 @@ defmodule Cascode.Environment.Design do
   defp level(%{"level" => "cache"}, _, _, _, said), do: as_it_was(said.tier["exact_cache"], "cache")
   defp level(%{"level" => "nearest"}, _, _, _, said), do: as_it_was(said.tier["nearest_case"], "nearest")
 
+  defp level(%{"level" => "decider"}, _, _, _, said), do: as_it_was(said.tier["decider"], "decider")
+
   defp level(%{"level" => "skills"}, _, design, input, said) do
     skills = skills(design)
     {looked, applying} = applying(skills, input)

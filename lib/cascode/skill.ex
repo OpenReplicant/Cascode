@@ -11,6 +11,7 @@ defmodule Cascode.Skill do
           decisions.json     what may be asked, and what may be answered (Cascode.Decision)
           data/<decision>.jsonl  labelled examples an implementation of that decision can be made from
           process.json       the skill as a flow of steps (Cascode.Process)
+          job.json           the skill in a context of its own (Cascode.Job)
           evals/cases.jsonl  inputs and the answers expected of it
 
   A skill whose files are not the ones its manifest was written for is **stale**: `live/1` refuses it, and so does
@@ -25,7 +26,7 @@ defmodule Cascode.Skill do
   @front ~r/\A---\r?\n(.*?)\r?\n---/s
 
   @enforce_keys [:dir, :name, :sha256]
-  defstruct [:dir, :name, :sha256, :triggers, :fast_path, :process, decisions: %{}, stale: []]
+  defstruct [:dir, :name, :sha256, :triggers, :fast_path, :process, :job, decisions: %{}, stale: []]
 
   @typedoc "`sha256` is the manifest's hash, which names this version; nil without `system1/`. `stale` says why it is."
   @type t :: %__MODULE__{
@@ -35,6 +36,7 @@ defmodule Cascode.Skill do
           triggers: map | nil,
           fast_path: map | nil,
           process: map | nil,
+          job: map | nil,
           decisions: map,
           stale: [String.t()]
         }
@@ -60,7 +62,9 @@ defmodule Cascode.Skill do
       fast_path = files["fast_path.json"] && json!(files["fast_path.json"], "fast_path.json")
       decisions = if files["decisions.json"], do: json!(files["decisions.json"], "decisions.json"), else: %{}
       process = files["process.json"] && json!(files["process.json"], "process.json")
+      job = files["job.json"] && json!(files["job.json"], "job.json")
       check!(triggers, fast_path, decisions)
+      job && Cascode.Job.check!(job)
       process && Cascode.Process.check!(process, decisions)
 
       {:ok,
@@ -71,6 +75,7 @@ defmodule Cascode.Skill do
          triggers: triggers,
          fast_path: fast_path,
          process: process,
+         job: job,
          decisions: decisions,
          stale: stale(manifest, md_sha256(md), Map.drop(files, @unlisted))
        }}
@@ -102,6 +107,10 @@ defmodule Cascode.Skill do
       _ -> ""
     end
   end
+
+  @doc "What SKILL.md tells a model to do: its text without the frontmatter."
+  def instructions(%__MODULE__{dir: dir}),
+    do: dir |> Path.join("SKILL.md") |> read!() |> String.replace(@front, "", global: false) |> String.trim()
 
   @doc "The SKILL.md of a new skill: its name and what it does."
   def words(name, about) do

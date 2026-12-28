@@ -145,6 +145,7 @@ actions led to, one after the other, is only written down. A way back through th
 | `cache` | none: it knows what it was taught |
 | `rules` | `rules`: `{"when": condition, "action", "confidence"}`, with the conditions of `Cascode.Condition` |
 | `nearest` | `embed`, a name given at the start; `k`, `agree`, `min_similarity` |
+| `decider` | `decider`, a function given at the start under this name: a small model trained for this decision, or a program that keeps up with something fast. It answers with an action or abstains (`Cascode.Tier.Decider`) |
 | `skills` | `dirs`, folders of [skills](../s1-specs/skill-standard.md) |
 | `model` | the agent: see below |
 

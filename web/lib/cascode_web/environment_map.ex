@@ -132,6 +132,7 @@ defmodule CascodeWeb.EnvironmentMap do
 
   defp about(%{"level" => "cache"}), do: "the very same event"
   defp about(%{"level" => "nearest"}), do: "the most alike cases"
+  defp about(%{"level" => "decider", "decider" => name}), do: name
   defp about(%{"level" => "skills"} = l), do: Enum.map_join(l["dirs"], ", ", &Path.basename/1)
 
   defp does(%{"do" => "http"} = a), do: String.replace(a["url"], ~r{\Ahttps?://}, "")

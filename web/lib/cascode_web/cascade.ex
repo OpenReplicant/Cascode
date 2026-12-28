@@ -100,6 +100,9 @@ defmodule CascodeWeb.Cascade do
   defp level(%{"level" => "nearest"}, at, _),
     do: band(at, "nearest: the most alike of the cases it was taught", nothing())
 
+  defp level(%{"level" => "decider", "decider" => name}, at, _),
+    do: band(at, "decider: #{text(name)}, which the program gives", nothing())
+
   defp level(%{"level" => "skills"}, at, design) do
     blocks =
       for {name, s} <- all(design) do

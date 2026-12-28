@@ -30,6 +30,16 @@ fourth is Morphogen's question flow (`morphogen/constrained.py`), by which a sma
 | `endEvent` | the work is done | `endEvent` | all |
 | `implementation` | what carries a step out | the deployment's `:implementations` and `:tools` | all |
 
+## What is looked at: SOSA (W3C)
+
+Not in 0.2; see "Next" in the standard.
+
+| Word | For | In 0.2 | Needed by |
+| --- | --- | --- | --- |
+| `Sensor` | what tells one small thing about what comes in, whoever answers it | not built | the player of unknown games |
+| `Observation`, `hasSimpleResult`, `resultTime` | one answer of it, and when | not built; a decision's entry in the ledger is close | the same |
+| `ObservableProperty` | what it tells of | not built | the same |
+
 ## The questions: DMN 1.3
 
 | Word | For | In 0.2 | Needed by |
