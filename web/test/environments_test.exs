@@ -565,6 +565,8 @@ defmodule CascodeWeb.EnvironmentsTest do
     start_supervised!({CascodeWeb, environments: ["desk", "watch"], today: lists, password: @password, port: 0})
     assert redirected_to(get(auth(), "/")) == "/environments"
     {:ok, _} = Session.event(watch, %{"type" => "disk", "source" => "monitor", "data" => %{"used" => 0.95}})
+    # it is decided beside this, and the page is read once
+    assert Enum.any?(1..100, fn _ -> Session.view(watch).asking != [] or Process.sleep(20) != :ok end)
 
     view = open("/environments")
     render_async(view, 2_000)
