@@ -141,7 +141,8 @@ levels answer, and the agent in it: its model, prompt, tools, files, memory and 
 - Nothing here grades answers. Teaching the cheap levels is a call you make.
 - The pages serve plain HTTP with one password, on 127.0.0.1. Put a proxy with TLS in front for anything else.
 - Privacy rests on what you configure: which providers are local, and which sources are open.
-- The other harnesses that can run System 2 (OpenCode, Qwen Code, Claude Code) were checked with one version each.
+- The other harnesses that can run System 2 (OpenCode, Qwen Code, Claude Code) were checked with one version each. Goose was checked on its own over the same
+  protocol, not yet when started by Cascode.
 
 ## Read on
 

@@ -164,6 +164,24 @@ defmodule Cascode.SessionTest do
              Session.view(says(ctx, does)).turns
   end
 
+  test "what it works on can be held, given a message and stopped with what was heard", ctx do
+    {session, requests} = model(ctx, [{:slow, "One. Two."}, "Then two."])
+    assert {:error, _} = Session.hold(session)
+    assert {:error, _} = Session.add(session, "x")
+    Session.subscribe(session)
+    {:ok, id} = Session.say(session, "count")
+    assert_receive {Session, _, {:turn, %{id: ^id, said: "One. Two."}}}, 5000
+    assert Session.hold(session) == :ok
+    assert Session.add(session, "slowly") == :ok
+    assert Session.go_on(session) == :ok
+    assert Session.interrupt(session, "One.") == :ok
+    assert %{state: :interrupted} = Session.await(session, id, 5000)
+    assert %{reply: "Then two."} = ask(session, "go on")
+    said = List.last(requests.())["messages"]
+    assert %{"role" => "assistant", "content" => "One."} = Enum.at(said, -2)
+    assert List.last(said)["content"] =~ "Two."
+  end
+
   test "a run that a stop cut off is there without an answer", ctx do
     {session, _} = model(ctx, [:hang])
     Session.subscribe(session)
@@ -619,9 +637,12 @@ defmodule Cascode.SessionTest do
 
   defp stopped?(pid) do
     case Process.info(pid, :messages) do
-      {:messages, waiting} -> Enum.any?(waiting, &(&1 in [:interrupt, {:cascode, :interrupt}]))
+      {:messages, waiting} ->
+        Enum.any?(waiting, &(&1 in [{:told, {:interrupt, nil}}, {:cascode, :interrupt, nil}]))
+
       # the stop has ended it
-      nil -> true
+      nil ->
+        true
     end
   end
 

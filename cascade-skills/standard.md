@@ -327,6 +327,30 @@ something to avoid are all made of signals, and differ in the sign and in whethe
 - **It reads, it does not steer.** No signal reaches the input of a decision or a prompt. Signals choose which labelled examples to learn from, and
   whether a cheaper implementation may take over. Such a change is tried first, outside the loop (Morphogen does it).
 
+## Next: outcomes
+
+A draft; none of it is built. The instructions of a skill are one way to a result. If a skill also says what the result is, in a form that can be checked, then other ways can
+be tried against the same words: a larger or smaller model, a script, a decision with a flow. `cascade/outcome.json`:
+
+```json
+{"outcome": "a reminder is set for the time the person meant, or they were asked for it",
+ "checks": {"set":   {"look": "reminders", "equals": {"field": "expected.reminders"}},
+            "asked": {"judge": "the reply asks for the time", "when": {"field": "expected.reminders", "eq": []}}},
+ "never":  {"invented": "a reminder with a time that nobody gave", "claimed": "the reply says it is set and it is not"},
+ "measures": {"cost": "less", "ms": "less"},
+ "paths": {"prose": {"skill": "SKILL.md"}, "flow": {"process": "process.json"}}}
+```
+
+- **Checks look at the world** where they can (`look`: what is there afterwards), and at the words only where the words are the result (`judge`).
+- **`never`** is not weighed against anything: one case of it and a path is out, however cheap.
+- **Cases** are those of `evals/cases.jsonl`, with `expected`. Some are held back: who writes a path, a person or a model, is told that they exist and not what they are.
+- **Paths compete.** Of those that pass, the cheapest by `measures` is used, and the others stay as what to fall back on. A path that fails in use goes back to be tried again.
+- **The outcome is changed by people.** A path may not change what it is measured by.
+
+Others have the parts: tests written from a specification of an agent ([TDAD](https://arxiv.org/abs/2603.08806)), contracts checked while an agent runs
+([Agent Behavioral Contracts](https://arxiv.org/abs/2602.22302)), cases kept beside a skill ([Agent Skills](https://agentskills.io/skill-creation/evaluating-skills)). What we
+have not found is several ways under one outcome, of which the cheapest that passes takes over.
+
 ## Next: what a level hands on
 
 A draft; none of it is built. A level that is not sure says so and the next begins afresh, but for a delegate that a skill picked (`start`). What the

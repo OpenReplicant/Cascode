@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **System 2 can be steered while it works**: held and let go on (`hold/1`, `go_on/1`), given one more message (`add/2`), and stopped with how much of its reply was heard
+  (`interrupt/2`); the next message then goes with what was not. A run that was stopped keeps its messages in the ledger. Cascode's loop asks a silent model once for its words, and
+  stops a call that keeps returning the same. The message `{:cascode, :interrupt}` is now `{:cascode, :interrupt, heard}`, and a backend in Elixir is given `added`.
+- **Goose as a backend, and as the default harness** (`Cascode.System2.Goose`, `backend: {:acp, opts}`), with Claude Code for Anthropic's own models.
+- **Draft, not built**: a skill that says what should come of it, with several ways to get there (`cascade-skills/standard.md`, "Next: outcomes").
 - **A board** (`Cascode.Board`): a graph in memory that events and actors write, with rules as data over several things and their links, which tell a session
   whatever came last. A rule may want that something is so for a time (`for_ms`), which is how a program says what it expects; attention goes along the links and fades
   (`attention`); and the events of a rule keep the `traceparent` of what caused them. **A loop that is inspected shows no keys**: a report of a crash could have held those of its tiers.

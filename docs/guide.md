@@ -67,10 +67,22 @@ check = [share: 0.1, target: 0.9, judge: [run: {MyLLM, :ask, []}, by: "qwen-27b"
 
 **System 2** is the last tier: an LLM agent, asked when every tier before it abstained. Its loop (ask the model, run the
 tools it calls, ask again) is Cascode's own by default, and needs nothing but a gateway. A harness can run it instead,
-over the [Agent Client Protocol](https://agentclientprotocol.com): OpenCode (checked with 1.19.6), Qwen Code (0.30.6)
+over the [Agent Client Protocol](https://agentclientprotocol.com): Goose is the one to take (`backend: {:acp, goose: [cmd: ...]}`, and the same gives
+Claude Code for Anthropic's own models), and OpenCode (checked with 1.19.6), Qwen Code (0.30.6)
 and Claude Code (2.1.355, on a model of its own, so never for a private task) are there, and another is a module with one function (`Cascode.System2.Backend`). A sub-agent can also be an agent that runs elsewhere
 with tools and a model of its own, such as a coding harness in a container, reached over the same protocol at a Unix socket
 (`Cascode.System2.Remote`): its steps and its patch go into the ledger, and nothing is applied.
+
+Which to take: a harness for a job that is handed over and comes back done; Cascode's own loop where a person is in the talk, since it
+can be steered in the middle. The first two work with a harness as well, where what is added waits until it has ended its turn:
+
+| Call (`Cascode.Session`, or `Cascode` with the process that decides) | What it does |
+| --- | --- |
+| `hold/1`, `go_on/1` | no more of the reply is shown and no tool runs until it may go on; the time does not count |
+| `add/2` | one more message for the work under way, read before its next turn |
+| `interrupt/2` with what was heard | stops it. What was heard stands as said, and the next message goes with what was not, and with the tools that were at work |
+
+The loop also asks a model once that ends without a word after a tool, and does not run a call a fourth time that returned the same three times.
 
 ```elixir
 system2 = {Cascode.Tier.System2,

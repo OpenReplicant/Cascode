@@ -913,6 +913,7 @@ defmodule Cascode.System2Test do
       prompt: "p",
       model: "m",
       tools: [],
+      added: fn -> [] end,
       call: fn "read", "{oops" -> "read cannot take that" end,
       ask: fn
         %{"messages" => [_]} ->
@@ -924,6 +925,111 @@ defmodule Cascode.System2Test do
     }
 
     assert Loop.run(run, []) == {:error, "the model's answer was cut off"}
+  end
+
+  test "a model that says nothing after a tool is asked once, and the same call is not run for ever", ctx do
+    ctx = %{ctx | backend: Loop}
+    read = {"read", %{"path" => "a.txt"}}
+    {decision, _, [_, _, asked]} = decide(ctx, [read, "", "It is 7421."], [])
+    assert decision["by"]["text"] == "It is 7421."
+    assert last(asked) =~ "said nothing"
+    {decision, _, _} = decide(ctx, [read, "", ""], [])
+    assert decision["by"]["reason"] == "the model ended without an answer"
+
+    File.rm!(ctx.path)
+    {_, lines, requests} = decide(ctx, [read, read, read, read, "Done."], [])
+    assert length(steps(lines, "tool")) == 3
+    assert result(List.last(requests)) =~ "three times"
+  end
+
+  test "a reply that was cut in on stands as far as it was heard, and the next message goes with the rest", ctx do
+    ctx = %{ctx | backend: Loop}
+    text = "The code is 7421. It was changed on Monday."
+    test = self()
+
+    for {heard, said, unsaid} <- [
+          {"The code is 7421.", "The code is 7421.", "It was changed on Monday."},
+          {"", "(stopped before anything was heard)", text},
+          {nil, text, nil}
+        ] do
+      File.rm(ctx.path)
+      watch = spawn_link(fn -> receive(do: ({:cascode, _} -> Cascode.interrupt(test, heard))) end)
+      {one, lines, _} = decide(ctx, [{:slow, text}], [], %{"text" => "The code?"}, [{"ModelText", watch}])
+      assert %{"tier" => "abstain", "by" => %{"reason" => "interrupted"}} = one
+      assert [%{"cut_off" => true} = ended] = entries(lines, "run_end")
+      assert ended["unsaid"] == unsaid
+
+      {_, _, [request]} = decide(ctx, ["Sure."], [], %{"text" => "Wait, which?", "earlier" => [one["seq"]]})
+      assert [_, %{"content" => "The code?"}, %{"role" => "assistant", "content" => ^said}, now] = request["messages"]
+      assert now["content"] =~ "Wait, which?"
+      assert now["content"] =~ "You were cut off"
+      if unsaid, do: assert(now["content"] =~ unsaid), else: refute(now["content"] =~ "Not heard")
+    end
+  end
+
+  test "one that was cut in on with a tool at work says so to the next", ctx do
+    ctx = %{ctx | backend: Loop}
+    test = self()
+    stuck = fn _ -> Cascode.interrupt(test) && Process.sleep(:infinity) end
+    {one, _, _} = decide(ctx, [{"recall", %{"query" => "q"}}], [recall: stuck], %{"text" => "x"})
+    {_, _, [request]} = decide(ctx, ["Yes."], [], %{"text" => "and?", "earlier" => [one["seq"]]})
+    assert last(request) =~ "You were using recall"
+  end
+
+  test "what is added while it works is read before its next turn, or has it go on", ctx do
+    test = self()
+    add = fn _ -> Cascode.add(test, "in Celsius") && Process.sleep(50) && {:ok, "warm"} end
+
+    {decision, lines, requests} =
+      decide(ctx, [{"cascode_recall", %{"query" => "q"}}, "20 degrees.", "Yes."], recall: add)
+
+    assert [%{"text" => "in Celsius"}] = steps(lines, "added")
+
+    if ctx.backend == Loop do
+      assert [_, %{"messages" => second}] = requests
+      assert %{"role" => "user", "content" => "in Celsius"} = List.last(second)
+    else
+      assert length(requests) == 3
+      assert decision["by"]["text"] =~ "Yes."
+    end
+  end
+
+  test "held, it shows nothing more and starts nothing until it may go on, and that time does not count", ctx do
+    ctx = %{ctx | backend: Loop}
+    test = self()
+
+    held = fn _ ->
+      Cascode.hold(test)
+      spawn(fn -> Process.sleep(700) && Cascode.go_on(test) end)
+      Process.sleep(20)
+      {:ok, "x"}
+    end
+
+    began = System.monotonic_time(:millisecond)
+    {decision, _, _} = decide(ctx, [{"recall", %{"query" => "q"}}, "Done."], recall: held, time: 600)
+    assert decision["by"]["text"] == "Done."
+    assert System.monotonic_time(:millisecond) - began >= 700
+
+    # and it can be stopped while it is held
+    stop = fn _ -> Cascode.hold(test) && Cascode.interrupt(test) && Process.sleep(:infinity) end
+    {decision, _, _} = decide(ctx, [{"recall", %{"query" => "q"}}], recall: stop)
+    assert decision["by"]["reason"] == "interrupted"
+  end
+
+  test "the harness is Goose, and Claude Code for Anthropic's own models", ctx do
+    alias Cascode.System2.{Backend, ClaudeCode, Goose}
+    own = [goose: [cmd: "/g"], claude: [cmd: "/c"]]
+    assert Backend.harness("claude-haiku-5-5", own) == {ClaudeCode, [cmd: "/c"]}
+    assert Backend.harness("gemma/gemma", own) == {Goose, [cmd: "/g"]}
+    {decision, lines, _} = decide(ctx, ["x"], backend: {:acp, goose: [cmd: "/no/such/goose"]})
+    assert decision["action"] == nil
+    assert [%{"backend" => "Cascode.System2.Goose"}] = entries(lines, "run")
+
+    run = %{model_url: "http://127.0.0.1:1/v1", model: "m", token: "t", home: ctx.dir, steps: 6}
+    %{cmd: "goose", args: ["acp"], env: env} = Goose.launch(run, [])
+    assert %{"OPENAI_HOST" => "http://127.0.0.1:1", "OPENAI_BASE_PATH" => "v1/chat/completions"} = env
+    config = env["GOOSE_PATH_ROOT"] |> Path.join("config/config.yaml") |> File.read!() |> JSON.decode!()
+    assert Enum.all?(config["extensions"], fn {_, e} -> e["enabled"] == false end)
   end
 
   test "OpenCode is started with every tool but ours denied, and no secret from this environment" do

@@ -74,7 +74,9 @@ defmodule Cascode.Tier.System2 do
   - `:untrusted` (default `[]`): which of `:workspace` and `:recall` hold text that strangers can write, or `true` when all that it reads or reports
     may be theirs, as of a delegate that runs elsewhere and reads the web;
   - `:backend`, `{module, opts}` (`Cascode.System2.Backend`): what runs the loop. Default `{Cascode.System2.Loop, []}`;
-    `Cascode.System2.OpenCode` and `Cascode.System2.QwenCode` hand it to a harness;
+    `{:acp, opts}` hands it to a harness over the Agent Client Protocol: Goose, or Claude Code for Anthropic's own models
+    (`Cascode.System2.Backend.harness/2`; with `:recipes`, which choose the model later, Goose). `Cascode.System2.OpenCode` and
+    `Cascode.System2.QwenCode` are there too. A sub-agent may have another than the one that asks it;
   - `:prompt` (the system prompt, in place of the default), `:skills` (a folder of skills, listed by description);
   - `:workspace` (a folder `read` may read), `:denied` (starts of names it may not, default `.env`, `.git`, `.ssh`);
   - `:outcomes` (default `false`): whether the `ledger` tool shows how past decisions came out and what was taught. On,
@@ -219,8 +221,12 @@ defmodule Cascode.Tier.System2 do
         Run.answer(from, seq)
         serve(pid, ref, ledger, if(entry["kind"] in ~w(run_end private untrusted), do: [entry | ends], else: ends))
 
-      {:cascode, :interrupt} ->
-        send(pid, :interrupt)
+      {:cascode, :interrupt, heard} ->
+        send(pid, {:told, {:interrupt, heard}})
+        serve(pid, ref, ledger, ends)
+
+      {:cascode, :run, message} ->
+        send(pid, {:told, message})
         serve(pid, ref, ledger, ends)
 
       {:DOWN, ^ref, _, _, {:ran, result}} ->
@@ -244,7 +250,7 @@ defmodule Cascode.Tier.System2 do
        )
        when map_size(input) == 2 and is_binary(text) do
     if Enum.all?(earlier, &exchange?/1),
-      do: {text, exchanges(earlier, opts, ledger)},
+      do: {text <> cut_off(List.last(earlier), opts, ledger), exchanges(earlier, opts, ledger)},
       else: {Cascode.JSON.encode!(input), []}
   end
 
@@ -283,6 +289,26 @@ defmodule Cascode.Tier.System2 do
   end
 
   defp exchange(_, _opts, _ledger), do: []
+
+  # what was not heard of the reply before, when that was stopped: beside the new message, where the model takes it up
+  defp cut_off(seq, opts, ledger) when is_integer(seq) do
+    decision = Ledger.fetch(ledger, seq)
+    run = decision["by"]["run"]
+    ended = if(run, do: Ledger.run_end(ledger, run)) || %{}
+
+    if ended["cut_off"] == true and exchange(decision, opts, ledger) != [] do
+      notes = [
+        ended["unsaid"] && "Not heard of it: \"#{ended["unsaid"]}\" Say that only if it still matters.",
+        ended["doing"] && "You were using #{Enum.join(ended["doing"], ", ")}: that may have been done or not."
+      ]
+
+      "\n\n[You were cut off in your last reply. #{notes |> Enum.filter(& &1) |> Enum.join(" ")}]"
+    else
+      ""
+    end
+  end
+
+  defp cut_off(_earlier, _opts, _ledger), do: ""
 
   defp said(role, text), do: %{"role" => role, "content" => text}
 

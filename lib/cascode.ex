@@ -279,11 +279,31 @@ defmodule Cascode do
   Interrupts the decision that the process `pid` is making: its System 2 run ends at once, in the middle of a reply or a
   tool, with the reason `"interrupted"`, so the tier abstains and `decide/2` returns. What the run had done stays in the
   ledger. The other tiers are too quick to interrupt. A process that is not deciding gets the message
-  `{:cascode, :interrupt}`, which it must drop, as a GenServer does, or its next run ends with it.
+  `{:cascode, :interrupt, heard}`, which it must drop, as a GenServer does, or its next run ends with it.
   """
-  @spec interrupt(pid) :: :ok
-  def interrupt(pid) when is_pid(pid) do
-    send(pid, {:cascode, :interrupt})
+  @spec interrupt(pid, String.t() | nil) :: :ok
+  def interrupt(pid, heard \\ nil) when is_pid(pid) and (is_binary(heard) or heard == nil) do
+    send(pid, {:cascode, :interrupt, heard})
+    :ok
+  end
+
+  @doc "Gives what System 2 is working on in `pid` one more message, which it reads before its next turn. Only Cascode's own loop does."
+  @spec add(pid, String.t()) :: :ok
+  def add(pid, text) when is_pid(pid) and is_binary(text), do: to_run(pid, {:add, text})
+
+  @doc """
+  Holds what System 2 is working on in `pid`: no more of its reply is shown, and no tool runs, until `go_on/1`. Nothing is lost and the
+  time does not count. A tool that runs already goes on, and so does a model that is writing: only what it writes waits.
+  """
+  @spec hold(pid) :: :ok
+  def hold(pid) when is_pid(pid), do: to_run(pid, :hold)
+
+  @doc "Lets it go on."
+  @spec go_on(pid) :: :ok
+  def go_on(pid) when is_pid(pid), do: to_run(pid, :go_on)
+
+  defp to_run(pid, message) do
+    send(pid, {:cascode, :run, message})
     :ok
   end
 
