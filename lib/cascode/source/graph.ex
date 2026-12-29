@@ -88,9 +88,9 @@ defmodule Cascode.Source.Graph do
 
   @impl true
   def init(opts) do
-    opts = Keyword.validate!(opts, [:session, :url, :wants, :key, :after, :on_cursor, :source] ++ @defaults)
-    session = Keyword.fetch!(opts, :session)
-    url = opts |> Keyword.fetch!(:url) |> to_string() |> String.trim_trailing("/")
+    opts = Cascode.Options.validate!(opts, [:session, :url, :wants, :key, :after, :on_cursor, :source] ++ @defaults)
+    session = Cascode.Options.fetch!(opts, :session)
+    url = opts |> Cascode.Options.fetch!(:url) |> to_string() |> String.trim_trailing("/")
     uri = URI.parse(url)
 
     (uri.scheme == "http" and uri.host not in [nil, ""]) || raise ArgumentError, ":url must be an http:// url"

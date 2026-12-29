@@ -31,6 +31,6 @@ defmodule Cascode.System2.Remote do
     unless match?([_ | _], opts[:for]) and opts[:for] -- [:private, :open] == [],
       do: raise(ArgumentError, "#{inspect(__MODULE__)} must say which tasks it is for: [:private], [:open] or both")
 
-    %{socket: Keyword.fetch!(opts, :socket), cwd: Keyword.fetch!(opts, :cwd), for: opts[:for]}
+    %{socket: Cascode.Options.fetch!(opts, :socket), cwd: Cascode.Options.fetch!(opts, :cwd), for: opts[:for]}
   end
 end

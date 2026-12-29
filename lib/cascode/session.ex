@@ -366,7 +366,7 @@ defmodule Cascode.Session do
     # the ledger and the decisions being made are linked to this process; only the second may crash alone
     Process.flag(:trap_exit, true)
     start = opts
-    {loop, opts} = Keyword.pop!(opts, :loop)
+    {loop, opts} = {Cascode.Options.fetch!(opts, :loop), Keyword.delete(opts, :loop)}
     exchanges = opts[:exchanges] || @exchanges
     (is_integer(exchanges) and exchanges > 0) || raise ArgumentError, ":exchanges is a whole number above 0"
     loop = if is_function(loop, 0), do: loop.(), else: loop
@@ -380,7 +380,7 @@ defmodule Cascode.Session do
     loop = Keyword.put(loop, :tiers, tiers)
     loop = if opts[:now], do: Keyword.put(loop, :tiers, tell_now(tiers, self())), else: loop
 
-    env = opts[:environment] && Environment.open(opts[:environment], Keyword.fetch!(loop, :ledger_path))
+    env = opts[:environment] && Environment.open(opts[:environment], Cascode.Options.fetch!(loop, :ledger_path))
 
     with {:ok, settings} <-
            check_settings(if(env, do: Map.take(env.settings, ~w(interrupt messages)), else: opts[:settings] || %{})),

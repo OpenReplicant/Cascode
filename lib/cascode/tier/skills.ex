@@ -45,7 +45,7 @@ defmodule Cascode.Tier.Skills do
 
     skills =
       opts
-      |> Keyword.fetch!(:dirs)
+      |> Cascode.Options.fetch!(:dirs)
       |> Enum.flat_map(&live/1)
       |> Enum.filter(&(&1.fast_path && filled?(&1, implementations)))
 

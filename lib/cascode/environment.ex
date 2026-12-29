@@ -257,7 +257,7 @@ defmodule Cascode.Environment do
   """
   @spec load(keyword) :: {:ok, t} | {:error, String.t()}
   def load(opts) do
-    from = Keyword.fetch!(opts, :from)
+    from = Cascode.Options.fetch!(opts, :from)
 
     with {:ok, map, dir, text} <- read(from),
          [] <- wrong(map, opts, dir) do

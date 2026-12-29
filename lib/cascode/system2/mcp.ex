@@ -31,7 +31,18 @@ defmodule Cascode.System2.MCP do
   def tool(server, tool) do
     tool =
       tool
-      |> Keyword.validate!([:name, :description, :parameters, :example, :for, :as, :always, :sends, :untrusted, :acts])
+      |> Cascode.Options.validate!([
+        :name,
+        :description,
+        :parameters,
+        :example,
+        :for,
+        :as,
+        :always,
+        :sends,
+        :untrusted,
+        :acts
+      ])
       |> Map.new()
 
     as = tool[:as] || tool.name
@@ -62,7 +73,13 @@ defmodule Cascode.System2.MCP do
       {"mcp-name", name} | own
     ]
 
-    case HTTP.fetch("POST", Keyword.fetch!(server, :url), headers, JSON.encode!(request), server[:timeout] || 60_000) do
+    case HTTP.fetch(
+           "POST",
+           Cascode.Options.fetch!(server, :url),
+           headers,
+           JSON.encode!(request),
+           server[:timeout] || 60_000
+         ) do
       {:ok, status, body} -> body |> messages() |> Enum.find(&answers?(&1, id)) |> result(status, body)
       {:error, reason} -> {:error, "The tool's server did not answer: #{inspect(reason)}"}
     end

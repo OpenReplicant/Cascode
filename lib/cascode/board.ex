@@ -96,7 +96,15 @@ defmodule Cascode.Board do
   @impl true
   def init(opts) do
     opts =
-      Keyword.validate!(opts, [:keep_ms, :read, attention: false, rules: %{}, to: [], source: "board", most: 10_000])
+      Cascode.Options.validate!(opts, [
+        :keep_ms,
+        :read,
+        attention: false,
+        rules: %{},
+        to: [],
+        source: "board",
+        most: 10_000
+      ])
 
     (is_integer(opts[:most]) and opts[:most] > 0) || raise ArgumentError, ":most is a number above 0"
 

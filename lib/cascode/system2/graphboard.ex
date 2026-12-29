@@ -59,7 +59,7 @@ defmodule Cascode.System2.Graphboard do
   end
 
   defp found(opts, query, limit) do
-    boards = opts[:boards] || [Keyword.fetch!(opts, :board)]
+    boards = opts[:boards] || [Cascode.Options.fetch!(opts, :board)]
     body = %{query: query, boards: boards, limit: limit, per_document: opts[:per_document] || 1}
     body = if opts[:ranking], do: Map.put(body, :ranking, opts[:ranking]), else: body
     passages(opts, opts[:visibility], body)
@@ -121,7 +121,7 @@ defmodule Cascode.System2.Graphboard do
   """
   def act(opts) do
     server = [
-      url: "#{Keyword.fetch!(opts, :url)}/mcp",
+      url: "#{Cascode.Options.fetch!(opts, :url)}/mcp",
       headers: fn -> bearer(opts) end,
       timeout: opts[:timeout] || 10_000
     ]
@@ -182,7 +182,7 @@ defmodule Cascode.System2.Graphboard do
   defp title(text), do: text |> String.split() |> Enum.join(" ") |> String.slice(0, 80)
 
   defp add(opts, what),
-    do: post(opts, "add", Map.merge(what, %{board: Keyword.fetch!(opts, :board), origin: "conversation"}))
+    do: post(opts, "add", Map.merge(what, %{board: Cascode.Options.fetch!(opts, :board), origin: "conversation"}))
 
   defp bearer(opts) do
     key = if is_function(opts[:key], 0), do: opts[:key].(), else: opts[:key]
@@ -196,7 +196,7 @@ defmodule Cascode.System2.Graphboard do
 
     case HTTP.fetch(
            method,
-           "#{Keyword.fetch!(opts, :url)}/api/#{path}",
+           "#{Cascode.Options.fetch!(opts, :url)}/api/#{path}",
            headers,
            body,
            opts[:timeout] || 10_000

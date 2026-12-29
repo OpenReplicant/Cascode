@@ -31,7 +31,7 @@ defmodule CascodeWeb.Router do
     quote bind_quoted: [path: path, opts: opts] do
       import Phoenix.LiveView.Router
 
-      server = Keyword.fetch!(opts, :session)
+      server = Cascode.Options.fetch!(opts, :session)
       title = Keyword.get(opts, :title, "Assistant")
       base = __MODULE__ |> Phoenix.Router.scoped_path(path) |> String.trim_trailing("/")
       private = %{cascode: %{base: base, socket: Keyword.get(opts, :socket, "/live")}}
@@ -58,7 +58,7 @@ defmodule CascodeWeb.Router do
     quote bind_quoted: [path: path, opts: opts] do
       import Phoenix.LiveView.Router
 
-      environments = Keyword.fetch!(opts, :environments)
+      environments = Cascode.Options.fetch!(opts, :environments)
       title = Keyword.get(opts, :title, "Environments")
       base = __MODULE__ |> Phoenix.Router.scoped_path(path) |> String.trim_trailing("/")
       private = %{cascode: %{base: base, socket: Keyword.get(opts, :socket, "/live")}}

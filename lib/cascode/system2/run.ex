@@ -107,7 +107,7 @@ defmodule Cascode.System2.Run do
 
   @doc "Checks and completes a run's options (see `Cascode.Tier.System2`); `classes` are those it may be given."
   def options!(opts, classes \\ :all) do
-    opts = opts |> Keyword.validate!(@defaults) |> Map.new()
+    opts = opts |> Cascode.Options.validate!(@defaults) |> Map.new()
     recipes = Recipes.load!(opts.recipes)
     is_binary(opts.gateway) || raise ArgumentError, "System 2 needs :gateway"
     if opts.model == nil and recipes == nil, do: raise(ArgumentError, "System 2 needs :model or :recipes")

@@ -41,11 +41,11 @@ defmodule Cascode.Source.Files do
 
   @impl true
   def init(opts) do
-    path = opts |> Keyword.fetch!(:path) |> Path.expand()
+    path = opts |> Cascode.Options.fetch!(:path) |> Path.expand()
     source = opts[:source] || path
 
     s = %{
-      session: Keyword.fetch!(opts, :session),
+      session: Cascode.Options.fetch!(opts, :session),
       source: source,
       path: path,
       every: opts[:every] || 2_000,

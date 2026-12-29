@@ -8,6 +8,7 @@
 - **A sense** (`Cascode.Sense`): tells one thing apart, by the cheapest level that can, and writes it on a board with how sure it is and what told it, where a rule can want it. It is
   corrected with a word (`correct/3`, and `Cascode.Session.teach/4` for any session), which holds from then on for the same text; `record/1` says how each level did. A
   board's `:to` takes a filter for each, `Cascode.Tier.ExactCache` an `:of`, and there is a hook `PostTeach`.
+- **Fixed: an error about options quoted all of them**, keys too, in what it raised and so in a log. Now only the option that is wrong is named.
 - **A board that is kept** (`Cascode.Board.Keep`): written to a Graphboard while it runs and loaded after a restart, expectations with the time they began. `own: true` on
   `Cascode.Source.Graph` marks what was written with its own key.
 - **Traces** (`Cascode.Trace`, OpenTelemetry over HTTP as JSON, no dependency): how long each level, run, model call and tool took, without content, in one trace with the event

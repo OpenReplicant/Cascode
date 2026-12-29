@@ -68,7 +68,7 @@ defmodule Cascode do
   """
   @spec new(keyword) :: {:ok, t} | {:error, term}
   def new(opts) do
-    path = Keyword.fetch!(opts, :ledger_path)
+    path = Cascode.Options.fetch!(opts, :ledger_path)
     hooks = opts |> Keyword.get(:hooks, []) |> Hooks.check!()
 
     taught =

@@ -60,12 +60,8 @@ defmodule Cascode.Sense do
     # what was said to be right comes first, and holds for the same data of another thing
     known = {Tier.ExactCache, of: "data", sources: ["person"], max_confidence: 1.0}
 
-    model =
-      if m = opts[:model],
-        do: [
-          {Tier.System2, [tools: []] ++ Keyword.merge([prompt: prompt(opts)], m) ++ [actions: labels ++ ["unknown"]]}
-        ],
-        else: []
+    asked = &([tools: [], prompt: prompt(opts)] |> Keyword.merge(&1) |> Keyword.put(:actions, labels ++ ["unknown"]))
+    model = if m = opts[:model], do: [{Tier.System2, asked.(m)}], else: []
 
     hooks = for event <- ~w(PostDecision PostTeach), do: {event, writer}
 

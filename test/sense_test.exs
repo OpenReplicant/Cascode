@@ -51,7 +51,7 @@ defmodule Cascode.SenseTest do
            %{"when" => %{"field" => "data.text", "matches" => "thanks"}, "action" => "calm", "confidence" => 0.9}
          ]}
       ],
-      model: [gateway: "http://127.0.0.1:#{port}/v1", model: "m/small", local: ["m"]]
+      model: [tools: [], gateway: "http://127.0.0.1:#{port}/v1", model: "m/small", local: ["m"]]
     ]
 
     %{board: board, sense: sense, opts: opts, says: says, path: path}
