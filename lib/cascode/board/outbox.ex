@@ -4,6 +4,7 @@ defmodule Cascode.Board.Outbox do
   # memory: at most @most, the oldest go first.
   use GenServer
   require Logger
+  alias Cascode.Event.Filter
   alias Cascode.Session
 
   @most 1_000
@@ -14,10 +15,12 @@ defmodule Cascode.Board.Outbox do
   def send(outbox, events), do: GenServer.cast(outbox, {:send, events})
 
   @impl true
-  def init(session), do: {:ok, %{session: session, out: :queue.new(), wait: nil}}
+  def init({session, %{} = filter}), do: {:ok, %{session: session, filter: filter, out: :queue.new(), wait: nil}}
+  def init(session), do: {:ok, %{session: session, filter: nil, out: :queue.new(), wait: nil}}
 
   @impl true
   def handle_cast({:send, events}, s) do
+    events = if s.filter, do: Enum.filter(events, &Filter.matches?(s.filter, &1)), else: events
     out = Enum.reduce(events, s.out, &:queue.in/2)
     over = :queue.len(out) - @most
     if over > 0, do: Logger.warning("Cascode.Board: #{over} events that waited for a session are dropped")

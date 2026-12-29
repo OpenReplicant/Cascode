@@ -233,6 +233,13 @@ defmodule Cascode.Session do
   def rate(session, id, good?, note \\ nil), do: GenServer.call(session, {:rate, id, good?, note})
 
   @doc """
+  Says what the right answer to decision `seq` was, `%{"action" => a, "confidence" => c}`: the levels that learn from `source` have it from the next event on
+  (`Cascode.teach/5`), and after a restart. `{:error, why}` when there is no such decision.
+  """
+  def teach(session, seq, %{"action" => a} = answer, source \\ "person") when is_integer(seq) and is_binary(a),
+    do: GenServer.call(session, {:teach, seq, answer, source})
+
+  @doc """
   What came of a decision, from whoever saw it: the environment, a monitor, a look-back, a person. `about` names the
   decision, `%{"decision" => seq}`, or the event it was about, `%{"event" => id, "source" => source}` (the event's own
   `id` and `source`; the latest such event, and its latest decision). `outcome` names who reports it, `"source"`, and
@@ -721,6 +728,16 @@ defmodule Cascode.Session do
 
       _ ->
         {:reply, {:error, :no_such_decision}, s}
+    end
+  end
+
+  def handle_call({:teach, seq, answer, source}, _from, s) do
+    with {:ok, _} <- decided(s.loop.ledger, %{"decision" => seq}) do
+      input = Ledger.fetch(s.loop.ledger, seq)["input"]
+      {:ok, loop} = Cascode.teach(s.loop, input, answer, source, decision: seq)
+      {:reply, :ok, %{s | loop: loop, lanes: lanes(loop, {:all, self()})}}
+    else
+      {:error, {:missing, why}} -> {:reply, {:error, why}, s}
     end
   end
 

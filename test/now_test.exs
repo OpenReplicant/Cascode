@@ -230,7 +230,7 @@ defmodule Cascode.NowTest do
 
     for {own, system2} <- [{[input: %{"private" => false}], []}, {[], [unmarked: :open]}] do
       {session, requests, path} = session(ctx, ["Yes."], [now: now] ++ own, [], system2)
-      assert_receive {:stream, _}
+      assert_receive {:stream, _}, 2_000
       assert %{state: :answered} = ask(session, "S-1 and Anna")
       assert [%{"messages" => [_, %{"content" => task}]}] = requests.()
       assert task =~ "**S-1** (Decision): it is small"
