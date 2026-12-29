@@ -290,20 +290,47 @@ defmodule Cascode.Board.State do
     if MapSet.size(next) == 0, do: seen, else: grow(s, MapSet.union(seen, next), next, steps - 1)
   end
 
-  @doc "The same as words for a language model, at most `most` characters: each thing, what it says of itself, and its links."
+  @doc """
+  The same as words for a language model: each thing, what it says of itself, and its links. The things that were asked about come first, in
+  the order they were asked in. Only whole things are told of, as many as fit in `most` characters; the first is cut if it alone is longer.
+  """
   def text(s, ids, steps, most) do
     %{"nodes" => nodes, "edges" => edges} = around(s, ids, steps)
     from = Enum.group_by(edges, & &1["source"])
-    # those that were asked about first
-    {first, rest} = Enum.split_with(nodes, &(&1["id"] in ids))
+    place = ids |> Enum.with_index() |> Map.new()
 
-    (first ++ rest)
-    |> Enum.map_join("\n", fn node ->
+    nodes
+    |> Enum.sort_by(&{place[&1["id"]] || map_size(place), &1["id"]})
+    |> Enum.reduce_while({[], 0}, fn node, {told, length} ->
       props = for {k, v} <- Enum.sort(node["props"]), do: "\n  #{k}: #{plain(v)}"
       links = for l <- from[node["id"]] || [], do: "\n  #{l["relation"]} -> #{called(s, l["target"])}"
-      IO.iodata_to_binary(["- ", called(s, node["id"]), props, links])
+      text = IO.iodata_to_binary(["- ", called(s, node["id"]), props, links])
+      length = length + String.length(text) + 1
+
+      cond do
+        length <= most + 1 -> {:cont, {[text | told], length}}
+        told == [] -> {:halt, {[String.slice(text, 0, most)], length}}
+        true -> {:halt, {told, length}}
+      end
     end)
-    |> String.slice(0, most)
+    |> then(fn {told, _} -> told |> Enum.reverse() |> Enum.join("\n") end)
+  end
+
+  @doc "How many links a thing has."
+  def degree(s, id), do: Enum.sum(for way <- [:out, :in], do: MapSet.size(s.ends[{id, way}] || MapSet.new()))
+
+  @doc "What this id is linked to, either way: `{id, spread}`, where the spread is the `weight` of the link, from 0 to 1 (1 when it has none)."
+  def beside(s, id) do
+    for l <- links(s, id),
+        link = s.links[l],
+        end_ <- [link["source"], link["target"]],
+        end_ != id,
+        is_map_key(s.nodes, end_) do
+      case link["props"]["weight"] do
+        w when is_number(w) -> {end_, w |> max(0) |> min(1)}
+        _ -> {end_, 1}
+      end
+    end
   end
 
   defp called(s, id) do

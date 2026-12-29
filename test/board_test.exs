@@ -155,6 +155,149 @@ defmodule Cascode.BoardTest do
     end
   end
 
+  describe "an expectation" do
+    @answered %{
+      "where" => [
+        %{"as" => "question", "type" => "Question"},
+        %{"as" => "answer", "of" => "question", "link" => "answers", "way" => "in", "none" => true}
+      ],
+      "for_ms" => 80,
+      "give" => %{"type" => "expectation.missed", "data" => %{"text" => "{question.name}", "ms" => "{so.ms}"}},
+      "in_time" => %{"type" => "expectation.met", "data" => %{"ms" => "{so.ms}"}},
+      "over" => %{"type" => "expectation.late"}
+    }
+
+    defp ask(board, key),
+      do: nodes(board, [%{"type" => "Question", "key" => key, "name" => "Where is #{key}?"}])
+
+    defp reply(board, key) do
+      Board.add(board, %{
+        "nodes" => [%{"type" => "Answer", "key" => key}],
+        "edges" => [%{"source" => ["Answer", key], "relation" => "answers", "target" => ["Question", key]}]
+      })
+    end
+
+    test "is met in time, missed once, or met late" do
+      {board, _} = board(rules: %{"answered" => @answered})
+      :ok = ask(board, "a")
+      :ok = ask(board, "b")
+      :ok = reply(board, "a")
+      assert_receive {:event, %{"type" => "expectation.met", "subject" => "Question:a", "data" => %{"ms" => ms}}}, 60
+      assert String.to_integer(ms) < 80
+      assert_receive {:event, %{"type" => "expectation.missed", "subject" => "Question:b"} = missed}, 500
+      assert missed["data"]["text"] == "Where is b?"
+      assert String.to_integer(missed["data"]["ms"]) >= 80
+      # another word about it is no second miss
+      :ok = nodes(board, [%{"type" => "Question", "key" => "b", "props" => %{"n" => 1}}])
+      refute_receive {:event, _}, 150
+      :ok = reply(board, "b")
+      assert_receive {:event, %{"type" => "expectation.late", "subject" => "Question:b"}}
+      none()
+    end
+
+    test "counts again from the start after a break" do
+      {board, _} = board(rules: %{"answered" => Map.drop(@answered, ["in_time", "over"])})
+      :ok = ask(board, "a")
+      Process.sleep(50)
+      :ok = reply(board, "a")
+      :ok = Board.remove(board, "Answer:a")
+      refute_receive {:event, _}, 50
+      assert_receive {:event, %{"type" => "expectation.missed"}}, 500
+      none()
+    end
+
+    test "goes with its rule, and stays while the rule does" do
+      {board, _} = board(rules: %{"answered" => @answered, "other" => %{@answered | "over" => %{"type" => "x"}}})
+      :ok = ask(board, "a")
+      :ok = Board.rules(board, %{"answered" => @answered})
+      assert_receive {:event, %{"type" => "expectation.missed"}}, 500
+      refute_receive {:event, _}, 150
+    end
+
+    test "is not judged when its thing is only forgotten" do
+      {board, _} = board(rules: %{"answered" => @answered}, most: 3)
+      :ok = ask(board, "a")
+      for n <- 1..4, do: :ok = nodes(board, [%{"type" => "Note", "key" => "#{n}"}])
+      assert [] = Board.find(board, [%{"as" => "q", "type" => "Question"}])
+      refute_receive {:event, _}, 150
+    end
+
+    test "that is wrong is refused" do
+      wrong = &assert_raise(ArgumentError, &2, fn -> Rule.check!(%{"r" => Map.merge(@answered, &1)}) end)
+      wrong.(%{"for_ms" => "1h"}, ~r/at most 28 days/)
+      wrong.(%{"for_ms" => nil}, ~r/goes with `for_ms`/)
+      wrong.(%{"where" => [%{"as" => "so", "type" => "Question"}]}, ~r/has `as`/)
+    end
+  end
+
+  test "an event of a rule goes on with the trace of what made it so, also when it was waited for" do
+    read = fn %{"data" => batch} -> batch end
+    now = %{"where" => [%{"as" => "q", "type" => "Question"}], "give" => %{"type" => "now"}}
+
+    {board, _} =
+      board(
+        rules: %{"now" => now, "later" => Map.merge(now, %{"for_ms" => 30, "give" => %{"type" => "later"}})},
+        read: read
+      )
+
+    trace = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
+    batch = %{"nodes" => [%{"type" => "Question", "key" => "a"}]}
+    {:ok, _} = Cascode.Session.event(board, Event.new("asked", "app", batch, %{"traceparent" => trace}))
+    assert_receive {:event, %{"type" => "now", "traceparent" => ^trace}}
+    assert_receive {:event, %{"type" => "later", "traceparent" => ^trace}}, 500
+  end
+
+  describe "attention" do
+    defp linked(opts) do
+      {:ok, board} = Board.start_link(opts)
+      :ok = nodes(board, for(k <- ~w(a b c d e), do: %{"type" => "T", "key" => k, "name" => k}))
+
+      :ok =
+        edges(
+          board,
+          for(
+            {to, w} <- [{"b", 1}, {"c", 0.25}, {"d", 0}],
+            do: %{"source" => ["T", "a"], "relation" => "r", "target" => ["T", to], "props" => %{"weight" => w}}
+          )
+        )
+
+      board
+    end
+
+    test "goes along the links by their weight, and the strongest is told first" do
+      board = linked(attention: [change: 0.0001, floor: 0.01])
+      assert Board.lit(board) == []
+      :ok = Board.light(board, "T:a", 0.9)
+      assert [{"T:a", a}, {"T:b", b}, {"T:c", c}] = Board.lit(board)
+      assert_in_delta a, 0.9, 0.001
+      assert_in_delta b, 0.3, 0.001
+      assert_in_delta c, 0.075, 0.001
+
+      :ok = Board.light(board, "T:c", 0.99)
+      assert "- T c" <> _ = text = Board.text(board, :lit)
+      assert text =~ "- T a\n  r -> T b\n  r -> T c"
+      # only whole things, as many as fit
+      assert Board.text(board, :lit, most: 12) == "- T c"
+      :ok = Board.remove(board, "T:c")
+      assert [{"T:a", _}, {"T:b", _}] = Board.lit(board)
+    end
+
+    test "is drawn by a change, and fades" do
+      board = linked(attention: [half_life: 30])
+      :ok = nodes(board, [%{"type" => "T", "key" => "e", "props" => %{"n" => 1}}])
+      assert {"T:e", _} = board |> Board.lit() |> List.keyfind("T:e", 0)
+      Process.sleep(250)
+      assert Board.lit(board) == []
+    end
+
+    test "is off unless it is asked for" do
+      board = linked([])
+      assert {:error, _} = Board.light(board, "T:a")
+      assert Board.lit(board) == []
+      assert Board.text(board, :lit) == ""
+    end
+  end
+
   test "random writes in random order: a rule has said the same as looking at everything" do
     :rand.seed(:exsss, {1, 2, 3})
 

@@ -17,16 +17,31 @@ defmodule Cascode.Board.Rule do
   - `give`: the event that is sent when it becomes so: its `type`, and `data` in which `{customer.name}` is what a thing says of itself (`id`,
     `type`, `key`, `name`, or a property). Of several things at most ten, with commas between.
   - `over`, if need be: the event for when it stops being so, filled with what was found when it began.
+  - `for_ms`, if need be: it is told only once it was so for this long without a break (at most 28 days). `in_time` is then the event for when it
+    stopped being so before that; `{so.ms}` in either is how long it was so.
+
+  **An expectation** is such a rule. What is waited for is written on the board before the program acts, and its absence is the pattern:
+
+      {"answered": {
+        "where": [{"as": "question", "type": "Question"},
+                  {"as": "answer", "of": "question", "link": "answers", "way": "in", "none": true}],
+        "for_ms": 86400000,
+        "give": {"type": "expectation.missed", "data": {"text": "Nobody answered {question.name}"}},
+        "in_time": {"type": "expectation.met", "data": {"ms": "{so.ms}"}}}}
+
+  What goes from the board with nothing having come counts as neither. Time is counted from when the board heard of it, so it begins again when the
+  board does.
 
   **It does not matter what came last.** Each change is followed back through the pattern to the things it may be about, and only those are
   looked at again. A rule tells once of each thing that it becomes so for, and again only after it had stopped being so: a second complaint
-  is not told. There is no time in it yet: "no answer within a day" cannot be said.
+  is not told.
   """
   alias Cascode.Condition
   alias Cascode.Board.State
 
   @given ~w(id type key name)
   @named 10
+  @longest 28 * 24 * 3_600_000
   @name ~r/\A[a-z][a-z0-9_]{0,29}\z/
 
   @doc "Raises `ArgumentError` unless these are rules by name; gives them back."
@@ -39,12 +54,29 @@ defmodule Cascode.Board.Rule do
 
   defp wrong(name, %{"where" => where, "give" => give} = rule) do
     cond do
-      not is_binary(name) -> "its name is text"
-      Map.keys(rule) -- ~w(where give over) != [] -> "it has only `where`, `give` and `over`"
-      why = wrong_where(where) -> why
-      not told?(give) -> "`give` has a `type`, and maybe `data`"
-      not (rule["over"] == nil or told?(rule["over"])) -> "`over` has a `type`, and maybe `data`"
-      true -> nil
+      not is_binary(name) ->
+        "its name is text"
+
+      Map.keys(rule) -- ~w(where give over for_ms in_time) != [] ->
+        "it has only `where`, `give`, `over`, `for_ms` and `in_time`"
+
+      why = wrong_where(where) ->
+        why
+
+      not told?(give) ->
+        "`give` has a `type`, and maybe `data`"
+
+      not (rule["over"] == nil or told?(rule["over"])) ->
+        "`over` has a `type`, and maybe `data`"
+
+      not (rule["for_ms"] == nil or rule["for_ms"] in 1..@longest) ->
+        "`for_ms` is a whole number of ms, at most 28 days"
+
+      not (rule["in_time"] == nil or (told?(rule["in_time"]) and rule["for_ms"] != nil)) ->
+        "`in_time` has a `type`, and goes with `for_ms`"
+
+      true ->
+        nil
     end
   end
 
@@ -52,7 +84,7 @@ defmodule Cascode.Board.Rule do
 
   @doc "`nil`, or what is wrong with a `where`."
   def wrong_where([first | rest]) when is_map(first) do
-    known? = &(is_binary(&1) and &1 =~ @name)
+    known? = &(is_binary(&1) and &1 =~ @name and &1 != "so")
 
     cond do
       Map.keys(first) -- ~w(as type when) != [] or not known?.(first["as"]) or
@@ -171,10 +203,11 @@ defmodule Cascode.Board.Rule do
   defp fits?(node, p),
     do: (p["type"] == nil or node["type"] == p["type"]) and (p["when"] == nil or Condition.matches?(node, p["when"]))
 
-  @doc "The event of `give` or `over`, filled with what was found."
-  def event(%{"type" => type} = told, found, source, id) do
+  @doc "The event of `give`, `over` or `in_time`, filled with what was found, and with `more` attributes."
+  def event(%{"type" => type} = told, found, source, id, more \\ %{}) do
     strangers? = found |> Map.values() |> List.flatten() |> Enum.any?(&(&1["untrusted"] == true))
-    more = if strangers?, do: %{"subject" => id, "untrusted" => true}, else: %{"subject" => id}
+    more = Map.put(more, "subject", id)
+    more = if strangers?, do: Map.put(more, "untrusted", true), else: more
     Cascode.Event.new(type, source, fill(told["data"] || %{}, found), more)
   end
 

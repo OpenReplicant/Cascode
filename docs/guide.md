@@ -291,7 +291,23 @@ children = [
 
 Actors write on it (`add/2`, `remove/2`), are told of each write (`subscribe/1`) and ask it (`find/2` by a pattern, `around/3`, and `text/3` for a prompt). Rules
 can be changed while it runs. It is for what may be lost: nothing is on disk, and the oldest is forgotten. A write costs some 10 to 20 microseconds
-with 10,000 things, and about 50 with 20 rules that look at the same kind (measured 2026-12-28 on a Ryzen 7 5700X3D).
+with 10,000 things, about 50 with 20 rules that look at the same kind, and some 90 more with attention (measured 2026-12-28 on a Ryzen 7 5700X3D).
+
+**What was expected** is such a rule too, with time in it. The program writes on the board what it waits for before it acts; the rule wants that there is no answer
+`for_ms` long, and tells `in_time` when it came before that:
+
+```elixir
+"answered" => %{
+  "where" => [%{"as" => "question", "type" => "Question"},
+              %{"as" => "answer", "of" => "question", "link" => "answers", "way" => "in", "none" => true}],
+  "for_ms" => 86_400_000,
+  "give" => %{"type" => "expectation.missed", "data" => %{"text" => "Nobody answered {question.name}"}},
+  "in_time" => %{"type" => "expectation.met", "data" => %{"ms" => "{so.ms}"}}}
+```
+
+**Attention on a board** (`attention: true`) says how strongly each thing is lit. A change lights a little, an actor lights more (`light/3`), a part goes along the links by
+their `weight`, and it fades with time. `Cascode.Board.text(board, :lit, most: 3_000)` is then the context for a model: the strongest first, as much as fits. The arithmetic
+is that of the picture of now, below, which lights what a Graphboard knows; this one lights what is on the board.
 
 **The picture of now** (`Cascode.Now`) is the part of what is known that is active at this moment. A graph holds what is
 known ([Graphboard](https://github.com/OpenReplicant/Graphboard) is one; another is a module with six functions,
