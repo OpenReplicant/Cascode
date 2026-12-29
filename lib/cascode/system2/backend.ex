@@ -21,7 +21,8 @@ defmodule Cascode.System2.Backend do
 
   `ask.(request)` sends one chat request (the conversation so far; the run puts its prompt first) and returns the reply as
   `Cascode.System2.Reply` reads it. An error is final: the model failed, or the run has passed a cap. `call.(name,
-  arguments)` runs one tool and returns the text for the model, whether or not the tool succeeded.
+  arguments)` runs one tool and returns the text for the model, whether or not the tool succeeded. `added.()` returns what a
+  person said since it was last asked (`Cascode.add/2`), for the next request.
   """
   @type run :: %{
           task: String.t(),
@@ -30,7 +31,8 @@ defmodule Cascode.System2.Backend do
           model: String.t(),
           tools: [map],
           ask: (map -> {:ok, map} | {:error, String.t()}),
-          call: (String.t(), term -> String.t())
+          call: (String.t(), term -> String.t()),
+          added: (-> [String.t()])
         }
 
   @typedoc "What `launch/2` is told. `:time` is in ms."
@@ -54,4 +56,12 @@ defmodule Cascode.System2.Backend do
             }
   @callback connect(opts :: keyword) :: %{socket: String.t(), cwd: String.t(), for: [:private | :open]}
   @optional_callbacks run: 2, launch: 2, connect: 1
+
+  @doc """
+  The harness for `model`, as `{module, opts}`: what `backend: {:acp, opts}` stands for. Claude Code for Anthropic's own models under their own
+  names (`claude-...`), Goose for every other. `opts` has the options of each under its name:
+  `{:acp, goose: [cmd: "/path/to/goose"], claude: [cmd: "/path/to/claude-agent-acp"]}`.
+  """
+  def harness("claude-" <> _, opts), do: {Cascode.System2.ClaudeCode, opts[:claude] || []}
+  def harness(_model, opts), do: {Cascode.System2.Goose, opts[:goose] || []}
 end

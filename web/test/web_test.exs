@@ -284,7 +284,7 @@ defmodule CascodeWeb.WebTest do
 
         %{"text" => "wait"} ->
           send(test, {:waiting, self()})
-          receive(do: ({:cascode, :interrupt} -> {:abstain, %{"reason" => "interrupted"}}))
+          receive(do: ({:cascode, :interrupt, _} -> {:abstain, %{"reason" => "interrupted"}}))
       end)
     )
 

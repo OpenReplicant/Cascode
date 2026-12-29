@@ -208,8 +208,21 @@ defmodule Cascode.Session do
   @doc "Waits until turn `id` has ended, and returns it; `nil` when there is none, or it was forgotten meanwhile."
   def await(session, id, timeout \\ :infinity), do: GenServer.call(session, {:await, id}, timeout)
 
-  @doc "Interrupts what System 2 is working on; `:ok` too when there is nothing."
-  def interrupt(session), do: GenServer.call(session, :interrupt)
+  @doc """
+  Interrupts what System 2 is working on; `:ok` too when there is nothing. A voice says with `heard` how much of the reply was heard: that
+  much stands as said, and the next message goes with what was not (`Cascode.interrupt/2`).
+  """
+  def interrupt(session, heard \\ nil), do: GenServer.call(session, {:interrupt, heard})
+
+  @doc """
+  Gives what System 2 is working on one more message (`Cascode.add/2`); `{:error, why}` when it works on nothing. One that comes as the
+  work ends may go unread: what must have an answer is said (`say/2`).
+  """
+  def add(session, text) when is_binary(text), do: GenServer.call(session, {:run, {:add, text}})
+
+  @doc "Holds what System 2 is working on (`Cascode.hold/1`), and lets it go on."
+  def hold(session), do: GenServer.call(session, {:run, :hold})
+  def go_on(session), do: GenServer.call(session, {:run, :go_on})
 
   @doc "Begins another conversation. The ledger keeps the one before."
   def new(session), do: GenServer.call(session, :new)
@@ -674,7 +687,20 @@ defmodule Cascode.Session do
     end
   end
 
-  def handle_call(:interrupt, _from, s), do: {:reply, :ok, stop_work(s, false, "request")}
+  def handle_call({:interrupt, heard}, _from, s), do: {:reply, :ok, stop_work(s, false, "request", heard)}
+
+  def handle_call({:run, _message}, _from, %{work: nil} = s), do: {:reply, {:error, "it works on nothing now"}, s}
+
+  def handle_call({:run, message}, _from, s) do
+    :ok =
+      case message do
+        {:add, text} -> Cascode.add(s.work.pid, text)
+        :hold -> Cascode.hold(s.work.pid)
+        :go_on -> Cascode.go_on(s.work.pid)
+      end
+
+    {:reply, :ok, s}
+  end
 
   def handle_call(:new, _from, s) do
     {:ok, _, _} = Ledger.append(s.loop.ledger, %{"kind" => "conversation"})
@@ -1223,13 +1249,14 @@ defmodule Cascode.Session do
   defp exchange(t), do: %{"text" => t.text, "reply" => "(no answer: #{t.why || "interrupted"})"}
 
   # the calls that wait are refused first: their run is stopped, and nobody would hear a later yes
-  defp stop_work(%{work: nil} = s, _again, _by), do: s
+  defp stop_work(s, again, by, heard \\ nil)
+  defp stop_work(%{work: nil} = s, _again, _by, _heard), do: s
 
-  defp stop_work(s, again, by) do
+  defp stop_work(s, again, by, heard) do
     # an action that waits for a yes is no part of the run
     runs = for {id, a} <- s.asking, a.call.run, do: id
     s = Enum.reduce(runs, s, &close(&2, &1, {:block, "interrupted"}, "session"))
-    Cascode.interrupt(s.work.pid)
+    Cascode.interrupt(s.work.pid, heard)
     # it may be stopped twice before it ends: the first says what stopped it, and any may say that it does not go again
     again = again and (s.work.stopped == nil or s.work.again)
     %{s | work: %{s.work | again: again, stopped: s.work.stopped || by}}
