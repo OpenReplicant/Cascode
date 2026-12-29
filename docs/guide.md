@@ -342,6 +342,25 @@ needed one costs nothing until something else was noticed:
 `Cascode.Sense.record("var/mood.jsonl")` says how often each level told it, and how often it was right. A level that is often wrong, or a model that is asked often, is what to work on.
 Give each of `:to` a filter (`Cascode.Event.Filter`) as here, or every event of the board goes to all of them.
 
+**Which questions to ask now** (`Cascode.Questions`). A sense is asked when a rule sends it an event; when there are many, and some are slow, something has to say which are worth it.
+What is so is told as features, and patterns over them, as data, wake the questions they make possible. Each runs in its own process and its answer is features again. Those that
+share a slow thing, such as the model on the one GPU, wait for it: the one with the most to gain for its time goes first, and what cannot be done within the event's budget is not begun:
+
+```elixir
+{Cascode.Questions, name: :asks, ask: &MyAgent.ask/3, lanes: %{"gpu" => 1}, questions: %{
+  "desk"    => %{"when" => %{"field" => "app", "in" => ["editor", "terminal"]}, "gives" => %{"says.app" => %{"work" => 0.8}}},
+  "who"     => %{"when" => %{"field" => "voices", "gt" => 1}, "lane" => "gpu", "cost_ms" => 600, "worth" => 2},
+  "silence" => %{"when" => %{"field" => "heard", "exists" => true}, "for_ms" => 60_000, "gives" => %{"quiet" => true}}},
+ then: {Cascode.Situations, Cascode.Situations.new(situations)}}
+```
+
+A pattern is checked only when a feature it names has changed, so the many that are not about what just happened cost nothing. `Cascode.Questions.record(:asks)` says how often an answer
+changed anything, how often a question came too late, and what it takes.
+
+**Situations** (`Cascode.Situations`) add the answers up to what kind of moment it is: several at once, each with how likely it is, fading by themselves when nothing speaks for them any
+more. So there is no switch between modes. `line/1` is a short line for the end of a prompt, `setting/3` a number that they blend, and `allowed?/2` what none of them forbids: a guess
+makes an agent more careful, never less. `correct/2` says what was so, and each source counts for more or less from then on.
+
 **Attention on a board** (`attention: true`) says how strongly each thing is lit. A change lights a little, an actor lights more (`light/3`), a part goes along the links by
 their `weight`, and it fades with time. `Cascode.Board.text(board, :lit, most: 3_000)` is then the context for a model: the strongest first, as much as fits. The arithmetic
 is that of the picture of now, below, which lights what a Graphboard knows; this one lights what is on the board.

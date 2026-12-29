@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Which questions to ask now** (`Cascode.Questions`): patterns over features, as data and filed by feature, wake questions; each runs in its own process, answers wake others, and what shares a
+  slow model is chosen by what it is worth for its time within an event's budget. **Situations** (`Cascode.Situations`) add the answers up: several at once with how likely each is, fading,
+  corrected with a word, and only ever making an agent more careful.
 - **System 2 can be steered while it works**: held and let go on (`hold/1`, `go_on/1`), given one more message (`add/2`), and stopped with how much of its reply was heard
   (`interrupt/2`); the next message then goes with what was not. A run that was stopped keeps its messages in the ledger. Cascode's loop asks a silent model once for its words, and
   stops a call that keeps returning the same. The message `{:cascode, :interrupt}` is now `{:cascode, :interrupt, heard}`, and a backend in Elixir is given `added`.
