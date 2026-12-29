@@ -28,7 +28,7 @@ defmodule Cascode.System2.Run do
     in Elixir also the `messages` of the exchange, as the model had them.
   """
 
-  alias Cascode.{ACP, Hooks, HTTP, JSON, Skill}
+  alias Cascode.{ACP, Hooks, HTTP, JSON, Skill, Trace}
   alias Cascode.System2.{Context, Guard, Loop, Recipes, Reply, Think, Tools}
 
   # ms between two looks at a reply that is still being written
@@ -278,6 +278,16 @@ defmodule Cascode.System2.Run do
     entry = Map.merge(entry, about)
     id = record.(entry)
     started = now()
+
+    named = if about["agent"], do: "invoke_agent #{about["agent"]}", else: "invoke_agent"
+
+    called = %{
+      "gen_ai.operation.name" => "invoke_agent",
+      "gen_ai.agent.name" => about["agent"],
+      "gen_ai.request.model" => opts.model
+    }
+
+    opts = %{opts | hooks: Trace.open(opts.hooks, named, Map.put(called, "cascode.run", id))}
     {starts, ends} = if entry["parent"], do: {"SubagentStart", "SubagentStop"}, else: {"SessionStart", "SessionEnd"}
     refused = Hooks.guard(opts.hooks, starts, Map.put(entry, "run", id))
 
@@ -325,6 +335,8 @@ defmodule Cascode.System2.Run do
 
     record.(if(status == :ok and entry["parent"] == nil, do: Map.merge(ended, exchange(st, said)), else: ended))
     Hooks.tell(opts.hooks, ends, Map.put(ended, "private", st.opts.private))
+    spent = %{"cascode.steps" => st.steps, "cascode.tokens" => st.tokens, "cascode.cost" => st.cost}
+    Trace.close(opts.hooks, spent, if(status != :ok, do: "run_ended"))
     {status, said, id}
   end
 
@@ -907,6 +919,8 @@ defmodule Cascode.System2.Run do
     end
 
     with {:ok, body} <- ask.({:turn, request}) do
+      opts = traced(body, opts)
+
       result =
         with {:ok, {status, parts, live}} <- send_on(body, id, opts, collect) do
           show(live, id, opts, ask)
@@ -940,6 +954,12 @@ defmodule Cascode.System2.Run do
     %{live | told: text, at: now()}
   end
 
+  defp traced(body, opts) do
+    model = body["model"]
+    called = %{"gen_ai.operation.name" => "chat", "gen_ai.request.model" => model}
+    %{opts | hooks: Trace.open(opts.hooks, "chat #{model}", called, client: true)}
+  end
+
   # the hooks see the request as it will be sent. The turn is counted by now, so a refusal is this turn's reply
   defp send_on(body, id, opts, fun) do
     case Hooks.guard(opts.hooks, "PreModelCall", %{"run" => id, "request" => body}) do
@@ -956,10 +976,21 @@ defmodule Cascode.System2.Run do
     key = if Recipes.confined?(opts), do: opts.private_key, else: opts.api_key
     key = if key, do: [{"authorization", "Bearer " <> key}], else: []
     headers = [{"content-type", "application/json"}, {"accept", "text/event-stream, application/json"} | key]
-    headers = headers ++ Think.headers(body, opts)
+    headers = headers ++ Think.headers(body, opts) ++ Trace.headers(opts.hooks)
+    Process.delete(:first_ms)
+
+    fun = fn part, acc ->
+      if match?({:data, _}, part) and Process.get(:first_ms) == nil, do: Process.put(:first_ms, Trace.ms(opts.hooks))
+      fun.(part, acc)
+    end
+
     url = String.trim_trailing(opts.gateway, "/") <> "/chat/completions"
     HTTP.request("POST", url, headers, JSON.encode!(body), nil, fun)
   end
+
+  defp failed({:ok, {status, _}}), do: to_string(status)
+  defp failed({:error, {:blocked, _}}), do: "blocked"
+  defp failed(_), do: "no_answer"
 
   # records what came back, and returns it
   defp replied(result, id, opts, ask) do
@@ -975,6 +1006,15 @@ defmodule Cascode.System2.Run do
     # after the reply: while one is open, what is to be recorded waits for it
     with {:error, {:blocked, reason}} <- result, do: ask.({:record, Hooks.blocked("PreModelCall", reason)})
     Hooks.tell(opts.hooks, "PostModelCall", Map.put(reply, "run", id))
+    used = reply["usage"] || %{}
+    counted = %{"gen_ai.usage.input_tokens" => used["prompt"], "gen_ai.usage.output_tokens" => used["completion"]}
+
+    Trace.close(
+      opts.hooks,
+      Map.put(counted, "cascode.first_ms", Process.delete(:first_ms)),
+      if(reply["error"], do: failed(result))
+    )
+
     reply
   end
 
@@ -1009,6 +1049,8 @@ defmodule Cascode.System2.Run do
   defp chat(request, socket, {id, opts}, ask) do
     with {:ok, %{"messages" => [_ | _]} = body} <- JSON.decode(request.body),
          {:ok, body} <- ask.({:turn, body}) do
+      opts = traced(body, opts)
+
       pass = fn
         {:head, status, headers}, _ ->
           HTTP.start(socket, status, [{"content-type", headers["content-type"] || "application/json"}])

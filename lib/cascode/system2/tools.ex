@@ -22,7 +22,7 @@ defmodule Cascode.System2.Tools do
   default no label reaches a decision. In a task that is not private, it shows nothing that came from a private one.
   """
 
-  alias Cascode.{Hooks, JSON, Ledger}
+  alias Cascode.{Hooks, JSON, Ledger, Trace}
   alias Cascode.System2.{Find, Guard, Recipes}
 
   @shown ~w(decision run step candidate gap)
@@ -147,6 +147,16 @@ defmodule Cascode.System2.Tools do
   def call(name, args, cfg, ask, as \\ nil) do
     cfg = if cfg[:labels], do: %{cfg | private: ask.({:label})}, else: cfg
     there? = Enum.any?(specs(cfg), &(elem(&1, 0) == name))
+    # a name that the model made up may be anything
+    inner = if name == "use_tool", do: args["name"]
+    inner = if Enum.any?(cfg.catalog, &(&1.name == inner)), do: inner
+    called = if there?, do: to_string(as || inner || name), else: "unknown"
+
+    traced =
+      Trace.open(cfg.hooks, "execute_tool #{called}", %{
+        "gen_ai.operation.name" => "execute_tool",
+        "gen_ai.tool.name" => called
+      })
 
     {status, text} =
       try do
@@ -172,6 +182,7 @@ defmodule Cascode.System2.Tools do
 
     about = %{"run" => cfg.run, "tool" => as || name, "arguments" => args, "result" => text, "ledger" => seq}
     Hooks.tell(cfg.hooks, if(ok?, do: "PostToolUse", else: "PostToolUseFailure"), about)
+    Trace.close(traced, %{"cascode.ledger" => seq}, if(not ok?, do: to_string(status)))
     {ok?, cut(text, 0, cfg.result_chars) <> "\n[ledger #{seq}]"}
   end
 

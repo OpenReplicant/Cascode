@@ -7,6 +7,8 @@
   (`attention`); and the events of a rule keep the `traceparent` of what caused them. **A loop that is inspected shows no keys**: a report of a crash could have held those of its tiers.
 - **A board that is kept** (`Cascode.Board.Keep`): written to a Graphboard while it runs and loaded after a restart, expectations with the time they began. `own: true` on
   `Cascode.Source.Graph` marks what was written with its own key.
+- **Traces** (`Cascode.Trace`, OpenTelemetry over HTTP as JSON, no dependency): how long each level, run, model call and tool took, without content, in one trace with the event
+  that caused it and the model's gateway. Off unless given.
 - **The skill standard is called Cascade Skills**, its folder in a skill `cascade/` (it was `system1/`), and its text is in [cascade-skills/](cascade-skills/README.md). A
   skill with the old folder has to be renamed: the old one is not read. **Drafts, not built**: signals of what came of a decision, and environments that go in rounds.
 - **A skill as a small job beside a conversation** (`cascade/job.json`, `Cascode.Job`), in a context of its own on one of a llama.cpp server's slots (`Cascode.Slot`), where it

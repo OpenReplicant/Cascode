@@ -341,6 +341,16 @@ All of the picture counts as private, except for the boards named in `open`; a t
 and titles of things on those, and nothing else. Without an answer from the graph the loop goes on: it waits for a second or
 two at most, logs that once, and looks again later. It is off unless `now` is given.
 
+## How long it took
+
+`Cascode.Trace` sends [OpenTelemetry](https://opentelemetry.io) traces: each decision with its levels, runs, calls of a model (with the time to its first words) and tools, to a
+Collector or to Morphogen. It is one more hook, and off unless given. Traces hold names, times and counts, never what was said; the ledger is what remembers.
+
+```elixir
+{Cascode.Trace, name: :traces, url: "http://127.0.0.1:4318"}     # before the session
+{Cascode.Session, name: :assistant, loop: [hooks: [{:trace, :traces}]] ++ loop}
+```
+
 ## Pages
 
 The package in [`web/`](../web/README.md), `cascode_web`: the conversation as it happens, each run as a tree of its steps, and the
