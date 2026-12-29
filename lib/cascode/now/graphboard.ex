@@ -1,7 +1,7 @@
 defmodule Cascode.Now.Graphboard do
   @moduledoc """
   Graphboard as the graph behind the picture of now, over its HTTP API. Options, among those of `Cascode.Now`: `:url` and
-  `:key` (or a function that returns it, so that no report of a crash holds it). It only reads.
+  `:key` (or a function that returns it, so that no report of a crash holds it). The picture only reads.
   """
   @behaviour Cascode.Now.Graph
   alias Cascode.{HTTP, JSON}
@@ -95,6 +95,20 @@ defmodule Cascode.Now.Graphboard do
     with {:ok, boards} <- ask(opts, "GET", "boards", ""), do: {:ok, Map.new(boards, &{&1["name"], &1["id"]})}
   end
 
+  # these are for `Cascode.Source.Graph` and `Cascode.Board.Keep`
+  @doc false
+  def me(opts), do: with({:ok, me} <- ask(opts, "GET", "me", ""), do: {:ok, me["id"]})
+
+  @doc false
+  # a board as it was written: `{:error, {:status, 404}}` when there is none of that name, or this Graphboard cannot tell it whole
+  def whole(opts, board, limit, kinds) do
+    query = URI.encode_query([limit: limit] ++ if(kinds, do: [kinds: Enum.join(kinds, ",")], else: []))
+    fetch(opts, "GET", "boards/#{URI.encode(board, &URI.char_unreserved?/1)}/json?" <> query, "", 60_000)
+  end
+
+  @doc false
+  def add(opts, batch, ms \\ 30_000), do: fetch(opts, "POST", "add", JSON.encode!(batch), ms)
+
   defp thing(n) do
     thing = %{id: n["id"], name: n["name"], type: n["type"], board: n["board"]}
     title = is_map(n["props"]) && n["props"]["title"]
@@ -104,12 +118,17 @@ defmodule Cascode.Now.Graphboard do
   defp post(opts, path, body), do: ask(opts, "POST", path, JSON.encode!(body))
 
   defp ask(opts, method, path, body, seconds \\ 0) do
+    with {:error, {:status, status}} <- fetch(opts, method, path, body, (seconds + 10) * 1000),
+         do: {:error, "it answered #{status}"}
+  end
+
+  defp fetch(opts, method, path, body, ms) do
     key = if is_function(opts[:key], 0), do: opts[:key].(), else: opts[:key]
     headers = [{"content-type", "application/json"} | if(key, do: [{"authorization", "Bearer #{key}"}], else: [])]
 
-    case HTTP.fetch(method, "#{opts[:url]}/api/#{path}", headers, body, (seconds + 10) * 1000) do
+    case HTTP.fetch(method, "#{opts[:url]}/api/#{path}", headers, body, ms) do
       {:ok, 200, body} -> with {:error, _} <- JSON.decode(body), do: {:error, "its answer is not JSON"}
-      {:ok, status, _} -> {:error, "it answered #{status}"}
+      {:ok, status, _} -> {:error, {:status, status}}
       # what it sent in place of HTTP may hold anything, the key too
       {:error, {:not_http, _}} -> {:error, "its answer is not HTTP"}
       {:error, reason} -> {:error, "no answer: #{inspect(reason)}"}

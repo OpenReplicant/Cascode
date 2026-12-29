@@ -25,6 +25,9 @@ defmodule Cascode.Source.GraphTest do
         send(test, {:asked, q["after"], request.headers["authorization"], mode})
 
         case mode do
+          :ok when request.path == "/api/me" ->
+            HTTP.respond(socket, 200, [], JSON.encode!(%{"id" => "me", "name" => "board"}))
+
           :ok when view? ->
             %{"ids" => ids, "max" => max} = asked = JSON.decode!(request.body)
             may = if asked["actions"], do: "\n- may be done, with `act`: \"expect it later\""
@@ -154,6 +157,17 @@ defmodule Cascode.Source.GraphTest do
              events(ctx)
 
     assert text =~ "**b**" and text =~ "**d**"
+  end
+
+  test "what was written with its own key says so, when asked for", ctx do
+    session(ctx)
+    source(ctx, own: true)
+    assert_receive {:cursor, "0-0"}, 5000
+    add(ctx, "mine", %{"by" => "me"})
+    add(ctx, "theirs", %{"by" => "you"})
+    cursors("0-2")
+    assert [%{"data" => %{"own" => true}}, %{"subject" => "theirs", "data" => data}] = events(ctx)
+    refute is_map_key(data, "own")
   end
 
   test "an event whose text cannot be had goes without it, and what is not an attribute is refused", ctx do

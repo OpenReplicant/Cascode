@@ -5,11 +5,25 @@ defmodule Cascode.Board.State do
 
   A thing is `%{"id", "type", "key", "name", "props"}` and a link `%{"id", "source", "relation", "target", "props"}`, as Graphboard
   has them. A link may come before the things at its ends. A change is `%{"op", "what", "id", "data"}`, and has `"forgotten" => true`
-  when the thing was dropped to make room and nothing happened to it in the world.
+  when the thing was dropped to make room and nothing happened to it in the world. One of op `changed` has what `was` there, and one of a link the `ends`:
+  `[type, key]` of each, or nil for one that is not here.
+
+  **One thing, one place.** A thing that was written here has the id `type:key`. When a Graphboard tells of it by an id of its own, that is another name of
+  the same thing; so it is with a link of the same source, relation and target. Two things of a Graphboard's stay two. The property `_untrusted` of what is read is the mark `untrusted`.
   """
   alias __MODULE__
 
-  defstruct nodes: %{}, links: %{}, keys: %{}, ends: %{}, touched: nil, at: %{}, n: 0, most: 10_000
+  # `keys`: the id of a thing by type and key, and of a link by source, relation and target; `also`: the id here by one that a graph gave, `others`: the reverse
+  defstruct nodes: %{},
+            links: %{},
+            keys: %{},
+            also: %{},
+            others: %{},
+            ends: %{},
+            touched: nil,
+            at: %{},
+            n: 0,
+            most: 10_000
 
   @node ~w(id type key name props)
   @link ~w(id source relation target props)
@@ -21,7 +35,7 @@ defmodule Cascode.Board.State do
 
   @doc """
   What an event of `Cascode.Source.Graph` says: `{:ok, state, changes}`, or `{:error, why}`. A thing or link that is retired, or no
-  longer valid, goes. Of documents nothing is kept.
+  longer valid, goes. Of documents nothing is kept. Of a change whose data says `own`, which was sent from here, only the graph's id is learned.
   """
   def apply(state, event, now \\ 0)
 
@@ -33,21 +47,114 @@ defmodule Cascode.Board.State do
   end
 
   def apply(s, %{"type" => "graph.node." <> op, "subject" => id, "data" => data} = event, now) do
-    if op == "removed" or gone?(data),
-      do: remove(s, id),
-      else: with({:ok, node} <- as_node(Map.put(data, "id", id)), do: ok(put(s, mark(node, event), now)))
+    {s, id, moved} = same(s, id, data)
+
+    cond do
+      data["own"] ->
+        {:ok, s, moved}
+
+      op == "removed" or gone?(data) ->
+        remove(s, id)
+
+      true ->
+        with(
+          {:ok, node} <- as_node(Map.put(data, "id", id)),
+          do: s |> put(mark(node, event), now) |> after_(moved) |> ok()
+        )
+    end
   end
 
   def apply(s, %{"type" => "graph.edge." <> op, "subject" => id, "data" => data} = event, now) do
-    if op == "removed" or gone?(data),
-      do: unlink(s, id),
-      else: with({:ok, link} <- as_link(Map.put(data, "id", id)), do: ok(join(s, mark(link, event), now)))
+    data = Map.merge(data, Map.new(~w(source target), &{&1, s.also[data[&1]] || data[&1]}))
+    {s, id} = same_link(s, id, data)
+
+    cond do
+      data["own"] -> {:ok, s, []}
+      op == "removed" or gone?(data) -> unlink(s, id)
+      true -> with({:ok, link} <- as_link(Map.put(data, "id", id)), do: ok(join(s, mark(link, event), now)))
+    end
   end
 
   def apply(s, %{"type" => "graph.document." <> _}, _), do: {:ok, s, []}
 
   def apply(_, _, _),
     do: {:error, "not a change of a graph: give the board a `:read` that says what is in such an event"}
+
+  # the id that a thing of a graph's has here. Links that came before this was known move over to it
+  defp same(s, id, data) do
+    here = "#{data["type"]}:#{data["key"]}"
+
+    cond do
+      known = s.also[id] ->
+        {s, known, []}
+
+      id == here or is_map_key(s.nodes, id) or s.keys[{data["type"], data["key"]}] != here ->
+        {s, id, []}
+
+      true ->
+        s = also(s, id, here)
+        waiting = for l <- links(s, id), do: s.links[l]
+        {:ok, s, moved} = each(s, waiting, &moved(&1, &2, id, here))
+        {s, here, moved}
+    end
+  end
+
+  defp moved(s, link, id, here) do
+    {:ok, s, gone} = unlink(s, link["id"])
+    link = Map.merge(link, Map.new(~w(source target), &{&1, if(link[&1] == id, do: here, else: link[&1])}))
+    {s, new} = join(s, link, elem(s.at[here], 1))
+    {:ok, s, gone ++ new}
+  end
+
+  defp same_link(s, id, link) do
+    here = link_id(link)
+
+    cond do
+      known = s.also[id] -> {s, known}
+      id == here or is_map_key(s.links, id) or not is_map_key(s.links, here) -> {s, id}
+      true -> {also(s, id, here), here}
+    end
+  end
+
+  defp also(s, id, here),
+    do: %{s | also: Map.put(s.also, id, here), others: Map.update(s.others, here, [id], &[id | &1])}
+
+  defp not_also(s, id) do
+    {ids, others} = Map.pop(s.others, id, [])
+    if ids == [], do: s, else: %{s | others: others, also: Map.drop(s.also, ids)}
+  end
+
+  defp link_id(link), do: "#{link["source"]} #{link["relation"]} #{link["target"]}"
+  defp after_({s, changes}, moved), do: {s, moved ++ changes}
+
+  @doc """
+  Adds what was saved, as `GET /api/boards/NAME/json` of a Graphboard gives it. What is here already is newer, and stays: only what it lacks comes from there.
+  """
+  def load(s, %{"nodes" => nodes, "edges" => edges}, now \\ 0) do
+    with {:ok, s, some} <- each(s, nodes, &load_node(&1, &2, now)),
+         {:ok, s, more} <- each(s, edges, &load_link(&1, &2, now)),
+         do: {:ok, s, some ++ more}
+  end
+
+  defp load_node(s, node, now) do
+    old = s.nodes[s.keys[{node["type"], node["key"]}]] || %{}
+    given = %{"props" => Map.merge(node["props"] || %{}, old["props"] || %{}), "name" => old["name"] || node["name"]}
+
+    with {:ok, s, changes} <- add_node(s, node |> Map.take(@node) |> Map.delete("id") |> Map.merge(given), & &1, now) do
+      {s, _, moved} = same(s, node["id"], node)
+      {:ok, s, changes ++ moved}
+    end
+  end
+
+  defp load_link(s, link, now) do
+    with {:ok, source} <- which(s, link["source"]),
+         {:ok, target} <- which(s, link["target"]) do
+      ends = %{"source" => source, "target" => target}
+      there? = is_map_key(s.keys, {source, link["relation"], target})
+      added = if there?, do: {:ok, s, []}, else: add_link(s, link |> Map.delete("id") |> Map.merge(ends), & &1, now)
+      with {:ok, s, changes} <- added, do: {:ok, s |> same_link(link["id"], Map.merge(link, ends)) |> elem(0), changes}
+    end
+  end
 
   @doc """
   Adds things and links, or changes them: `%{"nodes" => [...], "edges" => [...]}`, all of it or none. A thing needs a `type` and a
@@ -63,7 +170,9 @@ defmodule Cascode.Board.State do
   end
 
   defp add_node(s, %{} = given, mark, now) do
-    id = given["id"] || s.keys[{given["type"], given["key"]}] || "#{given["type"]}:#{given["key"]}"
+    id =
+      s.also[given["id"]] || given["id"] || s.keys[{given["type"], given["key"]}] || "#{given["type"]}:#{given["key"]}"
+
     old = s.nodes[id] || %{}
 
     with true <- is_binary(given["id"]) or (text?(given["type"]) and text?(given["key"])),
@@ -82,14 +191,17 @@ defmodule Cascode.Board.State do
   defp add_link(s, %{} = given, mark, now) do
     with {:ok, source} <- which(s, given["source"]),
          {:ok, target} <- which(s, given["target"]),
-         id = given["id"] || "#{source} #{given["relation"]} #{target}",
-         {:ok, link} <- as_link(Map.merge(given, %{"id" => id, "source" => source, "target" => target})),
+         ends = %{"source" => source, "target" => target},
+         id =
+           s.also[given["id"]] || given["id"] || s.keys[{source, given["relation"], target}] ||
+             link_id(Map.merge(given, ends)),
+         {:ok, link} <- as_link(given |> Map.merge(ends) |> Map.put("id", id)),
          do: ok(join(s, mark.(link), now))
   end
 
   defp add_link(_, _, _, _), do: {:error, "a link is a map"}
 
-  defp which(_, id) when is_binary(id), do: {:ok, id}
+  defp which(s, id) when is_binary(id), do: {:ok, s.also[id] || id}
 
   defp which(s, [type, key]) do
     case s.keys[{type, key}] do
@@ -102,6 +214,7 @@ defmodule Cascode.Board.State do
 
   @doc "Without the thing or the link that has this id, and without the links of the thing."
   def remove(s, id) do
+    id = s.also[id] || id
     if is_map_key(s.links, id), do: unlink(s, id), else: drop(s, [id])
   end
 
@@ -140,7 +253,7 @@ defmodule Cascode.Board.State do
       keys = if old, do: without_key(s.keys, old), else: s.keys
       keys = if node["key"], do: Map.put(keys, {node["type"], node["key"]}, id), else: keys
       s = %{s | nodes: Map.put(s.nodes, id, node), keys: keys}
-      {s, [change(if(old, do: "changed", else: "added"), "node", node)]}
+      {s, [change("node", node, old)]}
     end
   end
 
@@ -167,8 +280,8 @@ defmodule Cascode.Board.State do
         ends =
           Enum.reduce(ends(link), s.ends, fn at, ends -> Map.update(ends, at, MapSet.new([id]), &MapSet.put(&1, id)) end)
 
-        s = %{s | links: Map.put(s.links, id, link), ends: ends}
-        {s, [change(if(old, do: "changed", else: "added"), "edge", link)]}
+        s = %{s | links: Map.put(s.links, id, link), ends: ends, keys: Map.put_new(s.keys, triple(link), id)}
+        {s, [change("edge", link, old) |> Map.put("ends", called_ends(s, link))]}
     end
   end
 
@@ -179,7 +292,9 @@ defmodule Cascode.Board.State do
 
       {link, links} ->
         ends = Enum.reduce(ends(link), s.ends, &without_end(&2, &1, id))
-        {:ok, %{s | links: links, ends: ends}, [change("removed", "edge", link)]}
+        gone = Map.put(removed("edge", link), "ends", called_ends(s, link))
+        keys = if s.keys[triple(link)] == id, do: Map.delete(s.keys, triple(link)), else: s.keys
+        {:ok, not_also(%{s | links: links, ends: ends, keys: keys}, id), [gone]}
     end
   end
 
@@ -206,7 +321,7 @@ defmodule Cascode.Board.State do
         at: Map.drop(s.at, ids)
     }
 
-    {:ok, s, unlinked ++ Enum.map(nodes, &change("removed", "node", &1))}
+    {:ok, Enum.reduce(ids, s, &not_also(&2, &1)), unlinked ++ Enum.map(nodes, &removed("node", &1))}
   end
 
   defp touch(s, id, now) do
@@ -230,22 +345,41 @@ defmodule Cascode.Board.State do
   defp each(_, _, _), do: {:error, "`nodes`, `edges` and `changes` are lists"}
 
   defp ok({s, changes}), do: {:ok, s, changes}
-  defp change(op, what, data), do: %{"op" => op, "what" => what, "id" => data["id"], "data" => data}
+  defp change(what, data, nil), do: %{"op" => "added", "what" => what, "id" => data["id"], "data" => data}
+
+  defp change(what, data, was),
+    do: %{"op" => "changed", "what" => what, "id" => data["id"], "data" => data, "was" => was}
+
+  defp removed(what, data), do: %{"op" => "removed", "what" => what, "id" => data["id"], "data" => data}
+
+  @doc false
+  # what each end is called, wherever this graph is written down
+  def called_ends(s, link) do
+    for end_ <- ~w(source target),
+        do: with(%{} = node <- s.nodes[link[end_]], do: [node["type"], node["key"] || node["id"]])
+  end
+
   defp triple(link), do: {link["source"], link["relation"], link["target"]}
   defp mark(it, %{"untrusted" => true}), do: Map.put(it, "untrusted", true)
   defp mark(it, _), do: it
   defp text?(t), do: is_binary(t) and t != ""
 
   defp as_node(%{"type" => type, "id" => id} = given) when is_binary(type) and type != "" and is_binary(id),
-    do: {:ok, given |> Map.take(@node) |> Map.put("props", given["props"] || %{})}
+    do: {:ok, given |> Map.take(@node) |> read_props(given["props"] || %{})}
 
   defp as_node(_), do: {:error, "a thing has a type"}
 
   defp as_link(%{"id" => id, "source" => a, "target" => b, "relation" => relation} = given)
        when is_binary(id) and is_binary(a) and is_binary(b) and is_binary(relation) and relation != "",
-       do: {:ok, given |> Map.take(@link) |> Map.put("props", given["props"] || %{})}
+       do: {:ok, given |> Map.take(@link) |> read_props(given["props"] || %{})}
 
   defp as_link(_), do: {:error, "a link has a source, a relation and a target"}
+
+  # what `Cascode.Board.Keep` wrote among the properties is not one
+  defp read_props(it, props) do
+    it = Map.put(it, "props", Map.drop(props, ~w(_untrusted _waits)))
+    if props["_untrusted"] == true, do: Map.put(it, "untrusted", true), else: it
+  end
 
   defp gone?(%{"status" => "retired"}), do: true
 

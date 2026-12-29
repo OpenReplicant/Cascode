@@ -16,10 +16,10 @@ defmodule Cascode.Board do
   events, `:read` says what is in them. Programs and actors write with `add/2` and `remove/2`.
 
   **Out.** When something becomes so that a rule (`Cascode.Board.Rule`) describes, its event goes to the sessions of `:to`. Whoever calls
-  `subscribe/1` is sent `{Cascode.Board, board, changes}` for each write. Anyone may ask: `find/2` by a pattern, `around/3`, `text/3` in words for a
+  `subscribe/1` is sent `{Cascode.Board, board, changes}` for each write; a change that came from a graph says `from` which. Anyone may ask: `find/2` by a pattern, `around/3`, `text/3` in words for a
   language model, and `edges/1` for a library with the algorithms of graphs.
 
-  **It is thrown away.** Nothing is on disk: after a crash it is empty, and what is worth keeping belongs in Graphboard. Beyond `:most` things
+  **It is thrown away**, unless `Cascode.Board.Keep` writes it to a Graphboard and loads it again: nothing is on disk, and after a crash it is empty. Beyond `:most` things
   the oldest tenth is forgotten, and with `:keep_ms` whatever was not touched for so long. No rule tells of what is only forgotten.
 
   **Attention.** With `attention: true` the board also holds how strongly things are lit, by the arithmetic of `Cascode.Now.Activation`: what a write
@@ -50,7 +50,10 @@ defmodule Cascode.Board do
   @doc "Other rules from now on. They tell of what becomes so, not of what is so already; a rule that stays the same goes on."
   def rules(board, rules), do: GenServer.call(board, {:rules, Rule.check!(rules)})
 
-  @doc "The caller is sent `{Cascode.Board, board, changes}` for every write, until it ends."
+  @doc """
+  The caller is sent `{Cascode.Board, board, changes}` for every write, until it ends. A change whose `what` is `wait` says since when rules with a `for_ms`
+  wait for a thing (`data`): `waits`, the time by rule.
+  """
   def subscribe(board), do: GenServer.call(board, :subscribe)
 
   @doc "Every way a `where` (`Cascode.Board.Rule`) is so now: a list of maps from its names to the things found."
@@ -81,6 +84,10 @@ defmodule Cascode.Board do
       Multigraph.new(multigraph: true) |> Multigraph.add_edges(Cascode.Board.edges(board)) |> Multigraph.dijkstra(a, b)
   """
   def edges(board), do: GenServer.call(board, :edges)
+
+  @doc false
+  # what `Cascode.Board.Keep` read: no rule tells of it, and a rule that waited goes on from the time it began. Gives what was here before, as changes
+  def load(board, saved), do: GenServer.call(board, {:load, saved}, 60_000)
 
   @doc "How many things and links there are."
   def size(board), do: GenServer.call(board, :size)
@@ -135,7 +142,8 @@ defmodule Cascode.Board do
           %{} = batch -> State.add(s.state, Map.merge(Map.take(event, ["untrusted"]), batch), now())
         end
       else
-        State.apply(s.state, event, now())
+        with {:ok, state, changes} <- State.apply(s.state, event, now()),
+             do: {:ok, state, from(changes, event["source"] || "graph")}
       end
 
     case write(s, written, Map.take(event, ["traceparent", "tracestate"])) do
@@ -153,8 +161,33 @@ defmodule Cascode.Board do
         {name, if(s.rules[name] == rule, do: s.so[name], else: all(rule, s.state))}
       end)
 
-    due = Map.filter(s.due, fn {{name, _}, _} -> is_map_key(rules, name) and s.rules[name] == rules[name] end)
-    {:reply, :ok, %{s | rules: rules, so: so, due: due}}
+    {due, gone} =
+      Map.split_with(s.due, fn {{name, _}, _} -> is_map_key(rules, name) and s.rules[name] == rules[name] end)
+
+    s = %{s | rules: rules, so: so, due: due}
+    gone |> Map.keys() |> Enum.uniq_by(&elem(&1, 1)) |> Enum.each(&tell_waits(s, elem(&1, 1)))
+    {:reply, :ok, s}
+  end
+
+  def handle_call({:load, saved}, _from, s) do
+    before =
+      for {what, all} <- [{"node", s.state.nodes}, {"edge", s.state.links}], {id, it} <- all do
+        ends = if what == "edge", do: State.called_ends(s.state, it)
+        %{"op" => "added", "what" => what, "id" => id, "data" => it, "ends" => ends}
+      end
+
+    case State.load(s.state, saved, now()) do
+      {:ok, state, changes} ->
+        changes = from(changes, "saved")
+        for {pid, _} <- s.subscribers, changes != [], do: send(pid, {__MODULE__, self(), changes})
+        s = go_on(%{s | state: state}, saved["nodes"])
+        {:ok, s} = if map_size(state.at) > state.most, do: write(s, State.forget(state)), else: {:ok, s}
+        ids = s.due |> Map.keys() |> Enum.map(&elem(&1, 1)) |> Enum.uniq()
+        {:reply, {:ok, before ++ Enum.flat_map(ids, &waits(s, &1))}, s}
+
+      error ->
+        {:reply, error, s}
+    end
   end
 
   def handle_call(:subscribe, {pid, _}, s),
@@ -201,7 +234,9 @@ defmodule Cascode.Board do
         rule = s.rules[name]
         found = rule |> Rule.found(s.state, id) |> lasted(since)
         Enum.each(s.outboxes, &Outbox.send(&1, [Rule.event(rule["give"], found, s.source, id, trace)]))
-        {:noreply, %{s | due: Map.delete(s.due, {name, id})}}
+        s = %{s | due: Map.delete(s.due, {name, id})}
+        tell_waits(s, id)
+        {:noreply, s}
 
       _ ->
         {:noreply, s}
@@ -285,6 +320,8 @@ defmodule Cascode.Board do
         {waited, due} = Map.pop(s.due, {name, id})
         s = %{s | so: Map.update!(s.so, name, &Map.delete(&1, id)), due: due}
 
+        if waited && not forgotten?, do: tell_waits(s, id)
+
         case waited do
           nil -> {s, over(rule["over"], found, s, id, trace)}
           {_, since, _} -> {s, over(rule["in_time"], lasted(found, since), s, id, trace)}
@@ -298,8 +335,62 @@ defmodule Cascode.Board do
   defp wait(s, name, id, ms, trace) do
     ref = make_ref()
     Process.send_after(self(), {:due, name, id, ref}, ms)
-    put_in(s.due[{name, id}], {ref, now(), trace})
+    s = put_in(s.due[{name, id}], {ref, now(), trace})
+    tell_waits(s, id)
+    s
   end
+
+  defp tell_waits(s, id) do
+    if s.subscribers != %{},
+      do: for(change <- waits(s, id), {pid, _} <- s.subscribers, do: send(pid, {__MODULE__, self(), [change]}))
+  end
+
+  # by the clock on the wall, which goes on while this does not run
+  defp waits(s, id) do
+    for node <- List.wrap(s.state.nodes[id]) do
+      waits =
+        for {name, _} <- s.rules, {_, since, _} <- List.wrap(s.due[{name, id}]), into: %{} do
+          {name,
+           (System.system_time(:millisecond) - now() + since)
+           |> DateTime.from_unix!(:millisecond)
+           |> DateTime.to_iso8601()}
+        end
+
+      %{"op" => "changed", "what" => "wait", "id" => id, "data" => node, "waits" => waits}
+    end
+  end
+
+  # what is so by what was loaded is not news. Where a rule still waited it goes on waiting, and tells at once if the time is over
+  defp go_on(s, nodes) do
+    so =
+      Map.new(s.rules, fn {name, rule} -> {name, Map.merge(all(rule, s.state), s.so[name], fn _, _, old -> old end)} end)
+
+    # what stopped being so by a link or thing that was loaded
+    so =
+      Map.new(so, fn {name, found} ->
+        {name, Map.filter(found, fn {id, _} -> Rule.found(s.rules[name], s.state, id) end)}
+      end)
+
+    due = Map.filter(s.due, fn {{name, id}, _} -> is_map_key(so[name], id) end)
+    s = %{s | so: so, due: due}
+
+    for %{"props" => %{"_waits" => %{} = waits}} = node <- nodes,
+        id = s.state.keys[{node["type"], node["key"]}],
+        {name, since} <- waits,
+        ms = s.rules[name]["for_ms"],
+        is_map_key(s.so[name], id),
+        is_binary(since),
+        {:ok, since, _} <- [DateTime.from_iso8601(since)],
+        reduce: s do
+      s ->
+        ref = make_ref()
+        gone = max(System.system_time(:millisecond) - DateTime.to_unix(since, :millisecond), 0)
+        Process.send_after(self(), {:due, name, id, ref}, max(ms - gone, 0))
+        put_in(s.due[{name, id}], {ref, now() - gone, %{}})
+    end
+  end
+
+  defp from(changes, from), do: Enum.map(changes, &Map.put(&1, "from", from))
 
   defp lasted(found, since), do: Map.put(found, "so", [%{"props" => %{"ms" => now() - since}}])
 

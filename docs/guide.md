@@ -290,8 +290,18 @@ children = [
 ```
 
 Actors write on it (`add/2`, `remove/2`), are told of each write (`subscribe/1`) and ask it (`find/2` by a pattern, `around/3`, and `text/3` for a prompt). Rules
-can be changed while it runs. It is for what may be lost: nothing is on disk, and the oldest is forgotten. A write costs some 10 to 20 microseconds
+can be changed while it runs. Nothing is on disk, and the oldest is forgotten. A write costs some 10 to 20 microseconds
 with 10,000 things, about 50 with 20 rules that look at the same kind, and some 90 more with attention (measured 2026-12-28 on a Ryzen 7 5700X3D).
+
+**A board that is kept** (`Cascode.Board.Keep`) is written to a Graphboard while it runs, by a process beside it, so the board never waits; and it is loaded from there after a
+restart, without telling of the old things again. `types` says which kinds of things are worth it. A rule that was waiting goes on from when it began.
+
+```elixir
+{Cascode.Board.Keep, board: :context, url: "http://127.0.0.1:8120", key: key, into: "context", types: ["Question", "Answer"]}
+```
+
+It goes after the board and before a source that follows the same Graphboard, which then has `own: true`, so that the board knows its own words when they come back. Both use a
+key that nobody else writes with. The Graphboard must know the kinds, and be one that gives a whole board (`GET /api/boards/NAME/json`). 5,000 new things took 2.4 seconds to write (2026-12-28).
 
 **What was expected** is such a rule too, with time in it. The program writes on the board what it waits for before it acts; the rule wants that there is no answer
 `for_ms` long, and tells `in_time` when it came before that:
