@@ -34,13 +34,13 @@ defmodule Cascode.Source.Web do
 
   @impl true
   def init(opts) do
-    url = Keyword.fetch!(opts, :url)
+    url = Cascode.Options.fetch!(opts, :url)
 
     match?(%URI{scheme: s, host: <<_, _::binary>>} when s in ~w(http https), URI.parse(url)) ||
       raise ArgumentError, ":url is an address"
 
     s = %{
-      session: Keyword.fetch!(opts, :session),
+      session: Cascode.Options.fetch!(opts, :session),
       source: opts[:source] || url,
       url: url,
       every: opts[:every] || 30_000,

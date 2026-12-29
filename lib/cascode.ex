@@ -68,7 +68,7 @@ defmodule Cascode do
   """
   @spec new(keyword) :: {:ok, t} | {:error, term}
   def new(opts) do
-    path = Keyword.fetch!(opts, :ledger_path)
+    path = Cascode.Options.fetch!(opts, :ledger_path)
     hooks = opts |> Keyword.get(:hooks, []) |> Hooks.check!()
 
     taught =
@@ -242,9 +242,11 @@ defmodule Cascode do
   @doc """
   Teaches the tiers an answer to an input (`%{"action" => a, "confidence" => c}`) from `source` (`"system2"` or
   `"person"`): records it, then passes it to every tier that learns. A tier keeps only the sources it trusts.
+  `decision:` says which decision it puts right, for the hooks.
   """
-  @spec teach(t, map, map, String.t()) :: {:ok, t}
-  def teach(%__MODULE__{} = loop, input, %{"action" => a} = answer, source) when is_binary(a) and is_binary(source) do
+  @spec teach(t, map, map, String.t(), keyword) :: {:ok, t}
+  def teach(%__MODULE__{} = loop, input, %{"action" => a} = answer, source, opts \\ [])
+      when is_binary(a) and is_binary(source) do
     answer = Map.take(answer, ["action", "confidence"])
     entry = %{"kind" => "taught", "input" => input, "answer" => answer, "source" => source}
     {:ok, _, ledger} = Ledger.append(loop.ledger, entry)
@@ -259,6 +261,8 @@ defmodule Cascode do
         end
       end
 
+    about = %{"input" => input, "answer" => answer, "source" => source, "decision" => opts[:decision]}
+    Hooks.tell(loop.hooks, "PostTeach", about)
     {:ok, %{loop | ledger: ledger, tiers: tiers}}
   end
 

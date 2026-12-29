@@ -49,9 +49,9 @@ defmodule Cascode.Board.Keep do
 
   @impl true
   def init(opts) do
-    opts = Keyword.validate!(opts, [:board, :url, :key, :into, :types, origin: "cascode"] ++ @numbers)
-    board = Keyword.fetch!(opts, :board)
-    url = opts |> Keyword.fetch!(:url) |> to_string() |> String.trim_trailing("/")
+    opts = Cascode.Options.validate!(opts, [:board, :url, :key, :into, :types, origin: "cascode"] ++ @numbers)
+    board = Cascode.Options.fetch!(opts, :board)
+    url = opts |> Cascode.Options.fetch!(:url) |> to_string() |> String.trim_trailing("/")
 
     String.starts_with?(url, ["http://", "https://"]) || raise ArgumentError, ":url must be an http:// or https:// url"
 

@@ -25,7 +25,7 @@ defmodule Cascode.Tier.NearestCase do
     if agree < 1 or agree > k, do: raise(ArgumentError, "agree must be between 1 and k")
 
     s = %{
-      embed: Keyword.fetch!(opts, :embed),
+      embed: Cascode.Options.fetch!(opts, :embed),
       k: k,
       agree: agree,
       min_similarity: Keyword.get(opts, :min_similarity, 0.95),

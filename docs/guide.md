@@ -315,6 +315,21 @@ key that nobody else writes with. The Graphboard must know the kinds, and be one
   "in_time" => %{"type" => "expectation.met", "data" => %{"ms" => "{so.ms}"}}}
 ```
 
+**A sense** (`Cascode.Sense`) tells one thing apart and writes what it noticed on the board: a label, how sure it is, and what told it. It is a loop whose answers are labels,
+so a rule or a small trained model answers what it can, and a language model only the rest. A rule of the board wakes it, and another rule can want what it said, so a seldom
+needed one costs nothing until something else was noticed:
+
+```elixir
+{Cascode.Board, name: :context, rules: rules,
+ to: [{:mood, %{"exact" => %{"type" => "message.new"}}}, {:assistant, %{"exact" => %{"type" => "message.angry"}}}]},
+{Cascode.Sense, name: :mood, board: :context, sense: "mood", labels: %{"angry" => "complains, or threatens to leave", "calm" => "anything else"},
+ ledger_path: "var/mood.jsonl", tiers: [{Cascode.Tier.RuleMatch, rules: cheap}], model: [gateway: gateway, model: "local-llm/small", local: ["local-llm"]]}
+```
+
+`Cascode.Sense.correct(:mood, decision, "calm")` puts one right: the board has it at once, and the same text gets that label from then on without asking anybody.
+`Cascode.Sense.record("var/mood.jsonl")` says how often each level told it, and how often it was right. A level that is often wrong, or a model that is asked often, is what to work on.
+Give each of `:to` a filter (`Cascode.Event.Filter`) as here, or every event of the board goes to all of them.
+
 **Attention on a board** (`attention: true`) says how strongly each thing is lit. A change lights a little, an actor lights more (`light/3`), a part goes along the links by
 their `weight`, and it fades with time. `Cascode.Board.text(board, :lit, most: 3_000)` is then the context for a model: the strongest first, as much as fits. The arithmetic
 is that of the picture of now, below, which lights what a Graphboard knows; this one lights what is on the board.

@@ -13,6 +13,7 @@ defmodule Cascode.Hooks do
   | `PostTier` | it has answered or abstained | `input`, `tier`, `action` (`nil`: it abstained), `confidence`, `by` |
   | `PostDecision` | the decision is in the ledger | the ledger's entry and its `seq` |
   | `PostOutcome` | what came of a decision is in the ledger | `decision` (its `seq`), `outcome` |
+  | `PostTeach` | an answer that was said to be right is in the ledger, and the tiers have it | `input`, `answer`, `source`, and the `decision` it is about, if any |
   | `SessionStart` *, `SubagentStart` * | a run of System 2, or of a sub-agent, starts | the `run` entry and its `run` number |
   | `PreModelCall` * | a request is about to leave, as it will be sent | `run`, `request` |
   | `ModelText` | more of a reply has come in, a few times a second, to show while it is written (with `System2.Loop`) | `run`, `text`: all of it so far |
@@ -47,7 +48,7 @@ defmodule Cascode.Hooks do
   """
 
   @guarded ~w(UserPromptSubmit PreTier SessionStart SubagentStart PreModelCall PreToolUse)
-  @watched ~w(PostTier PostDecision PostOutcome ModelText PostModelCall PostToolUse PostToolUseFailure SessionEnd SubagentStop)
+  @watched ~w(PostTier PostDecision PostOutcome PostTeach ModelText PostModelCall PostToolUse PostToolUseFailure SessionEnd SubagentStop)
 
   @type t :: [{String.t() | :all, pid | (map -> :ok | {:block, String.t()})} | {:trace, pid | atom | tuple | struct}]
 

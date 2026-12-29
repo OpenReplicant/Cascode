@@ -21,7 +21,7 @@ defmodule Cascode.Decision.Linear do
   """
   @spec fit([map], keyword) :: {:ok, keyword} | {:error, term}
   def fit(examples, opts) do
-    embed = Keyword.fetch!(opts, :embed)
+    embed = Cascode.Options.fetch!(opts, :embed)
     strength = Keyword.get(opts, :strength, 10.0)
     folds = Keyword.get(opts, :folds, 5)
     outputs = examples |> Enum.map(& &1["output"]) |> Enum.uniq() |> Enum.sort()

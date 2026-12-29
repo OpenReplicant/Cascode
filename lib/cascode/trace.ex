@@ -137,8 +137,17 @@ defmodule Cascode.Trace do
 
   @impl true
   def init(opts) do
-    opts = Keyword.validate!(opts, [:url, :headers, service: "cascode", every: 1_000, most: 4_096, retry_most: 60_000])
-    url = opts |> Keyword.fetch!(:url) |> to_string() |> String.trim_trailing("/")
+    opts =
+      Cascode.Options.validate!(opts, [
+        :url,
+        :headers,
+        service: "cascode",
+        every: 1_000,
+        most: 4_096,
+        retry_most: 60_000
+      ])
+
+    url = opts |> Cascode.Options.fetch!(:url) |> to_string() |> String.trim_trailing("/")
     String.starts_with?(url, ["http://", "https://"]) || raise ArgumentError, ":url must be an http:// or https:// url"
 
     (is_nil(opts[:headers]) or is_function(opts[:headers], 0)) ||

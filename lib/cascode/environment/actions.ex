@@ -38,8 +38,8 @@ defmodule Cascode.Environment.Actions do
     Process.flag(:trap_exit, true)
 
     s = %{
-      session: Keyword.fetch!(opts, :session),
-      env: Keyword.fetch!(opts, :env),
+      session: Cascode.Options.fetch!(opts, :session),
+      env: Cascode.Options.fetch!(opts, :env),
       tools: Map.new(opts[:tools] || [], &{&1.name, &1.run}),
       wait: opts[:wait] || @late,
       # the ledger was read up to here at the start; what follows it is told

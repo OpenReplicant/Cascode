@@ -97,7 +97,7 @@ defmodule Cascode.ClaudeServer do
   end
 
   defp checked(opts) do
-    opts = opts |> Keyword.validate!(@options) |> Map.new()
+    opts = opts |> Cascode.Options.validate!(@options) |> Map.new()
     key = if is_function(opts[:key]), do: opts.key.(), else: opts[:key]
     (is_binary(key) and byte_size(key) >= 16) || raise ArgumentError, "it needs a :key of 16 characters or more"
 

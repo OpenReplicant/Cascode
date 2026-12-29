@@ -37,7 +37,16 @@ defmodule Cascode.Source.Timer do
     event = if Keyword.has_key?(opts, :data), do: Map.put(event, "data", opts[:data]), else: event
     {:ok, _} = Cascode.Event.check(event)
     clock = opts[:clock] || (&NaiveDateTime.local_now/0)
-    s = %{session: Keyword.fetch!(opts, :session), every: every, event: event, at: time(at), days: days, clock: clock}
+
+    s = %{
+      session: Cascode.Options.fetch!(opts, :session),
+      every: every,
+      event: event,
+      at: time(at),
+      days: days,
+      clock: clock
+    }
+
     {:ok, Map.put(s, :done, if(at, do: passed(s))), {:continue, :wait}}
   end
 

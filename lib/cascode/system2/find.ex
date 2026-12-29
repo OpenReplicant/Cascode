@@ -20,7 +20,7 @@ defmodule Cascode.System2.Find do
   `:usual` (160), the bytes of a part that counts as it is, a longer one less (BM25's correction for length).
   """
   def search(files, text, max, opts \\ []) do
-    o = opts |> Keyword.validate!(@options) |> Map.new()
+    o = opts |> Cascode.Options.validate!(@options) |> Map.new()
 
     case words(text) do
       [] -> :none

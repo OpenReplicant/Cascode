@@ -75,6 +75,15 @@ window.cascodeMap = (() => {
     return all;
   }
 
+  // Whether another part stands on the straight way of a link.
+  function inTheWay(at, link) {
+    const [p, q] = [at[link.from], at[link.to]];
+    return !!p && !!q && Object.entries(at).some(([id, o]) => {
+      const k = (o.x - p.x) / (q.x - p.x);
+      return id !== link.from && id !== link.to && k > 0 && k < 1 && Math.abs(p.y + k * (q.y - p.y) - o.y) < H / 2;
+    });
+  }
+
   // Groups side by side by their column, one under another in the same one; in a narrow place all of them one under another.
   function place(data, width) {
     const narrow = width < 620, at = {}, boxes = {};
@@ -102,6 +111,8 @@ window.cascodeMap = (() => {
       }
       high = Math.max(high, y - (narrow ? 26 : 20));
     });
+    // a link that goes round below a part needs room there
+    if (!narrow && data.links.some((l) => inTheWay(at, l))) high += 28;
     return { at, boxes, narrow, height: high };
   }
 
@@ -173,8 +184,14 @@ window.cascodeMap = (() => {
           ? { sourcePort: "s", targetPort: "n" }
           : same ? { sourcePort: "e", targetPort: "e", curveOffset: 36 } : a > b ? { sourcePort: "w", targetPort: "e" } : { sourcePort: "e", targetPort: "w" };
         // a link each way between two parts: both bend, so that neither line nor label covers the other
-        const both = !spot && l.label && data.layout !== "layers" && data.links.some((o) => o.from === l.to && o.to === l.from);
-        const type = !spot ? (data.layout === "layers" ? "cubic-horizontal" : both ? "quadratic" : "line") : near ? "line" : spot.narrow ? "cubic-vertical" : same ? "quadratic" : "cubic-horizontal";
+        const back = data.links.some((o) => o.from === l.to && o.to === l.from);
+        // between two columns they leave and arrive one above the other instead
+        if (spot && !down && !same && back) for (const port of ["sourcePort", "targetPort"]) style[port] += a > b ? "2" : "1";
+        // a part that stands in the way: the link goes round below it, or it would seem to come from there
+        const round = spot && !down && !same && inTheWay(spot.at, l);
+        if (round) Object.assign(style, { sourcePort: "s", targetPort: "s", curveOffset: a > b ? 56 : -56 });
+        const both = !spot && l.label && data.layout !== "layers" && back;
+        const type = !spot ? (data.layout === "layers" ? "cubic-horizontal" : both ? "quadratic" : "line") : near ? "line" : spot.narrow ? "cubic-vertical" : same || round ? "quadratic" : "cubic-horizontal";
         return {
           id, source: l.from, target: l.to, type, style: { ...(spot ? style : {}), ...(both ? { curveOffset: 30 } : {}), ...from },
         };
@@ -251,7 +268,8 @@ window.cascodeMap = (() => {
       Object.assign(stage.style, { position: "relative", width: `${width}px`, height: `${height}px` });
       el.style.height = `${height + (width > wide ? 16 + above : 0)}px`;
       el.style.overflowX = width > wide ? "auto" : "hidden";
-      const ports = [["n", [0.5, 0]], ["s", [0.5, 1]], ["e", [1, 0.5]], ["w", [0, 0.5]]].map(([key, placement]) => ({ key, placement, r: 0 }));
+      const ports = [["n", [0.5, 0]], ["s", [0.5, 1]], ["e", [1, 0.5]], ["w", [0, 0.5]],
+        ["e1", [1, 0.25]], ["w1", [0, 0.25]], ["e2", [1, 0.75]], ["w2", [0, 0.75]]].map(([key, placement]) => ({ key, placement, r: 0 }));
       graph = new G6.Graph({
         container: stage, width, height, animation: false, data: elements(c, spot), ...(still ? {} : { layout: { ...LAYOUTS[data.layout], ...spread } }),
         node: { style: { ports }, state: { selected: { stroke: c.on, lineWidth: 2 }, live: { stroke: c.on, lineWidth: 2, fill: c.info } } },

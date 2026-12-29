@@ -29,10 +29,11 @@ defmodule Cascode.Board do
   **Traces.** An event of a rule has the `traceparent` ([CloudEvents](https://github.com/cloudevents/spec/blob/main/cloudevents/extensions/distributed-tracing.md))
   of the event that made it so.
 
-  Options, beside `:name`: `:rules` (a map by name), `:to` (a session or a list of them), `:source` (the source of its events; `"board"`), `:most`
+  Options, beside `:name`: `:rules` (a map by name), `:to` (a session or a list of them; one that wants only some events is `{session, filter}`, with a `Cascode.Event.Filter`), `:source` (the source of its events; `"board"`), `:most`
   (10,000), `:keep_ms` (none), `:attention` (`true`, or numbers of `Cascode.Now.Activation`), and `:read`, a function from an event to what `add/2` takes, or `nil` for one to pass over.
   """
   use GenServer
+  alias Cascode.Event.Filter
   alias Cascode.Board.{Outbox, Rule, State}
   alias Cascode.Now.Activation
 
@@ -95,7 +96,15 @@ defmodule Cascode.Board do
   @impl true
   def init(opts) do
     opts =
-      Keyword.validate!(opts, [:keep_ms, :read, attention: false, rules: %{}, to: [], source: "board", most: 10_000])
+      Cascode.Options.validate!(opts, [
+        :keep_ms,
+        :read,
+        attention: false,
+        rules: %{},
+        to: [],
+        source: "board",
+        most: 10_000
+      ])
 
     (is_integer(opts[:most]) and opts[:most] > 0) || raise ArgumentError, ":most is a number above 0"
 
@@ -103,6 +112,10 @@ defmodule Cascode.Board do
       raise ArgumentError, ":keep_ms is a number of ms above 0"
 
     (opts[:read] == nil or is_function(opts[:read], 1)) || raise ArgumentError, ":read is a function of an event"
+
+    for {_, %{} = filter} <- List.wrap(opts[:to]), {:error, why} <- [Filter.check(filter)] do
+      raise ArgumentError, "a filter of :to: #{why}"
+    end
 
     outboxes =
       for session <- List.wrap(opts[:to]) do
