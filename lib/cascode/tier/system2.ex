@@ -118,7 +118,7 @@ defmodule Cascode.Tier.System2 do
   """
   @behaviour Cascode.Tier
 
-  alias Cascode.Ledger
+  alias Cascode.{Ledger, Trace}
   alias Cascode.System2.{Guard, Loop, Recipes, Run}
 
   @impl true
@@ -127,6 +127,7 @@ defmodule Cascode.Tier.System2 do
   @impl true
   def decide(input, opts, ledger, tried \\ []) do
     class = if opts.recipes, do: input["class"]
+    opts = %{opts | hooks: Trace.with_here(opts.hooks)}
 
     case Run.for_task(%{opts | ledger_path: ledger.path}, Recipes.private?(input, opts.unmarked), class) do
       {:ok, opts} ->

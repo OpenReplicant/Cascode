@@ -35,6 +35,9 @@ defmodule Cascode.Source.Graph do
   took an event but was too slow to say so, it gets it twice, with the same `id`. While the graph does not answer, it
   asks again from the same cursor. Each is logged once.
 
+  **What is written with this key** is told as any other change. With `:own` true its data says `own`, by which a `Cascode.Board` that is kept in this same graph
+  (`Cascode.Board.Keep`) knows its own words when they come back. Such a board needs a key that nobody else writes with.
+
   Options, beside `:session`, `:url`, `:wants` and `:name`:
 
   - `:key`, a function that returns the bearer key, so that no report of a crash holds it;
@@ -62,6 +65,7 @@ defmodule Cascode.Source.Graph do
   @defaults [
     text: 0,
     actions: false,
+    own: false,
     attributes: %{},
     quiet: 2_000,
     longest: 30_000,
@@ -100,6 +104,8 @@ defmodule Cascode.Source.Graph do
     (is_boolean(opts[:actions]) and not (opts[:actions] and opts[:text] == 0)) ||
       raise ArgumentError, ":actions is true or false, and is told in the :text, which must then be more than 0"
 
+    is_boolean(opts[:own]) || raise ArgumentError, ":own is true or false"
+
     # the source's own say what happened, so none of these may
     (is_map(opts[:attributes]) and
        not Enum.any?(~w(specversion id source type time subject data), &is_map_key(opts[:attributes], &1)) and
@@ -116,6 +122,8 @@ defmodule Cascode.Source.Graph do
       url: url,
       # where to read next, and what the host was last told
       cursor: after_,
+      # who this key is, when `:own` is asked for
+      me: nil,
       told: after_,
       # wanted changes that are being gathered, and events that the session has not taken
       held: nil,
@@ -137,6 +145,7 @@ defmodule Cascode.Source.Graph do
     {s, ms} =
       cond do
         s.out != [] -> deliver(s)
+        s.opts.own and s.me == nil -> who(s)
         s.cursor == nil -> begin(s)
         true -> read(s)
       end
@@ -152,6 +161,14 @@ defmodule Cascode.Source.Graph do
     do: Map.new(status, fn {k, v} -> {k, if(k in [:state, :message, :log], do: :left_out, else: v)} end)
 
   ## The graph
+
+  defp who(s) do
+    case Graphboard.me(url: s.url, key: s.opts[:key]) do
+      {:ok, me} when is_binary(me) -> {%{up(s) | me: me}, 0}
+      {:error, why} when is_binary(why) -> away(s, why)
+      _ -> away(s, "it does not say whose key this is")
+    end
+  end
 
   # the end of the stream, asked for by itself, so that a host has a cursor before anything happens
   defp begin(s) do
@@ -173,7 +190,7 @@ defmodule Cascode.Source.Graph do
     case Graphboard.read([url: s.url, key: s.opts[:key]], cursor, most, seconds) do
       {:ok, changes, next} when is_list(changes) and is_binary(next) ->
         if Enum.all?(changes, &change?/1),
-          do: {:ok, changes, next},
+          do: {:ok, Enum.map(changes, &own(&1, s.me)), next},
           else: {:error, "its answer holds what is not a change"}
 
       {:error, why} when is_binary(why) ->
@@ -187,6 +204,11 @@ defmodule Cascode.Source.Graph do
   catch
     _, _ -> {:error, "asking it failed"}
   end
+
+  defp own(%{"by" => me} = change, me) when is_binary(me),
+    do: Map.put(change, "data", Map.put(change["data"] || %{}, "own", true))
+
+  defp own(change, _), do: change
 
   defp change?(%{"cursor" => cursor, "what" => what, "op" => op, "id" => id} = change) do
     Enum.all?([cursor, what, op, id], &(is_binary(&1) and &1 != "")) and

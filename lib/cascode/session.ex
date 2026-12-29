@@ -87,7 +87,7 @@ defmodule Cascode.Session do
   is written of it; one that was made just before the session was killed may be there without its outcome.
   """
   use GenServer
-  alias Cascode.{Environment, Event, Ledger, Now}
+  alias Cascode.{Environment, Event, Ledger, Now, Trace}
   alias Cascode.Event.Filter
   alias Cascode.Session.{OffRecord, Outcome, Stats, Turn}
   alias Cascode.System2.{Guard, Models, Recipes}
@@ -539,7 +539,9 @@ defmodule Cascode.Session do
   # an event is as old as it says, and at least as old as it has been here
   defp waits(s, event, seq, came) do
     born = min(Environment.born(event) || came, came)
-    %{event: event, seq: seq, lane: if(s.lanes.quick, do: :quick, else: :slow), tried: nil, born: born}
+    lane = if s.lanes.quick, do: :quick, else: :slow
+    # the quick levels and those after them are one trace
+    %{event: event, seq: seq, lane: lane, tried: nil, born: born, trace: Trace.from(event)}
   end
 
   defp guard(_session, [], _wait), do: []
@@ -958,7 +960,12 @@ defmodule Cascode.Session do
         s = put(s, turn.id, &%{&1 | state: :working, doing: "looking at it"})
         input = event_input(s, e.event)
         now = {s.now, s.unmarked}
-        task = Task.async(fn -> Cascode.decide(quick, input, event: e.seq, pass: lanes.pass, lit: lit(now, input)) end)
+
+        task =
+          Task.async(fn ->
+            Cascode.decide(quick, input, event: e.seq, trace: e.trace, pass: lanes.pass, lit: lit(now, input))
+          end)
+
         %{s | quick: %{id: turn.id, ref: task.ref, pid: task.pid}}
     end
   end
@@ -1111,8 +1118,8 @@ defmodule Cascode.Session do
     input = event_input(s, e.event)
 
     if e.tried && s.lanes.slow,
-      do: work(s, turn.id, s.lanes.slow, input, event: e.seq, tried: e.tried),
-      else: work(s, turn.id, s.loop, input, event: e.seq)
+      do: work(s, turn.id, s.lanes.slow, input, event: e.seq, trace: e.trace, tried: e.tried),
+      else: work(s, turn.id, s.loop, input, event: e.seq, trace: e.trace)
   end
 
   # with labels, an event cannot mark itself: its source may be a model, or what one wrote

@@ -2,7 +2,7 @@ defmodule Cascode.Job do
   @moduledoc """
   A skill that runs in a context of its own, beside a talk: it gets only its input, and only its answer comes back.
 
-  The skill has a `system1/job.json`:
+  The skill has a `cascade/job.json`:
 
       {"gather": {"tool": "search", "pages": 3},     what is fetched first, by one tool; the rest is for that tool
        "most": 160,                                  how many tokens the answer may have

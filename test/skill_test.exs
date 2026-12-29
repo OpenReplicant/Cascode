@@ -38,9 +38,9 @@ defmodule Cascode.SkillTest do
   test "a stale skill refuses to run live, and the loop passes its inputs on", %{dir: dir, tmp_dir: tmp} do
     changes = [
       {"SKILL.md", "SKILL.md has changed"},
-      {"system1/fast_path.json", "fast_path.json is not the file the manifest lists"},
-      {"system1/evals/cases.jsonl", "evals/cases.jsonl is not the file the manifest lists"},
-      {"system1/.extra", ".extra is not in the manifest"}
+      {"cascade/fast_path.json", "fast_path.json is not the file the manifest lists"},
+      {"cascade/evals/cases.jsonl", "evals/cases.jsonl is not the file the manifest lists"},
+      {"cascade/.extra", ".extra is not in the manifest"}
     ]
 
     for {file, reason} <- changes do
@@ -62,7 +62,7 @@ defmodule Cascode.SkillTest do
       with {:ok, bytes} <- before, do: File.write!(path, bytes), else: (_ -> File.rm!(path))
     end
 
-    File.rm!(Path.join(dir, "system1/evals/cases.jsonl"))
+    File.rm!(Path.join(dir, "cascade/evals/cases.jsonl"))
     {:ok, skill} = Skill.load(dir)
     assert skill.stale == ["evals/cases.jsonl is missing"]
     :ok = Skill.pin(dir)
@@ -70,24 +70,24 @@ defmodule Cascode.SkillTest do
   end
 
   test "a file made from an earlier SKILL.md is stale though both hashes match", %{dir: dir} do
-    old = Path.join(dir, "system1/manifest.json") |> File.read!() |> Cascode.JSON.decode!()
+    old = Path.join(dir, "cascade/manifest.json") |> File.read!() |> Cascode.JSON.decode!()
     File.write!(Path.join(dir, "SKILL.md"), "\nA new rule.\n", [:append])
     :ok = Skill.pin(dir)
-    new = Path.join(dir, "system1/manifest.json") |> File.read!() |> Cascode.JSON.decode!()
+    new = Path.join(dir, "cascade/manifest.json") |> File.read!() |> Cascode.JSON.decode!()
     mixed = put_in(new["files"]["fast_path.json"], old["files"]["fast_path.json"])
-    File.write!(Path.join(dir, "system1/manifest.json"), Cascode.JSON.encode!(mixed))
+    File.write!(Path.join(dir, "cascade/manifest.json"), Cascode.JSON.encode!(mixed))
     assert {:ok, %{stale: ["fast_path.json was made from another SKILL.md"]}} = Skill.load(dir)
   end
 
   test "line endings in SKILL.md and a deployment's own records do not make a skill stale", %{dir: dir} do
     md = Path.join(dir, "SKILL.md")
     File.write!(md, md |> File.read!() |> String.replace("\n", "\r\n"))
-    File.write!(Path.join(dir, "system1/ledger.jsonl"), "{}\n")
+    File.write!(Path.join(dir, "cascade/ledger.jsonl"), "{}\n")
     assert {:ok, %{stale: []}} = Skill.load(dir)
   end
 
   test "what is not a v0.2 skill does not load", %{dir: dir, tmp_dir: tmp} do
-    s1 = Path.join(dir, "system1")
+    s1 = Path.join(dir, "cascade")
     assert {:error, e} = Skill.load(tmp)
     assert e =~ "SKILL.md"
 
@@ -145,7 +145,7 @@ defmodule Cascode.SkillTest do
     assert_raise ArgumentError, fn -> Triggers.index([{"x", %{"when" => %{"field" => "a", "exists" => true}}}]) end
   end
 
-  test "the starter skills load; they have no System 1 side, so the tier passes over them" do
+  test "the starter skills load; they have no cascade, so the tier passes over them" do
     dirs = Path.wildcard("priv/skills/*")
     assert Enum.map(dirs, &Path.basename/1) == ~w(brief note plan-then-check propose-capability recall report)
     for dir <- dirs, do: assert({:ok, %{fast_path: nil, stale: []}} = Skill.load(dir))

@@ -146,7 +146,7 @@ actions led to, one after the other, is only written down. A way back through th
 | `rules` | `rules`: `{"when": condition, "action", "confidence"}`, with the conditions of `Cascode.Condition` |
 | `nearest` | `embed`, a name given at the start; `k`, `agree`, `min_similarity` |
 | `decider` | `decider`, a function given at the start under this name: a small model trained for this decision, or a program that keeps up with something fast. It answers with an action or abstains (`Cascode.Tier.Decider`) |
-| `skills` | `dirs`, folders of [skills](../s1-specs/skill-standard.md) |
+| `skills` | `dirs`, folders of [skills](../cascade-skills/standard.md) |
 | `model` | the agent: see below |
 
 A task is private unless `"private": false`, as everywhere in Cascode, and an event cannot say otherwise.
@@ -237,6 +237,20 @@ an agent with two of Graphboard's own tools. It says in the morning what is late
 changes; each waits for your yes on Graphboard's page. It needs a Graphboard with the actions of the to-do list turned on for its board (`docs/spec.md`
 there) and a key that may only read. Say in `project-manager.md` which projects there are, and in the file where the graph and the model are.
 It was tried on made-up projects with a local model of 35 billion parameters; a pull request that gave it an order was not obeyed, in one try.
+
+## Next: one event at a time, or in a loop
+
+A draft; not built. Now each event is decided by itself, and a timer is a source like any other. Some work goes better in rounds: a game, a
+body, a watch over a hundred services. `"wakes"` would say which:
+
+```json
+"wakes": {"on": "event"}
+"wakes": {"on": "round", "every_ms": 200, "gather": 50, "keep": "newest"}
+```
+
+A round is an event too, posted by the environment to itself when the last one is done, or `every_ms` later. It carries what came in since
+(`gather`: at most so many; `keep`: which are dropped when there are more) and the state that the last round left. So there is one way through
+the cascade, one ledger and one set of hooks for both.
 
 ## Design one
 

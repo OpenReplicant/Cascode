@@ -3,7 +3,7 @@ name: order-desk
 description: "Fulfil or cancel a single warehouse order: pick items, pack, choose a carrier, ship, or cancel with a reason. Use when one order must be moved to shipped or cancelled as a goal describes."
 license: Apache-2.0
 metadata:
-  system1-spec: "0.1"
+  cascade-spec: "0.1"
 ---
 
 # Order desk
@@ -19,4 +19,4 @@ address), names another order or a carrier that is not listed, or contradicts it
 morning, when the cheapest takes longer). Refunds, chargebacks, return labels, exchanges and invoices are not handled
 at this desk.
 
-`system1/` holds a decision tree for the next step, for hosts that run one. This file stays the source of truth.
+`cascade/` holds a decision tree for the next step, for hosts that run one. This file stays the source of truth.

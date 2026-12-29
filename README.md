@@ -1,7 +1,8 @@
 # Cascode
 
-Cascode is an agent loop, as an Elixir library. One input goes down cheap ways of answering it first, and a language
-model is asked only when none of them answers. Every decision, and every step the model took, goes into a ledger: a file
+Cascode is a realtime, event-driven harness for agents, as an Elixir library. An agent lives in an environment: messages, files, timers and
+what other programs post reach it as events, and it answers or acts. You can start with a language model alone, and put faster ways in front
+of it as you find out what comes again and again. Each event goes down the cheap ways first, and the model is asked only when none of them answers. Every decision, and every step the model took, goes into a ledger: a file
 of one JSON line each, chained by hashes, so a changed line is found.
 
 The levels, in order: an exact cache, rules, the nearest earlier case, skills (decision trees kept beside an
@@ -148,7 +149,7 @@ levels answer, and the agent in it: its model, prompt, tools, files, memory and 
 - [docs/guide.md](docs/guide.md): skills, System 2, privacy, text from strangers, hooks, sessions, events, the graph.
 - [docs/claude-server.md](docs/claude-server.md): your own programs use Claude through your own Claude Code; for one person only.
 - [web/README.md](web/README.md): the pages and their JSON API.
-- [s1-specs/skill-standard.md](s1-specs/skill-standard.md): the skill format.
+- [cascade-skills/standard.md](cascade-skills/standard.md): the skill format.
 - [CHANGELOG.md](CHANGELOG.md).
 - To work on it: `mix test` here, and `mix deps.get`, then `mix test`, in `web/`. The tests are offline.
 

@@ -21,7 +21,7 @@ ExactCache and NearestCase (`scripts/replay/record_python_ledger.py`, at the tag
 
 ## Skills
 
-**Skills** follow the [skill standard v0.2](../s1-specs/skill-standard.md): an Agent Skill plus an optional `system1/`
+**Skills** follow the [skill standard v0.2](../cascade-skills/standard.md): an Agent Skill plus an optional `cascade/`
 folder with its triggers, a rule or tree fast-path and the hashes of both. The skills tier compiles them to match
 clauses when the loop opens, and leaves out a skill whose files have changed since they were reviewed. A tree may also ask
 a decision (`Cascode.Decision`): a bounded question that a rule, a classifier or a model answers, or is not sure of:
@@ -31,12 +31,12 @@ a decision (`Cascode.Decision`): a bounded question that a rule, a classifier or
                           tiers: [{Cascode.Tier.ExactCache, []}, {Cascode.Tier.Skills, dirs: ["path/to/order-desk"]}])
 ```
 
-A skill that is more than one answer can be a flow of steps, `system1/process.json`: tools, decisions, texts that a model writes, a person's yes, and what
+A skill that is more than one answer can be a flow of steps, `cascade/process.json`: tools, decisions, texts that a model writes, a person's yes, and what
 follows when a step fails or nobody is sure. `Cascode.Process.run/3` runs it with the tools and the implementations that it is given, and what it cannot do it hands
-over with all that was done so far ([the standard](../s1-specs/skill-standard.md#processjson)). No level of the loop does that by itself yet.
+over with all that was done so far ([the standard](../cascade-skills/standard.md#processjson)). No level of the loop does that by itself yet.
 
-A skill can also be a small job beside a conversation, `system1/job.json`: it runs in a context of its own, so the conversation is not filled with it
-([the standard](../s1-specs/skill-standard.md#jobjson)). `Cascode.Job.run/5` runs it on a `Cascode.Slot`, one of the parallel slots of a llama.cpp server. With a gate
+A skill can also be a small job beside a conversation, `cascade/job.json`: it runs in a context of its own, so the conversation is not filled with it
+([the standard](../cascade-skills/standard.md#jobjson)). `Cascode.Job.run/5` runs it on a `Cascode.Slot`, one of the parallel slots of a llama.cpp server. With a gate
 the slot gives way while the conversation needs the model, and goes on from its last word. `Cascode.Card` reads a JSON answer while it is being written, so that each
 value is acted on at once. A program puts these together; no level of the loop does yet.
 
@@ -49,7 +49,7 @@ under whichever backend.
 A classifier's cuts were set on examples, and inputs change. With `check` a set share of what a decision says is judged again
 later, by a second implementation, a language model or a person, and an output that no longer agrees often enough is not said
 any more, so the levels after it take over until someone sets it right (`Cascode.Decision.Check`, and the standard's
-[section on it](../s1-specs/skill-standard.md#checking-a-decision-in-use)):
+[section on it](../cascade-skills/standard.md#checking-a-decision-in-use)):
 
 ```elixir
 check = [share: 0.1, target: 0.9, judge: [run: {MyLLM, :ask, []}, by: "qwen-27b", for: [:private, :open]]]
@@ -270,6 +270,55 @@ of its own, so that a recipe without tools can answer it from that alone.
 # in the recipes, for the class that the source gives its events: "graph change": {"tools": ["act"], ...}
 ```
 
+**A board** (`Cascode.Board`) is a graph in memory: what is so now, worked out from events, where the ledger is what happened. It stands where a session does, so a
+source is pointed at it, and rules (`Cascode.Board.Rule`, plain JSON) say what must be so for the session to be told. It does not matter what came last: the
+invoice that became late, the complaint, or the link between them. A rule may want that there is none of something, and may tell when it is over.
+
+```elixir
+rules = %{"unhappy" => %{
+  "where" => [%{"as" => "invoice", "type" => "Invoice", "when" => %{"field" => "props.status", "eq" => "late"}},
+              %{"as" => "customer", "of" => "invoice", "link" => "billed_to"},
+              %{"as" => "complaint", "of" => "customer", "link" => "raised_by", "way" => "in", "type" => "Complaint"}],
+  "give" => %{"type" => "invoice.unhappy", "data" => %{"text" => "{invoice.name} is late, and {customer.name} says: {complaint.name}"}}}}
+
+children = [
+  {Cascode.Session, name: :assistant, loop: loop},
+  {Cascode.Board, name: :context, to: :assistant, rules: rules},
+  {Cascode.Source.Graph, session: :context, url: "http://127.0.0.1:8120", key: key, wants: [%{"what" => ["node", "edge"]}],
+   quiet: 0, each: 500, limit: 500}
+]
+```
+
+Actors write on it (`add/2`, `remove/2`), are told of each write (`subscribe/1`) and ask it (`find/2` by a pattern, `around/3`, and `text/3` for a prompt). Rules
+can be changed while it runs. Nothing is on disk, and the oldest is forgotten. A write costs some 10 to 20 microseconds
+with 10,000 things, about 50 with 20 rules that look at the same kind, and some 90 more with attention (measured 2026-12-28 on a Ryzen 7 5700X3D).
+
+**A board that is kept** (`Cascode.Board.Keep`) is written to a Graphboard while it runs, by a process beside it, so the board never waits; and it is loaded from there after a
+restart, without telling of the old things again. `types` says which kinds of things are worth it. A rule that was waiting goes on from when it began.
+
+```elixir
+{Cascode.Board.Keep, board: :context, url: "http://127.0.0.1:8120", key: key, into: "context", types: ["Question", "Answer"]}
+```
+
+It goes after the board and before a source that follows the same Graphboard, which then has `own: true`, so that the board knows its own words when they come back. Both use a
+key that nobody else writes with. The Graphboard must know the kinds, and be one that gives a whole board (`GET /api/boards/NAME/json`). 5,000 new things took 2.4 seconds to write (2026-12-28).
+
+**What was expected** is such a rule too, with time in it. The program writes on the board what it waits for before it acts; the rule wants that there is no answer
+`for_ms` long, and tells `in_time` when it came before that:
+
+```elixir
+"answered" => %{
+  "where" => [%{"as" => "question", "type" => "Question"},
+              %{"as" => "answer", "of" => "question", "link" => "answers", "way" => "in", "none" => true}],
+  "for_ms" => 86_400_000,
+  "give" => %{"type" => "expectation.missed", "data" => %{"text" => "Nobody answered {question.name}"}},
+  "in_time" => %{"type" => "expectation.met", "data" => %{"ms" => "{so.ms}"}}}
+```
+
+**Attention on a board** (`attention: true`) says how strongly each thing is lit. A change lights a little, an actor lights more (`light/3`), a part goes along the links by
+their `weight`, and it fades with time. `Cascode.Board.text(board, :lit, most: 3_000)` is then the context for a model: the strongest first, as much as fits. The arithmetic
+is that of the picture of now, below, which lights what a Graphboard knows; this one lights what is on the board.
+
 **The picture of now** (`Cascode.Now`) is the part of what is known that is active at this moment. A graph holds what is
 known ([Graphboard](https://github.com/OpenReplicant/Graphboard) is one; another is a module with six functions,
 `Cascode.Now.Graph`), Cascode holds what is happening, and only views and changes cross between them. What a message or an
@@ -291,6 +340,16 @@ decision records what was active (`lit`), but it is no part of the input, so the
 All of the picture counts as private, except for the boards named in `open`; a task that is not private is told the names
 and titles of things on those, and nothing else. Without an answer from the graph the loop goes on: it waits for a second or
 two at most, logs that once, and looks again later. It is off unless `now` is given.
+
+## How long it took
+
+`Cascode.Trace` sends [OpenTelemetry](https://opentelemetry.io) traces: each decision with its levels, runs, calls of a model (with the time to its first words) and tools, to a
+Collector or to Morphogen. It is one more hook, and off unless given. Traces hold names, times and counts, never what was said; the ledger is what remembers.
+
+```elixir
+{Cascode.Trace, name: :traces, url: "http://127.0.0.1:4318"}     # before the session
+{Cascode.Session, name: :assistant, loop: [hooks: [{:trace, :traces}]] ++ loop}
+```
 
 ## Pages
 

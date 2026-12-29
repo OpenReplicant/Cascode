@@ -30,6 +30,8 @@ defmodule Cascode.Hooks do
     which hold whatever it says. One that crashes, or returns anything else, has said no. Every block is in the ledger
     (`"kind" => "blocked"`, the event and the reason).
 
+  - **A trace** is `{:trace, name or pid}` of a `Cascode.Trace`: how long each part took, without what was in it.
+
   What a block does: the input gets no answer (`UserPromptSubmit`); the tier is passed over (`PreTier`); the run or the
   sub-agent does not go on (`SessionStart`, `SubagentStart`, `PreModelCall`); the model is told its call was refused, and
   why (`PreToolUse`).
@@ -47,13 +49,16 @@ defmodule Cascode.Hooks do
   @guarded ~w(UserPromptSubmit PreTier SessionStart SubagentStart PreModelCall PreToolUse)
   @watched ~w(PostTier PostDecision PostOutcome ModelText PostModelCall PostToolUse PostToolUseFailure SessionEnd SubagentStop)
 
-  @type t :: [{String.t() | :all, pid | (map -> :ok | {:block, String.t()})}]
+  @type t :: [{String.t() | :all, pid | (map -> :ok | {:block, String.t()})} | {:trace, pid | atom | tuple | struct}]
 
   @doc "Checks a list of hooks and returns it: an event that does not exist would never fire, and say nothing about it."
   @spec check!(t) :: t
   def check!(hooks) do
     for hook <- hooks do
       case hook do
+        {:trace, to} when (is_atom(to) and to != nil) or is_pid(to) or is_tuple(to) or is_struct(to, Cascode.Trace) ->
+          hook
+
         {e, pid} when is_pid(pid) and (e == :all or e in @guarded or e in @watched) ->
           hook
 

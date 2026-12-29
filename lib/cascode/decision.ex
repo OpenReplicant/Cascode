@@ -4,7 +4,7 @@ defmodule Cascode.Decision do
 
   This is the skill's decision. What the loop decides about an input is one too (`Cascode.decide/2`), and has a number in the ledger.
 
-  The skill says what is asked, in `system1/decisions.json`, and nothing about who answers:
+  The skill says what is asked, in `cascade/decisions.json`, and nothing about who answers:
 
       {"needs-lookup": {"question": "Must this be looked up before it is answered?",
                         "input": ["text"], "allowedAnswers": ["lookup", "answer"],

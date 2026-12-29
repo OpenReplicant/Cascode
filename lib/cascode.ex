@@ -47,9 +47,11 @@ defmodule Cascode do
     and expectations never reach a decision.
   """
 
-  alias Cascode.{Hooks, Ledger, Tier}
+  alias Cascode.{Hooks, Ledger, Tier, Trace}
 
   @enforce_keys [:ledger, :tiers]
+  # its tiers hold the keys of a gateway, and a report of a crash inspects what it was given
+  @derive {Inspect, only: [:ledger, :version]}
   defstruct [:ledger, :tiers, :version, hooks: []]
 
   @type t :: %__MODULE__{ledger: Ledger.t(), tiers: [{module, term}], hooks: Hooks.t(), version: String.t() | nil}
@@ -98,12 +100,14 @@ defmodule Cascode do
 
   - `event:`, the ledger number of the event the input came from (an entry `event`), recorded with the decision;
   - `lit:`, what is active now (`Cascode.Now.record/1`), recorded with the decision. It is not part of the input;
+  - `trace:`, where its trace goes on from (`Cascode.Trace.from/1` of the event);
   - `pass: true`: when no level answers, record nothing and return `{:pass, tried}`, for other levels to go on from;
   - `tried:`, what the levels before these said, when this goes on from a pass: the input is not offered again to the
     `UserPromptSubmit` hooks, and the decision records all of it.
   """
   @spec decide(t, map, keyword) :: {map, t} | {:pass, list}
   def decide(%__MODULE__{} = loop, input, opts \\ []) when is_map(input) do
+    hooks = Trace.open(loop.hooks, "decide", %{"cascode.event" => opts[:event]}, from: opts[:trace])
     none = {"abstain", nil, nil, nil}
     before = opts[:tried]
 
@@ -113,7 +117,7 @@ defmodule Cascode do
     {{tier, action, confidence, by}, ledger, tried} =
       case submitted do
         {:ok, ledger} ->
-          Enum.reduce_while(loop.tiers, {none, ledger, Enum.reverse(before || [])}, &next(&1, &2, input, loop.hooks))
+          Enum.reduce_while(loop.tiers, {none, ledger, Enum.reverse(before || [])}, &next(&1, &2, input, hooks))
 
         {{:block, reason}, ledger} ->
           {put_elem(none, 3, %{"reason" => "blocked: " <> reason}), ledger, :blocked}
@@ -122,6 +126,7 @@ defmodule Cascode do
     tried = if tried == :blocked, do: [], else: Enum.reverse(tried)
 
     if opts[:pass] && action == nil && submitted |> elem(0) == :ok do
+      Trace.close(hooks, %{"cascode.tier" => "pass"})
       {:pass, tried}
     else
       entry = %{"kind" => "decision", "input" => input, "tier" => tier, "action" => action, "confidence" => confidence}
@@ -130,6 +135,7 @@ defmodule Cascode do
       {:ok, seq, ledger} = Ledger.append(ledger, entry)
       decision = Map.put(entry, "seq", seq)
       Hooks.tell(loop.hooks, "PostDecision", decision)
+      Trace.close(hooks, %{"cascode.decision" => seq, "cascode.tier" => tier, "cascode.confidence" => confidence})
       {decision, %{loop | ledger: ledger}}
     end
   end
@@ -177,6 +183,8 @@ defmodule Cascode do
     about = %{"input" => input, "tier" => name}
 
     with {:ok, ledger} <- guard(hooks, "PreTier", about, ledger) do
+      hooks = Trace.open(hooks, "tier #{name}", %{"cascode.tier" => name})
+      Trace.here(hooks)
       {answer, ledger} = ask(module, input, state, ledger, Enum.reverse(tried))
 
       {action, confidence, by} =
@@ -186,6 +194,8 @@ defmodule Cascode do
           {:abstain, by} -> {nil, nil, by}
           :abstain -> {nil, nil, nil}
         end
+
+      Trace.close(hooks, %{"cascode.answered" => action != nil, "cascode.confidence" => confidence})
 
       Hooks.tell(
         hooks,

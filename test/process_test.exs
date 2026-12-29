@@ -119,7 +119,7 @@ defmodule Cascode.ProcessTest do
   test "a stale skill does not run, and neither does one that lacks something", %{skill: skill, tmp_dir: tmp} do
     dir = Path.join(tmp, "propose-change")
     File.cp_r!(@dir, dir)
-    File.write!(Path.join(dir, "system1/process.json"), "\n", [:append])
+    File.write!(Path.join(dir, "cascade/process.json"), "\n", [:append])
     {:ok, changed} = Skill.load(dir)
 
     assert {:error, {:stale, ["process.json is not the file the manifest lists"]}} =
@@ -190,7 +190,7 @@ defmodule Cascode.ProcessTest do
     # and such a skill does not load
     dir = Path.join(tmp, "propose-change")
     File.cp_r!(@dir, dir)
-    File.write!(Path.join(dir, "system1/process.json"), JSON.encode!(endless))
+    File.write!(Path.join(dir, "cascade/process.json"), JSON.encode!(endless))
     assert {:error, e} = Skill.load(dir)
     assert e =~ "process.json: "
   end
