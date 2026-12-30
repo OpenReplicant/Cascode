@@ -7,7 +7,7 @@ defmodule Cascode.Slot do
   program wrote, are not in OpenAI's API.
 
     * `:url`, and `:id`, the slot's number;
-    * `:how`, the model's template: `"system"`, `"user"` and `"reply"`, each `[before, after]`, and `"sampling"`;
+    * `:how`, the model's template: `"system"`, `"user"` and `"reply"`, each `[before, after]`, and `"sampling"` (`how/1` asks the server);
     * `:gate`, for work that gives way: `gate/0` makes one, `open/1` and `shut/1` turn it. While it is shut `read/2` and
       `write/4` wait; what they have read stays in the slot, so that costs nothing.
 
@@ -26,6 +26,50 @@ defmodule Cascode.Slot do
   def shut(gate), do: :atomics.put(gate, 1, 0)
   defp open?(%{gate: nil}), do: true
   defp open?(%{gate: gate}), do: :atomics.get(gate, 1) == 1
+
+  @doc """
+  The template of the model that a llama.cpp server at `url` runs, for `:how`: `{:ok, how}`. The server is asked how it writes a conversation (`POST /apply-template`), with
+  thinking off.
+  Where an answer of the assistant's begins otherwise in the history than when it is asked for, as with models that think, it is always the latter, so that
+  the history is what the slot has read.
+  """
+  @spec how(String.t()) :: {:ok, map} | {:error, term}
+  def how(url) do
+    said = fn role, text -> %{"role" => role, "content" => text} end
+
+    messages = [
+      said.("system", "@@S"),
+      said.("user", "@@U"),
+      said.("assistant", "@@R"),
+      said.("user", "@@V")
+    ]
+
+    # a talk has no time for a model that thinks aloud before it speaks; a template that knows nothing of it takes no notice
+    quick = %{"enable_thinking" => false}
+    body = JSON.encode!(%{"messages" => messages, "add_generation_prompt" => true, "chat_template_kwargs" => quick})
+
+    with {:ok, 200, got} <- HTTP.fetch("POST", url <> "/apply-template", json(), body, 10_000),
+         {:ok, %{"prompt" => prompt}} <- JSON.decode(got),
+         [a, b, _, c, d] <- String.split(prompt, ["@@S", "@@U", "@@R", "@@V"]) do
+      # what stands before each message of the user's ends alike; what is left ends the message before it
+      user = common_end(b, c)
+      cut = &binary_part(&1, 0, byte_size(&1) - byte_size(user))
+      {:ok, %{"system" => [a, cut.(b)], "user" => [user, ""], "reply" => [d, cut.(c)]}}
+    else
+      {:ok, status, _} when status != 200 -> {:error, {:status, status}}
+      {:error, why} -> {:error, why}
+      _ -> {:error, "its template cannot be taken apart"}
+    end
+  end
+
+  defp common_end(a, b) do
+    [a, b]
+    |> Enum.map(&(&1 |> String.codepoints() |> Enum.reverse()))
+    |> Enum.zip_with(fn [x, y] -> x == y && x end)
+    |> Enum.take_while(& &1)
+    |> Enum.reverse()
+    |> Enum.join()
+  end
 
   @doc "Reads a prompt and writes nothing, so that only what comes after it is left to read. In pieces, if there is a gate."
   @spec read(t, String.t()) :: :ok | {:error, term}

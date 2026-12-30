@@ -368,6 +368,57 @@ All of the picture counts as private, except for the boards named in `open`; a t
 and titles of things on those, and nothing else. Without an answer from the graph the loop goes on: it waits for a second or
 two at most, logs that once, and looks again later. It is off unless `now` is given.
 
+## In real time: a model that talks
+
+A conversation by voice cannot wait. These parts work on a [llama.cpp](https://github.com/ggml-org/llama.cpp) server of your own, and each can be used without the others:
+
+| Part | What it is for |
+| --- | --- |
+| `Cascode.Slot` | one line of work on the server, with a cache of its own. `how/1` asks the server for its model's template |
+| `Cascode.Talk` | the talk as text, always put together alike, so that only the newest words are left to read |
+| `Cascode.Card` | a JSON answer read while it is written: each value is acted on as soon as it is there |
+| `Cascode.Job` | a skill as a small job in another slot, which gives way while the talk needs the model |
+| `Cascode.Quiet` | whoever talks comes first: everything else that wants the model waits for a silence, one at a time |
+| `Cascode.Between` | what the model thinks in that silence: questions as data, their answers as events, and a talk that is made shorter while nobody waits |
+
+```elixir
+{:ok, how} = Cascode.Slot.how(url)
+slots = for id <- [0, 1], do: %Cascode.Slot{url: url, how: how, id: id}
+talk = Cascode.Talk.new(how, "You are a friend of the person you talk to. Short sentences.")
+questions = Application.app_dir(:cascode, "priv/between/questions.json")
+
+{:ok, between} = Cascode.Between.start_link(slots: slots, talk: talk, questions: questions, to: [:assistant])
+
+{slot, prompt} = Cascode.Between.begin(between, message)     # whatever was thought ends here
+{:ok, reply, size} = Cascode.Slot.stream(slot, prompt, [], "", fn piece, all -> say(piece); all <> piece end)
+:ok = Cascode.Between.turn(between, message, reply, size)    # and from here it may think
+```
+
+What it thought comes as events (`between.answer`, `between.do`, `between.note`, `between.shorter`) to the sessions in `:to`, where rules, skills or a person decide on them like on any other event.
+[between.md](between.md) has a run, what it costs, and how to word a question; `examples/between.exs` is a talk in the terminal. With a voice, call `Cascode.Between.heard/1` at the first sound, and `nothing/1` if it was only a noise.
+
+## Numbers that can be changed, and learned
+
+Every agent has numbers in it that somebody guessed: how sure is sure enough, how long is a pause. `Cascode.Parameter` keeps each with its range and its meaning beside the code that uses it, and lets it be changed while the program runs:
+
+```elixir
+defmodule MyAgent.Pause do
+  use Cascode.Parameter
+  parameter :sure, 0.6, {0.0, 1.0}, "how sure it has to be that they are done before it answers"
+  def over?(p), do: enough?(:sure, p)
+end
+
+:ok = Cascode.Parameter.set(MyAgent.Pause, :sure, 0.7)
+Cascode.Parameter.all(:my_agent)                             # each with what it is now, for a page or a search
+Cascode.Parameter.on_choice(&MyAgent.Record.keep/1)          # each choice that rested on one
+```
+
+`Cascode.Learn` says from what came of such choices whether another number would have done better. You give the price of being wrong; it wants a gain on examples that the number was not chosen on, larger than their scatter,
+and afterwards says whether the change is kept or taken back. `Cascode.Expect` foresees what comes next by counting (which of a few values, how likely, foretold by what), and so knows how surprising a thing is.
+
+Both take only what was counted, or what a person or a test said. The model's own word on how it did is not among it, and nothing changes a number unless your program calls `set/3`. Both are functions over plain values:
+nothing runs by itself, and no level of the loop uses them yet.
+
 ## How long it took
 
 `Cascode.Trace` sends [OpenTelemetry](https://opentelemetry.io) traces: each decision with its levels, runs, calls of a model (with the time to its first words) and tools, to a

@@ -16,7 +16,7 @@ defmodule Cascode.MixProject do
         licenses: ["MIT"],
         links: %{"GitHub" => "https://github.com/OpenReplicant/Cascode"},
         files:
-          ~w(lib priv examples docs/guide.md docs/environments.md docs/claude-server.md cascade-skills/standard.md mix.exs README.md CHANGELOG.md LICENSE)
+          ~w(lib priv examples docs/guide.md docs/environments.md docs/claude-server.md docs/between.md cascade-skills/standard.md mix.exs README.md CHANGELOG.md LICENSE)
       ],
       docs: [
         main: "readme",
@@ -25,6 +25,7 @@ defmodule Cascode.MixProject do
           "docs/guide.md",
           "docs/environments.md",
           "docs/claude-server.md",
+          "docs/between.md",
           "cascade-skills/standard.md",
           "CHANGELOG.md"
         ]
