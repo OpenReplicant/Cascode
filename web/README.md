@@ -12,7 +12,7 @@ as each message lights it and as it fades.
 Add the dependency (it brings `cascode` along):
 
 ```elixir
-{:cascode_web, git: "https://github.com/OpenReplicant/Cascode", branch: "main", subdir: "web"}
+{:cascode_web, git: "https://github.com/OpenReplicant/Cascode", tag: "v0.1.0", subdir: "web"}
 ```
 
 Take it with `subdir:`, not `sparse:`: the package needs the library at the repository's root. Then make sure your endpoint has `socket "/live", Phoenix.LiveView.Socket`, and in your
