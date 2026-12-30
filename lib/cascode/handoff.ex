@@ -26,7 +26,7 @@ defmodule Cascode.Handoff do
 
   | event | goes to | data |
   | --- | --- | --- |
-  | `task` | the helper | `text` |
+  | `task` | the helper | `text`: what it is about, and the task |
   | `report` | who asked | `n`, `from`, `task`, `text`, and `ok`: whether it got to an answer |
 
   Who asked sees nothing of how the work was done, and the helper sees nothing but the task. What a helper is told leaves this machine when its model does, so the tool is for tasks that are not private
@@ -214,7 +214,7 @@ defmodule Cascode.Handoff do
     asked = %{n: n, to: name, about: about, task: task}
 
     # its own process, so that a helper that fails says so and takes nothing with it
-    {_, ref} = spawn_monitor(fn -> exit(work(s, here, asked, task, s.again)) end)
+    {_, ref} = spawn_monitor(fn -> exit(work(s, here, asked, whole(asked), s.again)) end)
 
     one = %{
       n: n,
@@ -243,7 +243,7 @@ defmodule Cascode.Handoff do
 
         case held(helper, asked, turn) do
           :ok -> {:came, turn}
-          {:error, why} when again > 0 -> work(s, here, asked, once_more(asked.task, turn.reply, why), again - 1)
+          {:error, why} when again > 0 -> work(s, here, asked, once_more(whole(asked), turn.reply, why), again - 1)
           {:error, why} -> {:missing, turn.reply, why}
         end
 
@@ -254,6 +254,10 @@ defmodule Cascode.Handoff do
         {:refused, why}
     end
   end
+
+  # small models leave out of the task what they have just named it
+  defp whole(%{about: about, task: task}) when about in [nil, ""], do: task
+  defp whole(%{about: about, task: task}), do: "#{about}: #{task}"
 
   defp once_more(task, said, why),
     do: "#{task}\n\nYou were at this before and said: #{said}\nBut it is not done: #{why}\nDo what is missing."

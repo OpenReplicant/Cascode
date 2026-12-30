@@ -214,12 +214,12 @@ defmodule Cascode.HandoffTest do
   end
 
   test "a model hands over with a tool, and is asked again when the report is there", ctx do
-    {writer, _} = helper(ctx, [{:slow, "Done: wobble."}])
+    {writer, written} = helper(ctx, [{:slow, "Done: wobble."}])
 
     {gateway, asked} =
       StubGateway.start(
         [
-          {"hand_over", %{"to" => "writer", "about" => "wobble", "task" => "A wobble."}},
+          {"hand_over", %{"to" => "writer", "about" => "wobble", "task" => "A thing for the drop."}},
           "The writer is on it.",
           "It is there now."
         ],
@@ -248,6 +248,9 @@ defmodule Cascode.HandoffTest do
              hd(asked.())["tools"],
              &(&1["function"]["name"] == "hand_over" and &1["function"]["description"] =~ "writer: writes pieces")
            )
+
+    # what it is about is said to the helper too
+    assert List.last(hd(written.())["messages"])["content"] =~ "wobble: A thing for the drop."
 
     # the one that asked goes on from the report
     until(fn -> length(asked.()) == 3 end)
