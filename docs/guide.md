@@ -449,7 +449,9 @@ A loop that has to answer in time can have a slower one over it, and that one ca
 
 - the fast loop decides by itself and waits for nobody. It posts what happens as events;
 - a small local model gets these events, and acts on the fast loop through tools that your program gives it: an aim, the meaning of a word. The fast loop takes that as one reason among others;
-- what is hard or long goes to a helper with `Cascode.Handoff`: its tool `hand_over` returns at once, and the report comes back as an event. `delegate`, by contrast, waits for the sub-agent.
+- what is hard or long goes to a helper with `Cascode.Handoff`: its tool `hand_over` returns at once, and the report comes back as an event. While something is being done, the same thing is not given away again.
+  `Handoff.overview/1` has a line for each task, for what you tell the model; with its other tool, `tasks`, it can open one and see how far the helper is.
+  A helper that says it is done is not taken at its word: where a tool refused its last call, or your own `:check` says that something is missing, it is asked once more. `delegate`, by contrast, waits for the sub-agent.
 
 Which model does what is in the files of the environments. Set `age_ms` for the events, so that a model that fell behind does not act on what is over.
 
