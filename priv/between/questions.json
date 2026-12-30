@@ -1,0 +1,42 @@
+[
+  {"name": "promised", "on": "turn", "after_seconds": 3,
+   "when": {"field": "reply", "matches": "(?i)\\b(I'll|I will|let me|I can)\\b.{0,20}\\b(check|look|find|see|remember|remind|ask|get back)\\b"},
+   "ask": [{"as": "said", "ask": "Which things did I say I would do just now?", "start": "I said"},
+           {"as": "left", "ask": "Which of those did I do, and which not?", "start": "I"}],
+   "then": {"choose": ["look up", "tell them"]}},
+
+  {"name": "corrected", "on": "turn", "after_seconds": 3,
+   "when": {"field": "asked", "matches": "(?i)^\\W*(no\\b|nope|not (that|what)|that's (wrong|not)|I (said|meant)\\b)"},
+   "ask": [{"as": "mistake", "ask": "They said: \"{asked}\" What had I taken it for, and what do they mean?", "start": "I thought"}],
+   "then": {"choose": ["tell them", "ask them"]}},
+
+  {"name": "told", "on": "turn", "after_seconds": 6,
+   "when": {"all": [{"field": "asked", "matches": "(\\S+\\s+){4}\\S"}, {"not": {"field": "asked", "matches": "\\?\\W*$"}}]},
+   "ask": [{"as": "learned", "ask": "They said: \"{asked}\" What is new to me in that, about them, the people they know, or their plans? All of it, with the names and the days.", "start": "New to me is that", "most": 80},
+           {"as": "kind", "ask": "Line: {learned}", "one_of": ["fact", "person", "plan", "taste", "moment"],
+            "blank": ["You keep the notebook of somebody who listens to a friend. For each line, say what it is:",
+                      "fact: something about the friend's life, home, work, health or belongings that will still be so in a month",
+                      "person: something about somebody else whom the friend knows",
+                      "plan: something definite that the friend is making or is going to do",
+                      "taste: what the friend likes or cannot stand",
+                      "moment: how the talk goes, a joke, a mood, a noise, something that is over in an hour",
+                      "Most lines are a moment.", "",
+                      "Line: They are tired today.", "moment",
+                      "Line: Their sister Ade moved to Leeds.", "person",
+                      "Line: They think my answer was funny.", "moment",
+                      "Line: They are building a shed with a green roof.", "plan",
+                      "Line: They wonder whether I heard them.", "moment",
+                      "Line: They cannot stand coriander.", "taste",
+                      "Line: They have two dogs.", "fact"]}],
+   "then": {"note": "learned", "when": {"kind": ["fact", "person", "plan", "taste"]}}},
+
+  {"name": "leaving", "on": "leaving",
+   "ask": [{"as": "promised", "ask": "Which things did they ask me for, or did I say I would do?", "start": "I said I would", "most": 80},
+           {"as": "told", "ask": "Who did they tell me about, and what are they going to do on which day?", "start": "They told me that", "most": 80}],
+   "then": {"carry": ["promised", "told"]}},
+
+  {"name": "silence", "on": "silence", "after_seconds": 90,
+   "ask": [{"as": "mind", "ask": "What goes through my mind right now?", "start": "I"},
+           {"as": "wish", "ask": "What would I like to do about it?", "start": "I would like to"}],
+   "then": {"choose": ["tell them", "ask them"]}}
+]

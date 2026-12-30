@@ -11,7 +11,7 @@ or abstains. You choose which levels there are.
 
 It is for Elixir programmers who build an assistant or an agent that gets much the same inputs again and again, and who
 want to see why each got its answer. The cheap levels know only what they are given: rules you write, skills a person
-reviewed, and answers that your code or a person taught. Nothing is learned by itself.
+reviewed, and answers that your code or a person taught. Nothing is learned unless your program asks for it.
 
 ## Try it
 
@@ -29,7 +29,7 @@ defp deps do
 end
 ```
 
-There is no release yet. `mix.lock` keeps the commit that you got, until you run `mix deps.update cascode`.
+The first release, 0.1.0, is not tagged yet. `mix.lock` keeps the commit that you got, until you run `mix deps.update cascode`.
 
 ```sh
 mix deps.get
@@ -132,9 +132,33 @@ levels answer, and the agent in it: its model, prompt, tools, files, memory and 
 
 [docs/environments.md](docs/environments.md) shows how to write one, and what a voice or a camera would need.
 
+## A model that thinks while nobody speaks
+
+With a [llama.cpp](https://github.com/ggml-org/llama.cpp) server of your own, the model that talks can use the silence after its reply. It asks itself what it promised, what it learned and what it got wrong, over the talk that it
+still has in its cache, and stops at your first word. The answers are events, on which your rules decide.
+
+```sh
+llama-server -m MODEL.gguf --parallel 2 --kv-unified -c 16384 --port 8080
+mix run deps/cascode/examples/between.exs http://127.0.0.1:8080
+```
+
+[docs/between.md](docs/between.md) shows a run and what it costs: with a model of 26 billion parameters on a card of 8 GB, nothing that the next reply would show.
+
+## Built with Cascode
+
+- [Morphogen](https://github.com/OpenReplicant/Morphogen) maps a system, tests changes to it and proposes the better ones. The loops that it watches run on Cascode, which it brings along as a library, and one of its demos
+  ([an agent under attack](https://github.com/OpenReplicant/Morphogen/tree/main/demos/attack-trial/cascode)) tries Cascode's guard against text from strangers.
+- [Substrate](https://github.com/OpenReplicant/Substrate) is an assistant on your own machine, and a starter for building yours. Its agent is one Cascode environment, described in a file.
+
+Have you built something? Open an issue with a link and a sentence on how it uses Cascode.
+
+**What belongs where.** The base is what nearly every agent needs: events, conditions, the levels, the ledger, sessions, the board. What only some need is a module beside it that nothing else depends on, such as the parts for
+real time, the pages in `web/`, or the server for Claude Code. A demo is small and runs in a minute. Everything larger is a project of its own.
+
 ## What is young
 
-- This is before the first release. Names and the ledger's entries may change between versions.
+- Names and the ledger's entries may still change between versions before 1.0; the [changelog](CHANGELOG.md) says so when they do.
+- The parts for real time, `Cascode.Parameter`, `Cascode.Learn` and `Cascode.Expect` are the youngest. They were tried with one model on one machine.
 - Tested on Linux with Elixir 1.18.4 and OTP 27.3.4 only. Not on Hex.
 - Text from strangers (a web page, a mail) can steer a model. Mark what brings it, and what acts after it waits for a person's yes
   ([the guide](docs/guide.md#text-from-strangers)). What is not marked is not guarded.
@@ -147,7 +171,8 @@ levels answer, and the agent in it: its model, prompt, tools, files, memory and 
 ## Read on
 
 - [docs/environments.md](docs/environments.md): describing an environment in a file.
-- [docs/guide.md](docs/guide.md): skills, System 2, privacy, text from strangers, hooks, sessions, events, the graph.
+- [docs/guide.md](docs/guide.md): skills, System 2, privacy, text from strangers, hooks, sessions, events, the graph, real time, numbers that are learned.
+- [docs/between.md](docs/between.md): a model that thinks between the turns, with what we measured.
 - [docs/claude-server.md](docs/claude-server.md): your own programs use Claude through your own Claude Code; for one person only.
 - [web/README.md](web/README.md): the pages and their JSON API.
 - [cascade-skills/standard.md](cascade-skills/standard.md): the skill format.
