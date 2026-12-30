@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Trying things out** ([docs/guide.md](docs/guide.md#trying-things-out-and-learning-what-is-good)): `Cascode.Chunk`, code with parameters that can be written, turned and swapped; `Cascode.Regression`, learning what is worth how much from few
+  answers, with how unsure it is; `Cascode.Dynamics`, a forward model of what an action makes of a state; `Cascode.Rehearsal`, many ways, the promising ones tried, the best one taken.
+- **Work given away without waiting** (`Cascode.Handoff`): the tool `hand_over` gives a task to another environment, and its report comes back as an event.
+
 ## 0.1.0
 
 The first release of `cascode` (the library) and `cascode_web` (its pages). Needs Elixir 1.18 and Erlang/OTP 27; the library has no dependencies.
