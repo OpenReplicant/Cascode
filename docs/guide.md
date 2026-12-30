@@ -419,6 +419,42 @@ and afterwards says whether the change is kept or taken back. `Cascode.Expect` f
 Both take only what was counted, or what a person or a test said. The model's own word on how it did is not among it, and nothing changes a number unless your program calls `set/3`. Both are functions over plain values:
 nothing runs by itself, and no level of the loop uses them yet.
 
+## Trying things out, and learning what is good
+
+For an agent that makes something and finds out what those it is for make of it (a melody, a layout, a route), four parts that work with each other or alone:
+
+| Part | What it is |
+| --- | --- |
+| `Cascode.Chunk` | a piece of something that works, as plain data: code with `{parameters}`, each with a least, a most and a usual value, and a role that says what it can take the place of. A person, a search or a model writes one; `faults/2` says what is wrong with its form |
+| `Cascode.Regression` | how much is it worth? Learned from few answers, and it knows how unsure it is, so `draw/2` tries now and then what might be good (Thompson sampling) |
+| `Cascode.Dynamics` | what would become of it? The state that follows from a state and an action: a forward model, learned from what was tried |
+| `Cascode.Rehearsal` | many ways to go on, the most promising of them tried where it costs nothing, and the best one taken by weighted reasons |
+
+```elixir
+{:ok, best, others} =
+  Cascode.Rehearsal.best(ways,
+    guess: &MyAgent.foresee/1,          # cheap: which are worth trying at all
+    try: &MyAgent.render/1,             # {:ok, result}: each of the kept ones, side by side
+    why: &MyAgent.reasons/2,            # %{taste: 0.4, risk: -0.1}
+    weights: %{taste: 2.0, risk: 1.0},
+    keep: 7
+  )
+```
+
+`Dynamics.checked/1` says how much of what changed was foreseen before it was learned. Look at it before you rely on a guess. None of them calls a model.
+
+## A quick mind and slower helpers
+
+A loop that has to answer in time can have a slower one over it, and that one can give work away. Each is an [environment](environments.md) of its own:
+
+- the fast loop decides by itself and waits for nobody. It posts what happens as events;
+- a small local model gets these events, and acts on the fast loop through tools that your program gives it: an aim, the meaning of a word. The fast loop takes that as one reason among others;
+- what is hard or long goes to a helper with `Cascode.Handoff`: its tool `hand_over` returns at once, and the report comes back as an event. While something is being done, the same thing is not given away again.
+  `Handoff.overview/1` has a line for each task, for what you tell the model; with its other tool, `tasks`, it can open one and see how far the helper is.
+  A helper that says it is done is not taken at its word: where a tool refused its last call, or your own `:check` says that something is missing, it is asked once more. `delegate`, by contrast, waits for the sub-agent.
+
+Which model does what is in the files of the environments. Set `age_ms` for the events, so that a model that fell behind does not act on what is over.
+
 ## How long it took
 
 `Cascode.Trace` sends [OpenTelemetry](https://opentelemetry.io) traces: each decision with its levels, runs, calls of a model (with the time to its first words) and tools, to a

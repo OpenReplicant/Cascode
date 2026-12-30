@@ -158,7 +158,8 @@ real time, the pages in `web/`, or the server for Claude Code. A demo is small a
 ## What is young
 
 - Names and the ledger's entries may still change between versions before 1.0; the [changelog](CHANGELOG.md) says so when they do.
-- The parts for real time, `Cascode.Parameter`, `Cascode.Learn` and `Cascode.Expect` are the youngest. They were tried with one model on one machine.
+- The parts for real time, `Cascode.Parameter`, `Cascode.Learn` and `Cascode.Expect` are young. They were tried with one model on one machine.
+- `Cascode.Chunk`, `Regression`, `Dynamics`, `Rehearsal` and `Handoff` are the youngest: one program uses them so far, which plays live-coded music.
 - Tested on Linux with Elixir 1.18.4 and OTP 27.3.4 only. Not on Hex.
 - Text from strangers (a web page, a mail) can steer a model. Mark what brings it, and what acts after it waits for a person's yes
   ([the guide](docs/guide.md#text-from-strangers)). What is not marked is not guarded.
