@@ -25,11 +25,11 @@ In `mix.exs`, in place of the `deps` that are there (the library itself has no d
 
 ```elixir
 defp deps do
-  [{:cascode, git: "https://github.com/OpenReplicant/Cascode", branch: "main"}]
+  [{:cascode, git: "https://github.com/OpenReplicant/Cascode", tag: "v0.1.0"}]
 end
 ```
 
-The first release, 0.1.0, is not tagged yet. `mix.lock` keeps the commit that you got, until you run `mix deps.update cascode`.
+That is the first release ([what is in it](CHANGELOG.md)). For what came after it, take `branch: "main"`.
 
 ```sh
 mix deps.get
@@ -93,7 +93,7 @@ events and decisions as they happen, and a chat for one with a person in it. Use
 
 ```elixir
 defp deps do
-  [{:cascode_web, git: "https://github.com/OpenReplicant/Cascode", branch: "main", subdir: "web"}]
+  [{:cascode_web, git: "https://github.com/OpenReplicant/Cascode", tag: "v0.1.0", subdir: "web"}]
 end
 ```
 
